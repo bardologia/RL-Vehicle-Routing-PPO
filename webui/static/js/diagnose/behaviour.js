@@ -1,11 +1,22 @@
 import { el, esc, fmtFixed, fmtPct, fmtSigned, isNum, NONE, plural } from "../format.js";
-import { Agents, OPERATORS, TERMS } from "../episode/encoding.js";
+import { Agents } from "../episode/encoding.js";
 import { bindTips, ColumnChart, Histogram, Scatter, StackBar } from "../ui/charts.js";
 import { HeatTable } from "../ui/heat_table.js";
 import { kpiRow } from "../ui/kpi.js";
 import { infoText, panelHead } from "../ui/panel.js";
 import { emptyBlock } from "../ui/status.js";
 import { Links } from "./links.js";
+
+export const OPERATORS = ["INSERT", "REMOVE", "DO_NOTHING"];
+
+export const TERMS = [
+  { key: "distance_reward", label: "Distance", cost: "distance_cost" },
+  { key: "unassigned_reward", label: "Unassigned", cost: "unassigned_cost" },
+  { key: "idle_reward", label: "Idle", cost: "idle_cost" },
+  { key: "priority_reward", label: "Priority", cost: "priority_cost" },
+  { key: "action_reward", label: "Action", cost: null },
+  { key: "holding_reward", label: "Holding", cost: null },
+];
 
 const PANELS = [
   { key: "operator-mix", title: "Operator mix", note: "% of decisions", wide: 4, narrow: 6, help: "Share of INSERT, REMOVE and DO_NOTHING per agent, then by edit position inside a round.", more: "The first row pools every edit position, in percent INSERT / REMOVE / DO_NOTHING. The number beside each bar is the count of decisions taken at that edit position. Filled = INSERT, hatched = REMOVE, outline = DO_NOTHING." },

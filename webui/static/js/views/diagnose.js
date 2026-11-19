@@ -1,9 +1,9 @@
 import { api } from "../api.js";
 import { AgentTable } from "../diagnose/agent_table.js";
-import { BehaviourPanels } from "../diagnose/behaviour.js";
+import { BehaviourPanels, TERMS } from "../diagnose/behaviour.js";
 import { FindingsList } from "../diagnose/findings_list.js";
 import { Links } from "../diagnose/links.js";
-import { Agents, TERMS } from "../episode/encoding.js";
+import { Agents } from "../episode/encoding.js";
 import { el, esc, fmtPct, fmtSigned, fmtSignedInt, isNum, NONE, plural } from "../format.js";
 import { Scatter } from "../ui/charts.js";
 import { PageHead } from "../ui/page_head.js";
