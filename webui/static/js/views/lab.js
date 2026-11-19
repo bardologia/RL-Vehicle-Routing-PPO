@@ -215,11 +215,12 @@ export class LabView {
     return this.draft.scenario;
   }
 
-  adopt(scenario, { name, origin, template }) {
+  adopt(scenario, { name, origin, template, keepView }) {
     this.draft = { scenario: structuredClone(scenario), name: name || null, origin, template: template || null, edited: false };
     this.selected = null;
     this.dropRecording();
     this.persist();
+    if (keepView) return;
     this.mapA.resetFit();
     this.mapB.resetFit();
   }
@@ -517,8 +518,8 @@ export class LabView {
     if (button.dataset.action === "saved" || button.dataset.action === "sampler") this.toggleSourcePopover(button);
     if (button.dataset.action === "blank") {
       this.notice = null;
-      this.adopt({ ...this.blank, depot: [...this.scenario.depot] }, { origin: "blank" });
-      this.renderAll(true);
+      this.adopt({ ...this.blank, depot: [...this.scenario.depot] }, { origin: "blank", keepView: true });
+      this.renderAll(false);
     }
   }
 
