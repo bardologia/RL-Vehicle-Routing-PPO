@@ -107,7 +107,7 @@ export class BoardMarkup {
   }
 
   static services() {
-    const info = infoText("Recording, solving and teacher verdicts call OSRM for travel times and VROOM for the teacher plan. Both run as docker services next to the console.");
+    const info = infoText("Training, evaluation and recording solve every route with VROOM, which asks OSRM for the travel times. Both run as docker services next to the console.");
     return `
       <section class="panel span-4 sb-card sb-card--svc" aria-label="Routing services">
         ${panelHead("Routing services", { info, actions: `<button type="button" class="btn btn--sm" data-role="svc-check">${icon("refresh")}<span>Check now</span></button>` })}
@@ -584,7 +584,7 @@ export class StatusBoard {
     const row = (name, key) => `<b>${name}</b><span>${esc(health[`${key}_url`] || "")}</span>${statusChip(health[key] ? "UP" : "DOWN")}`;
     this.node("svc-rows").innerHTML = row("OSRM", "osrm") + row("VROOM", "vroom");
     const down = !health.osrm || !health.vroom;
-    this.text("svc-text", health.unreachable ? "The console backend did not answer." : down ? "Recording, solving and teacher verdicts are disabled. Start the services from the repository root with:" : "Both services answer. They were started from the repository root with:");
+    this.text("svc-text", health.unreachable ? "The console backend did not answer." : down ? "Recording in Episode and the Lab is disabled, and training and evaluation fail. Start the services from the repository root with:" : "Both services answer. They were started from the repository root with:");
     FigureStates.write(this.node("svc-figure"), { osrm: Boolean(health.osrm), vroom: Boolean(health.vroom), reachable: !health.unreachable });
   }
 

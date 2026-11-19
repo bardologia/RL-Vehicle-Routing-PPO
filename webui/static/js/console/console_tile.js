@@ -179,7 +179,7 @@ export class TerminalGauge {
 
 export class ConsoleTile {
   static LIVE_STATUSES = new Set(["pending", "running", "queued", "scheduled"]);
-  static CURVES = new Set(["pretrain", "train"]);
+  static CURVES = new Set(["train"]);
   static MAX_COLS = 120;
   static FONT_STEP = 0.25;
 
