@@ -10,7 +10,9 @@ WEBUI_DIR = Path(__file__).resolve().parents[2] / "webui"
 if str(WEBUI_DIR) not in sys.path:
     sys.path.insert(0, str(WEBUI_DIR))
 
-import core.shared.services as services_module
+from core.inference     import EvaluationPipeline, InferencePipeline
+from model.policy_model import Policy, PolicyCheckpoint
+from tools.logger       import NullLogger
 
 from politeness         import JobPoliteness
 from process_manager    import ProcessManager
@@ -201,7 +203,19 @@ def monitor(tmp_path, monkeypatch):
 
 
 class TempPaths:
-    def __init__(self, root):
+    """Project paths of the analysis services rooted at a temporary directory.
+
+    Attributes:
+        repo_root     : Root of the fake project.
+        static_dir    : Frontend files served under /static.
+        runs_dir      : Run directories.
+        episodes_dir  : Recordings of the episode service.
+        scenarios_dir : Saved Lab scenarios.
+        buildings_dir : Cached building tiles.
+    """
+
+    def __init__(self, root: Path) -> None:
+        """Derives the directories from the root and creates the runs and static ones."""
         self.repo_root     = root
         self.static_dir    = root / "static"
         self.runs_dir      = root / "runs"
@@ -212,63 +226,36 @@ class TempPaths:
         self.runs_dir.mkdir(parents=True)
         self.static_dir.mkdir(parents=True)
 
-    def run_dir(self, name):
+    def run_dir(self, name: str) -> Path:
+        """Returns the directory of the run called `name`."""
         return self.runs_dir / name
-
-
-class FakeGeometry:
-    def __init__(self):
-        self.calls = 0
-
-    def route(self, points):
-        self.calls += 1
-        return {"path": [[point[1], point[0]] for point in points], "distance_m": 1000 * (len(points) - 1)}
-
-
-class StubCatalog:
-    def __init__(self, loadable=True, reason=None, mtime=100.0):
-        self.result = {"has_checkpoint": True, "loadable": loadable, "reason": reason, "mtime": mtime}
-
-    def status(self, run_dir):
-        return dict(self.result)
-
-
-def agent_block(rewards, unassigned, served, costs, operator_frequency):
-    count = len(rewards)
-    mean  = sum(rewards) / count
-    std   = (sum((value - mean) ** 2 for value in rewards) / count) ** 0.5
-
-    return {
-        "episodes"              : count,
-        "mean_reward"           : mean,
-        "std_reward"            : std,
-        "sem_reward"            : std / count ** 0.5,
-        "mean_final_cost"       : sum(costs) / count,
-        "std_final_cost"        : 0.0,
-        "mean_final_unassigned" : sum(unassigned) / count,
-        "mean_served"           : sum(served) / count,
-        "mean_failed"           : 0.0,
-        "mean_dropped"          : 0.0,
-        "cost_per_served"       : sum(costs) / max(sum(served), 1),
-        "operator_frequency"    : dict(zip(("op0", "op1", "op2"), operator_frequency)),
-        "per_episode"           : {"reward": rewards, "final_cost": costs, "unassigned": unassigned, "served": served},
-    }
-
-
-def write_report(run_dir, agents, seed=1000, greedy=True):
-    episodes = len(next(iter(agents.values()))["per_episode"]["reward"]) if agents else 0
-    meta     = {"run_name": run_dir.name, "seed": seed, "episodes": episodes, "greedy": greedy, "reward": {}, "environment": {}, "caps": {"max_disruptions_per_episode": 3, "max_edits_per_round": 8}}
-
-    run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / f"evaluation_seed{seed}.json").write_text(json.dumps({"meta": meta, "agents": agents}))
 
 
 @pytest.fixture
 def paths(tmp_path):
+    """Returns analysis paths rooted at a temporary directory."""
     return TempPaths(tmp_path)
 
 
+def save_checkpoint(run_dir: Path, config, training_state: dict | None = None) -> None:
+    """Writes a freshly initialised assignment-v1 checkpoint into a run directory."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    PolicyCheckpoint().save(Policy(config.model), config.model, config.io.checkpoint_filename, str(run_dir), training_state=training_state or {"episode_index": 64, "update_index": 1})
+
+
 @pytest.fixture
-def service_vroom(fake_vroom, monkeypatch):
-    monkeypatch.setattr(services_module, "vroom", fake_vroom)
-    return fake_vroom
+def evaluated_run(paths, cpu_config, seeded, fake_vroom):
+    """Returns run_a under the temporary runs directory with a checkpoint, a real four-scenario evaluation report at seed 1,000,000 and a real inference trace at seed 2,000,000, all played on the fake VROOM."""
+    run_dir = paths.run_dir("run_a")
+    save_checkpoint(run_dir, cpu_config)
+
+    cpu_config.io.runs_dir         = str(paths.runs_dir)
+    cpu_config.io.run_name         = "run_a"
+    cpu_config.env.jobs_min        = 4
+    cpu_config.env.jobs_max        = 8
+    cpu_config.evaluation.episodes = 4
+    cpu_config.evaluation.workers  = 2
+
+    EvaluationPipeline(cpu_config, repo_root=paths.repo_root, logger=NullLogger()).run()
+    InferencePipeline(cpu_config, repo_root=paths.repo_root, logger=NullLogger()).run()
+    return run_dir

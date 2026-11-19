@@ -1,149 +1,97 @@
+"""Tests of the run browser over a run evaluated by the real pipeline: the run list with its progress and report KPIs, the run detail, the report as written, the schema refusal, and the fixed training-health charts."""
+
 import json
 
 import pytest
 
-from project_paths import RunLayout
-from results_browser import RunBrowser
-from web_errors import ApiError
-from tests.webui.conftest import StubCatalog, agent_block, write_report
+from checkpoint_catalog import CheckpointCatalog
+from project_paths      import RunLayout
+from results_browser    import RunBrowser
+from web_errors         import ApiError
+
+
+UPDATE_LINES = (
+    "[2026-11-19 19:56:17] [INFO]   > Update 1/30: return -6.084, route hours 5.147, unassigned 0.47, entropy 1.000, KL 0.0002, value loss 1.6864, explained variance 0.022, epochs 10, rollout 19.5 s, update 9.2 s\n"
+    "[2026-11-19 19:56:55] [INFO]   > Update 2/30: return -5.727, route hours 4.821, unassigned 0.45, entropy 0.992, KL 0.0076, value loss 0.9137, explained variance 0.345, epochs 10, rollout 27.8 s, update 10.3 s\n"
+)
 
 
 def browser(paths):
-    return RunBrowser(paths, RunLayout(paths), StubCatalog())
+    """Returns a run browser over the temporary runs directory with a real checkpoint catalog."""
+    layout = RunLayout(paths)
+    return RunBrowser(paths, layout, CheckpointCatalog(layout))
 
 
-def standard_agents():
-    return {
-        "model"          : agent_block([1.0, 2.0, 3.0, 0.0], [2, 1, 0, 3], [3, 3, 4, 2], [100.0, 110.0, 120.0, 90.0], [0.2, 0.0, 0.8]),
-        "teacher"        : agent_block([2.0, 2.0, 1.0, 4.0], [1, 1, 1, 1], [4, 3, 3, 4], [90.0, 100.0, 130.0, 80.0], [0.4, 0.1, 0.5]),
-        "insertion_only" : agent_block([0.0, 3.0, 3.0, 1.0], [2, 0, 0, 2], [3, 4, 4, 3], [95.0, 100.0, 120.0, 85.0], [0.5, 0.0, 0.5]),
-        "do_nothing"     : agent_block([-1.0, -1.0, 0.0, 0.0], [4, 4, 4, 4], [2, 2, 2, 2], [80.0, 80.0, 80.0, 80.0], [0.0, 0.0, 1.0]),
-    }
-
-
-def test_list_runs_reads_only_the_new_report_schema(paths):
-    write_report(paths.run_dir("fresh"), standard_agents())
-
-    old = paths.run_dir("old")
-    old.mkdir()
-    (old / "evaluation.json").write_text(json.dumps({"model": {"mean_reward": 1.0}}))
-    (old / "training.log").write_text("log")
+def test_the_run_list_carries_checkpoint_progress_and_report_kpis(paths, evaluated_run):
+    (evaluated_run / "training.log").write_text(UPDATE_LINES)
+    paths.run_dir("bare").mkdir()
 
     runs = {run["name"]: run for run in browser(paths).list_runs()}
+    run  = runs["run_a"]
 
-    assert runs["old"]["reports"] == []
-    assert runs["old"]["kind"] == "ppo"
-    assert runs["fresh"]["reports"][0]["seed"] == 1000
-    assert runs["fresh"]["reports"][0]["episodes"] == 4
-    assert runs["fresh"]["reports"][0]["agents"]["model"]["mean_reward"] == pytest.approx(1.5)
-    assert runs["fresh"]["loadable"] is True
+    assert (run["has_checkpoint"], run["loadable"], run["update_index"], run["episode_index"]) == (True, True, 1, 64)
+    assert run["progress"] == {"update": 2, "updates": 30, "return": -5.727, "route_hours": 4.821, "unassigned": 0.45, "entropy": 0.992, "complete": False}
+    assert run["inference"] == [2_000_000]
 
+    brief = run["reports"][0]
+    assert (brief["seed"], brief["episodes"], brief["greedy"], brief["update_index"]) == (1_000_000, 4, True, 1)
+    assert list(brief["agents"]) == ["model", "random", "nearest", "greedy_insertion", "vroom_joint"]
+    assert sum(brief["findings"].values()) == 7
 
-def test_evaluation_adds_intervals_paired_statistics_and_regret(paths):
-    write_report(paths.run_dir("fresh"), standard_agents())
-
-    report = browser(paths).evaluation("fresh", 1000)
-    paired = report["paired"]["teacher"]
-
-    assert report["missing_agents"] == []
-    assert paired["mean_diff"] == pytest.approx(-0.75)
-    assert (paired["wins"], paired["ties"], paired["losses"]) == (1, 1, 2)
-    assert paired["ci95"][0] < paired["mean_diff"] < paired["ci95"][1]
-    assert paired["ci95"][1] - paired["mean_diff"] == pytest.approx(1.96 * paired["sem_diff"])
-
-    model = report["agents"]["model"]
-    assert model["ci95"] == pytest.approx([model["mean_reward"] - 1.96 * model["sem_reward"], model["mean_reward"] + 1.96 * model["sem_reward"]])
-    assert model["identical_to"] is None
-    assert "per_episode" not in model
-
-    first = report["episodes"][0]
-    assert first["seed"] == 1000
-    assert first["regret_teacher"] == pytest.approx(1.0)
-    assert first["regret_best_baseline"] == pytest.approx(1.0)
-    assert first["unassigned_delta"] == 1
-    assert first["served_delta"] == -1
-    assert first["has_trace"]["model"] is False
-    assert [row["regret_best_baseline"] for row in report["episodes"]] == pytest.approx([1.0, 1.0, 0.0, 4.0])
+    assert (runs["bare"]["has_checkpoint"], runs["bare"]["progress"], runs["bare"]["reports"]) == (False, None, [])
 
 
-def test_evaluation_flags_a_model_identical_to_do_nothing(paths):
-    agents          = standard_agents()
-    agents["model"] = agent_block([-1.0, -1.0, 0.0, 0.0], [4, 4, 4, 4], [2, 2, 2, 2], [80.0, 80.0, 80.0, 80.0], [0.0, 0.0, 1.0])
-    write_report(paths.run_dir("flat"), agents)
+def test_progress_reads_the_completion_marker(paths, evaluated_run):
+    (evaluated_run / "training.log").write_text(UPDATE_LINES + "[2026-11-19 20:05:47] [INFO] >>> [TRAINING COMPLETE]\n")
 
-    report = browser(paths).evaluation("flat", 1000)
-
-    assert report["agents"]["model"]["identical_to"] == "do_nothing"
-    assert report["agents"]["do_nothing"]["identical_to"] is None
-    assert report["paired"]["do_nothing"]["ties"] == 4
+    assert browser(paths).progress(evaluated_run)["complete"] is True
 
 
-def test_partial_report_names_the_missing_agents(paths):
-    agents = standard_agents()
-    write_report(paths.run_dir("partial"), {"model": agents["model"], "do_nothing": agents["do_nothing"]})
+def test_the_report_is_served_as_written(paths, evaluated_run):
+    report = browser(paths).report("run_a", 1_000_000)
 
-    report = browser(paths).evaluation("partial", 1000)
-
-    assert report["missing_agents"] == ["teacher", "insertion_only"]
-    assert report["episodes"][0]["regret_teacher"] is None
-    assert report["episodes"][0]["regret_best_baseline"] == pytest.approx(-2.0)
-    assert set(report["paired"]) == {"do_nothing"}
+    assert report == json.loads((evaluated_run / "evaluation_seed1000000.json").read_text())
+    assert set(report) == {"schema", "meta", "agents", "model", "scenarios", "findings"}
 
 
-def test_has_trace_follows_the_diagnostics_files(paths):
-    run_dir = paths.run_dir("fresh")
-    write_report(run_dir, standard_agents())
+def test_a_report_of_another_schema_is_refused(paths, evaluated_run):
+    (evaluated_run / "evaluation_seed5.json").write_text(json.dumps({"meta": {"seed": 5}, "agents": {"model": {"mean_reward": 1.0}}}))
 
-    traces = run_dir / "diagnostics" / "seed1000"
-    traces.mkdir(parents=True)
-    (traces / "ep2_model.json.gz").write_bytes(b"")
+    with pytest.raises(ApiError) as raised:
+        browser(paths).report("run_a", 5)
 
-    rows = browser(paths).evaluation("fresh", 1000)["episodes"]
-
-    assert rows[2]["has_trace"]["model"] is True
-    assert rows[2]["has_trace"]["teacher"] is False
-    assert rows[0]["has_trace"]["model"] is False
+    assert raised.value.status == 409
 
 
-def test_unknown_run_and_report_answer_404(paths):
-    write_report(paths.run_dir("fresh"), standard_agents())
+def test_run_detail_lists_reports_inference_logs_and_files(paths, evaluated_run):
+    (evaluated_run / "model_summary.md").write_text("| a | b |")
+    (evaluated_run / "training.log").write_text("\x1b[32mgreen\x1b[0m line")
 
-    for call in (lambda: browser(paths).run_detail("nope"), lambda: browser(paths).evaluation("fresh", 7), lambda: browser(paths).diagnostics("fresh", 1000), lambda: browser(paths).run_curves("../etc")):
+    detail = browser(paths).run_detail("run_a")
+
+    assert (detail["reports"], detail["inference"], detail["loadable"]) == ([1_000_000], [2_000_000], True)
+    assert detail["markdown"] == {"model_summary.md": "| a | b |"}
+    assert detail["logs"] == [{"name": "training.log", "text": "green line"}]
+    assert {entry["rel"] for entry in detail["files"]} == {"graph_ppo_policy.pt", "evaluation_seed1000000.json", "inference_seed2000000.json", "model_summary.md", "training.log"}
+
+
+def test_unknown_runs_and_reports_answer_404(paths, evaluated_run):
+    runs = browser(paths)
+
+    for call in (lambda: runs.run_detail("nope"), lambda: runs.report("run_a", 7), lambda: runs.report("nope", 1_000_000), lambda: runs.run_curves("../etc"), lambda: runs.health("nope")):
         with pytest.raises(ApiError) as raised:
             call()
         assert raised.value.status == 404
 
 
-def test_run_detail_lists_reports_markdown_logs_and_files(paths):
-    run_dir = paths.run_dir("fresh")
-    write_report(run_dir, standard_agents())
-    (run_dir / "model_summary.md").write_text("| a | b |")
-    (run_dir / "pretraining.log").write_text("\x1b[32mgreen\x1b[0m line")
-
-    detail = browser(paths).run_detail("fresh")
-
-    assert detail["reports"] == [1000]
-    assert detail["diagnostics"] == []
-    assert detail["kind"] == "pretrain"
-    assert detail["markdown"] == {"model_summary.md": "| a | b |"}
-    assert detail["logs"] == [{"name": "pretraining.log", "text": "green line"}]
-    assert {entry["rel"] for entry in detail["files"]} == {"evaluation_seed1000.json", "model_summary.md", "pretraining.log"}
-
-
-def test_health_returns_the_fixed_charts_with_missing_tags_empty(paths, monkeypatch):
-    run_dir = paths.run_dir("fresh")
-    run_dir.mkdir()
-    (run_dir / "training.log").write_text("log")
-
+def test_health_returns_the_fixed_charts_with_missing_tags_empty(paths, evaluated_run, monkeypatch):
     runs = browser(paths)
-    monkeypatch.setattr(runs, "run_curves", lambda name: {"tags": {"episode/total_reward": {"steps": [1, 2], "values": [0.5, 1.5]}, "episode/operator_frequency/op2": {"steps": [1], "values": [0.9]}}})
+    monkeypatch.setattr(runs, "run_curves", lambda name: {"tags": {"rollout/return": {"steps": [0, 1], "values": [-6.0, -5.5]}, "ppo/seconds": {"steps": [0, 1], "values": [2.0, 2.1]}}})
 
-    health = runs.health("fresh")
-    charts = {chart["key"]: chart for chart in health["charts"]}
+    charts = {chart["key"]: chart for chart in runs.health("run_a")["charts"]}
 
-    assert health["kind"] == "ppo"
-    assert [chart["key"] for chart in health["charts"]] == ["episode_reward", "operator_frequency", "entropy", "mean_kl", "clip_fraction", "explained_variance", "value_loss", "grad_norm", "anchor_coefficient", "learning_rate"]
-    assert charts["episode_reward"]["series"] == [{"label": "episode return", "tag": "episode/total_reward", "steps": [1, 2], "values": [0.5, 1.5]}]
-    assert [series["label"] for series in charts["operator_frequency"]["series"]] == ["DO_NOTHING"]
+    assert list(charts) == [chart["key"] for chart in RunBrowser.HEALTH]
+    assert charts["return"]["series"] == [{"label": "return", "tag": "rollout/return", "steps": [0, 1], "values": [-6.0, -5.5]}]
+    assert [series["label"] for series in charts["seconds"]["series"]] == ["update"]
     assert charts["entropy"]["series"] == []
-    assert all(chart["unit"] and chart["title"] for chart in health["charts"])
+    assert all(chart["unit"] and chart["title"] for chart in charts.values())

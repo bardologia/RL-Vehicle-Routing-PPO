@@ -1,49 +1,53 @@
-"""Catalog of the checkpoints under runs/ and whether each still fits the current policy architecture."""
+"""Catalog of the run checkpoints: each one is restored once per modification time, which both judges its loadability and serves its policy to the console's model agents."""
 
-import torch
+import pickle
+import threading
 
-from model.policy_model import Policy
+from model.policy_model import PolicyCheckpoint
+from web_errors         import ApiError
 
 
 class CheckpointCatalog:
-    """Lists checkpoints with a loadability verdict.
+    """Restores the checkpoint of every run on the CPU and keeps the policy or the reason it does not load.
+
+    A checkpoint loads when `PolicyCheckpoint.restore` accepts it: its training state carries the assignment-v1 task marker and the model widths, and its weights fit the policy built from those widths.
 
     Attributes:
-        runtime : ConsoleRuntime providing the base Config and the run layout.
+        layout : RunLayout naming the checkpoint file of a run.
+        lock   : Guards the restore cache.
+        cache  : Restored entry per checkpoint path, as (mtime, policy or None, training state or None, reason or None).
     """
 
-    def __init__(self, runtime):
-        self.runtime    = runtime
-        self.layout     = runtime.layout
-        self._reference = None
-        self._cache     = {}
+    DEVICE        = "cpu"
+    REASON_LENGTH = 300
+    REFUSED       = (ValueError, KeyError, RuntimeError, EOFError, pickle.UnpicklingError)
 
-    def _reference_shapes(self):
-        if self._reference is None:
-            self._reference = {key: tuple(value.shape) for key, value in Policy(self.runtime.config).state_dict().items()}
+    def __init__(self, layout):
+        """Keep the run layout and start with an empty restore cache."""
+        self.layout = layout
+        self.lock   = threading.Lock()
+        self.cache  = {}
 
-        return self._reference
+    def _restore(self, path):
+        """Return (policy, training state, None) for a checkpoint that loads, or (None, None, reason) for one that does not."""
+        try:
+            policy, checkpoint = PolicyCheckpoint().restore(path.name, str(path.parent), self.DEVICE)
+        except self.REFUSED as error:
+            return None, None, " ".join(str(error).split())[:self.REASON_LENGTH] or type(error).__name__
 
-    def _compare(self, path):
-        stored    = torch.load(path, map_location="cpu", weights_only=False)["model_state_dict"]
-        reference = self._reference_shapes()
+        return policy, checkpoint["training_state"], None
 
-        missing    = [key for key in reference if key not in stored]
-        unexpected = [key for key in stored if key not in reference]
-        mismatched = [key for key in reference if key in stored and tuple(stored[key].shape) != reference[key]]
+    def _entry(self, path):
+        """Return the cached restore of a checkpoint, restoring it again when its modification time changed."""
+        mtime = path.stat().st_mtime
 
-        if not missing and not unexpected and not mismatched:
-            return None
+        with self.lock:
+            cached = self.cache.get(str(path))
+            if cached is None or cached[0] != mtime:
+                cached                = (mtime, *self._restore(path))
+                self.cache[str(path)] = cached
 
-        parts = []
-        if missing:
-            parts.append(f"{len(missing)} missing keys")
-        if unexpected:
-            parts.append(f"{len(unexpected)} unexpected keys")
-        if mismatched:
-            parts.append(f"{len(mismatched)} shape mismatches")
-
-        return "architecture mismatch: " + ", ".join(parts)
+        return cached
 
     def status(self, run_dir):
         """Return the checkpoint status of a run directory.
@@ -52,26 +56,48 @@ class CheckpointCatalog:
             run_dir : Path of the run directory.
 
         Returns:
-            {"has_checkpoint": bool, "loadable": bool or None when there is no checkpoint, "reason": str or None, "mtime": checkpoint mtime in epoch seconds or None}.
+            {"has_checkpoint", "loadable" (None without a checkpoint), "reason" (why it does not load, else None), "mtime" (epoch seconds or None), "update_index", "episode_index"}; the counters come from the checkpoint's training state and are None when it does not load.
         """
         path = self.layout.checkpoint(run_dir)
         if not path.exists():
-            return {"has_checkpoint": False, "loadable": None, "reason": None, "mtime": None}
+            return {"has_checkpoint": False, "loadable": None, "reason": None, "mtime": None, "update_index": None, "episode_index": None}
 
-        mtime  = path.stat().st_mtime
-        cached = self._cache.get(str(path))
+        mtime, policy, state, reason = self._entry(path)
 
-        if cached is None or cached[0] != mtime:
-            cached                 = (mtime, self._compare(path))
-            self._cache[str(path)] = cached
+        return {
+            "has_checkpoint" : True,
+            "loadable"       : policy is not None,
+            "reason"         : reason,
+            "mtime"          : mtime,
+            "update_index"   : None if state is None else int(state["update_index"]),
+            "episode_index"  : None if state is None else int(state["episode_index"]),
+        }
 
-        return {"has_checkpoint": True, "loadable": cached[1] is None, "reason": cached[1], "mtime": mtime}
+    def policy(self, run_name):
+        """Return the restored policy of a run, in eval mode on the CPU.
+
+        Raises:
+            ApiError : The run does not exist or holds no checkpoint (404), or its checkpoint does not load (400).
+        """
+        run_dir = self.layout.run_dir(run_name or "")
+        if run_dir is None:
+            raise ApiError(404, f"unknown run '{run_name}'")
+
+        path = self.layout.checkpoint(run_dir)
+        if not path.exists():
+            raise ApiError(404, f"run '{run_name}' has no checkpoint")
+
+        _, policy, _, reason = self._entry(path)
+        if policy is None:
+            raise ApiError(400, f"the checkpoint of '{run_name}' does not load: {reason}")
+
+        return policy
 
     def list(self):
-        """Return every run that holds a checkpoint, newest first.
+        """Return every run that holds a checkpoint, newest checkpoint first.
 
         Returns:
-            List of {"run", "kind", "mtime", "loadable", "reason", "reports": [seed], "diagnostics": [seed]}.
+            List of {"run", "mtime", "loadable", "reason", "update_index", "episode_index", "reports": [report seed]}.
         """
         entries = []
         for run_dir in self.layout.run_dirs():
@@ -80,13 +106,13 @@ class CheckpointCatalog:
                 continue
 
             entries.append({
-                "run"         : run_dir.name,
-                "kind"        : self.layout.kind(run_dir),
-                "mtime"       : status["mtime"],
-                "loadable"    : status["loadable"],
-                "reason"      : status["reason"],
-                "reports"     : self.layout.report_seeds(run_dir),
-                "diagnostics" : self.layout.diagnostics_seeds(run_dir),
+                "run"           : run_dir.name,
+                "mtime"         : status["mtime"],
+                "loadable"      : status["loadable"],
+                "reason"        : status["reason"],
+                "update_index"  : status["update_index"],
+                "episode_index" : status["episode_index"],
+                "reports"       : self.layout.report_seeds(run_dir),
             })
 
         entries.sort(key=lambda entry: entry["mtime"], reverse=True)
