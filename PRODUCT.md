@@ -6,11 +6,11 @@ product
 
 ## Users
 
-One researcher, the author of the project, working alone at a desk on a 1920x1080 monitor or a 1366x768 laptop panel, in a dark room or a dim office. He trains a PPO policy that edits vehicle routing plans under disruptions and compares it with a regret-insertion teacher and two baselines. He opens the console many times a day, between training runs, to answer one of seven questions:
+One researcher, the author of the project, working alone at a desk on a 1920x1080 monitor or a 1366x768 laptop panel, in a dark room or a dim office. He trains a PPO policy that assigns each incoming retrieval job to one vehicle, whose route VROOM then re-solves, and compares it on held-out scenarios with random, nearest and greedy insertion and with one joint VROOM plan of the whole scenario. He opens the console many times a day, between training runs, to answer one of seven questions:
 
 - Overview: is the selected checkpoint usable, and where should I look next?
-- Diagnose: why is the model behind or ahead of the teacher, in which episodes and through which behaviour?
-- Episode: what did each agent do, decision by decision, on one episode, and was each decision right?
+- Diagnose: is the model ahead of greedy insertion, on which scenarios and sizes is it behind, and how confident and how spread are its picks?
+- Episode: which vehicle did each agent pick for each job of one scenario, and what did each pick cost against the alternatives?
 - Lab: what happens on a scenario I build by hand?
 - Runs: is this training run healthy and what did it write?
 - Launch: configure a script and start it.
@@ -20,7 +20,7 @@ He knows the domain and the code. He does not need the interface to explain rein
 
 ## Product Purpose
 
-A local web console over the training, evaluation and trace files of the routing project. It exists so that judging a policy takes a glance and investigating it takes a few clicks, instead of reading logs and notebooks. Success: on every tab the answer to that tab's question is the largest object on screen, and everything else waits one interaction away. No number or capability is ever removed to get there; detail moves behind disclosure.
+A local web console over the training logs, evaluation reports and episode recordings of the routing project. It exists so that judging a policy takes a glance and investigating it takes a few clicks, instead of reading logs and notebooks. Success: on every tab the answer to that tab's question is the largest object on screen, and everything else waits one interaction away. No number or capability is ever removed to get there; detail moves behind disclosure.
 
 The Console, Server and Launch tabs follow the DLR TomoSAR consoles feature for feature, with one scope decision the owner accepted at the start of that port: the console runs on one local machine for one user, so the DLR job notification (the Notify card, the ntfy topic and server, Test and Save, the notifier routes and the JobNotifier inside the process manager) and the shared-server features (the GPU WEEK schedule with Greedy and Charity, the NEIGHBOUR IMPACT contention monitor, the GPU GUARD intrusion journal and the ACTIVE USERS table) are not ported. The Auto-nuke switch is ported, because it acts on this machine's own jobs.
 
@@ -46,7 +46,7 @@ Quiet, exact, instrument-like. The console belongs to a family of the author's r
 ## Accessibility & Inclusion
 
 - Dark only. Text contrast at least 4.5:1 against its surface; the dimmest text token (`--ink-hint` #8a98a3 on #0b0f13) passes at 6.4:1 and is used only for labels and ticks, never for values.
-- Status is never carried by colour alone: every state has a word, and operators and lanes have a shape or a line style as well as a colour.
+- Status is never carried by colour alone: every state has a word, and agent lanes and vehicles have a shape or a line style as well as a colour.
 - Every interactive element is reachable by keyboard and has a visible focus ring; the existing keyboard shortcuts are kept unchanged.
 - `prefers-reduced-motion: reduce` stops page-entry animation, autopilot and figure loops; figures draw their settled data state and still update when data changes.
 - Minimum text size 11px.
