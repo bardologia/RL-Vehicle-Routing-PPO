@@ -1,7 +1,8 @@
 import { api } from "../api.js";
-import { AgentTable, Student } from "../diagnose/agent_table.js";
+import { AgentTable } from "../diagnose/agent_table.js";
 import { FindingsList } from "../diagnose/findings_list.js";
 import { Links } from "../diagnose/links.js";
+import { ScenarioGroups } from "../diagnose/statistics.js";
 import { Agents } from "../episode/encoding.js";
 import { el, esc, fmtFixed, fmtInt, fmtSigned, isNum, NONE, plural } from "../format.js";
 import { ColumnChart, IntervalPlot, Scatter } from "../ui/charts.js";
@@ -15,29 +16,6 @@ import { Segmented } from "../ui/tabs.js";
 import { Tooltip } from "../ui/tooltip.js";
 
 const REFERENCES = ["greedy_insertion", "vroom_joint", "nearest", "random"];
-
-export class ScenarioGroups {
-  static bands(meta) {
-    const lo = meta.env.jobs_min;
-    const hi = meta.env.jobs_max;
-    const width = Math.max(1, Math.ceil((hi - lo + 1) / 3));
-    const bands = [];
-    for (let start = lo; start <= hi; start += width) bands.push([start, Math.min(hi, start + width - 1)]);
-    return bands;
-  }
-
-  static rows(report) {
-    const difference = (scenario) => scenario.return.model - scenario.return.greedy_insertion;
-    const row = (label, scenarios) => {
-      const interval = Student.interval(scenarios.map(difference));
-      return { label, mean: interval.mean, lo: interval.low, hi: interval.high, n: interval.n, style: "model" };
-    };
-    const fleets = [...new Set(report.scenarios.map((scenario) => scenario.vehicles))].sort((a, b) => a - b);
-    const byFleet = fleets.map((size) => row(plural(size, "vehicle"), report.scenarios.filter((scenario) => scenario.vehicles === size)));
-    const byJobs = ScenarioGroups.bands(report.meta).map(([lo, hi]) => [lo, hi, report.scenarios.filter((scenario) => scenario.jobs >= lo && scenario.jobs <= hi)]).filter(([, , scenarios]) => scenarios.length).map(([lo, hi, scenarios]) => row(lo === hi ? plural(lo, "job") : `${lo} to ${hi} jobs`, scenarios));
-    return [row("all scenarios", report.scenarios), ...byFleet, ...byJobs];
-  }
-}
 
 export class DiagnoseView {
   constructor(app, root) {
