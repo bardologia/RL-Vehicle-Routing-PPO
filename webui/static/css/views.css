@@ -179,7 +179,7 @@ a.findstrip__rule:hover { color: var(--ink); text-decoration: underline; text-de
 .mk-chevron path { fill: var(--veh); stroke: var(--halo); stroke-width: 1; stroke-linejoin: round; paint-order: stroke; }
 .mk-stop { display: inline-flex; align-items: center; justify-content: center; width: 21px; height: 21px; border-radius: 50%; background: var(--veh); color: var(--on-accent); border: 1.5px solid var(--halo); font-family: var(--mono); font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: -0.04em; cursor: pointer; }
 .mk-stop.is-hollow { background: var(--bg); color: var(--veh); border: 2px solid var(--veh); }
-.mk-stop.is-pending { background: var(--bg); color: var(--ink-faint); border: 1.5px solid var(--line-strong); }
+.mk-stop.is-pending { background: var(--bg); color: var(--ink); border: 2px solid var(--ink-faint); box-shadow: 0 0 0 1.5px var(--halo); }
 .mk-stop.is-unassigned { background: var(--bg); color: var(--ink); border: 2px dashed var(--fail); }
 .mk-stop.is-current { outline: 2px solid var(--accent); outline-offset: 3px; }
 .mk-stop.is-hot, .mk-vehicle.is-hot { outline: 2px solid var(--ink); outline-offset: 2px; }
