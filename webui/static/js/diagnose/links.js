@@ -1,7 +1,7 @@
 import { Router } from "../router.js";
 
 export class Links {
-  static PANELS = { model_vs_random: "agents", model_vs_greedy: "agents", unassigned: "agents", sample_size: "scenarios", critic: "decisions", confidence: "decisions", collapse: "decisions" };
+  static PANELS = { model_vs_random: "agents", model_vs_greedy: "agents", unassigned: "agents", sample_size: "scenarios", collapse: "decisions" };
 
   static diagnose(run, seed, panel) {
     return Router.build(["diagnose", run, seed], panel ? { panel } : {});
