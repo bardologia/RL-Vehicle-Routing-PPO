@@ -115,17 +115,17 @@ export class EpisodeView {
   }
 
   async reportRecording(run, seed, index) {
-    const model = `model~${run}~greedy`;
+    const [{ meta }, { episodes }] = await Promise.all([api.get(`/api/runs/${encodeURIComponent(run)}/evaluation/${seed}`), api.get("/api/episodes")]);
+    const model = Agents.key({ agent: "model", run_name: run, greedy: meta.greedy });
     const wanted = [model, ...Agents.NAMES.filter((name) => name !== "model")];
-    const { episodes } = await api.get("/api/episodes");
     const match = episodes.find((episode) => {
       const source = episode.source;
       if (source.kind !== "evaluation" || source.run !== run || source.report_seed !== seed || source.index !== index) return false;
       return wanted.every((key) => episode.lanes[key] && ["finished", "queued", "running"].includes(episode.lanes[key].status));
     });
-    if (match) return match.episode_id;
-    const agents = [{ agent: "model", run_name: run, greedy: true }, ...Agents.NAMES.filter((name) => name !== "model").map((agent) => ({ agent }))];
-    return (await Recording.create({ kind: "evaluation", run, report_seed: seed, index }, agents)).episode_id;
+    if (match) return { episodeId: match.episode_id, model };
+    const agents = [{ agent: "model", run_name: run, greedy: meta.greedy }, ...Agents.NAMES.filter((name) => name !== "model").map((agent) => ({ agent }))];
+    return { episodeId: (await Recording.create({ kind: "evaluation", run, report_seed: seed, index }, agents)).episode_id, model };
   }
 
   async recordFromReport(run, seed, index, laneKey) {
@@ -137,15 +137,15 @@ export class EpisodeView {
     this.map = null;
     this.recording = null;
     this.recordNode.innerHTML = `<div class="view__pad"><p class="muted">Opening scenario ${index} of the ${esc(run)} report at seed ${seed}.</p>${skeleton(3)}</div>`;
-    let episodeId;
+    let recorded;
     try {
-      episodeId = await this.reportRecording(run, seed, index);
+      recorded = await this.reportRecording(run, seed, index);
     } catch (error) {
       if (token === this.token) this.fail(`Scenario ${index} of the ${run} report could not be recorded.`, error.message, error);
       return;
     }
     if (token !== this.token) return;
-    this.app.router.replace(`#/episode/ep/${episodeId}/${encodeURIComponent(laneKey || `model~${run}~greedy`)}/0`);
+    this.app.router.replace(`#/episode/ep/${recorded.episodeId}/${encodeURIComponent(laneKey || recorded.model)}/0`);
   }
 
   async open(episodeId, laneKey, indexText) {

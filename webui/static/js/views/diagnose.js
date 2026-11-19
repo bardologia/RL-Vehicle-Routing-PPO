@@ -228,7 +228,7 @@ export class DiagnoseView {
     const ev = model.explained_variance;
     const decisions = `of ${fmtInt(model.decisions)} decisions`;
     this.kpis.innerHTML = kpiRow([
-      { key: "confidence", label: "Chosen probability", value: fmtFixed(model.mean_chosen_probability, 2), subs: [decisions], title: "Mean policy probability of the vehicle the model picked, over its greedy picks on the report scenarios." },
+      { key: "confidence", label: "Chosen probability", value: fmtFixed(model.mean_chosen_probability, 2), subs: [decisions], title: `Mean policy probability of the vehicle the model picked, over its ${this.report.meta.greedy ? "greedy" : "sampled"} picks on the report scenarios.` },
       { key: "critic", label: "Critic", value: isNum(ev) ? fmtFixed(ev, 2) : NONE, subs: ["explained variance"], title: isNum(ev) ? "Explained variance of the critic's value estimate against the return to go, over the same decisions." : "The returns to go do not vary, so explained variance is undefined." },
       { key: "bias", label: "Value bias", value: fmtSigned(model.value_bias, 3), unit: "pts", subs: ["estimate minus return"], title: "Mean value estimate minus the return to go, in points." },
     ], { columns: 3 });
