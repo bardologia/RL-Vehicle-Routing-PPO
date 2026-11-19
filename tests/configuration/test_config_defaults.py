@@ -17,7 +17,7 @@ def test_environment_config_defaults():
     assert config.radius == 15.0
     assert config.depot_radius == 3.0
     assert config.depot_service == 120
-    assert config.shift_seconds == 18_000
+    assert config.shift_seconds == 28_800
     assert (config.vehicles_min, config.vehicles_max) == (2, 4)
     assert (config.jobs_min, config.jobs_max) == (6, 20)
     assert (config.capacity_min, config.capacity_max) == (3, 5)

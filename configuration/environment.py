@@ -27,7 +27,7 @@ class EnvironmentConfig:
     radius        : float = 15.0
     depot_radius  : float = 3.0
     depot_service : int = 120
-    shift_seconds : int = 18_000
+    shift_seconds : int = 28_800
 
     vehicles_min : int = 2
     vehicles_max : int = 4
