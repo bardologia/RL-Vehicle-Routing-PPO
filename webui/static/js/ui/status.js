@@ -2,9 +2,9 @@ import { esc } from "../format.js";
 import { Orb } from "../fx/orb.js";
 
 const TONE = {
-  PASS: "pass", UP: "pass", SAME: "pass", LOADABLE: "pass", ACTIVE: "pass", finished: "pass",
-  WARN: "warn", WASTED: "warn", DIFFERENT: "warn", "SHIFT OVER": "warn", cancelled: "warn", stopped: "warn",
-  FAIL: "fail", DOWN: "fail", INCOMPATIBLE: "fail", failed: "fail",
+  PASS: "pass", UP: "pass", LOADABLE: "pass", finished: "pass",
+  WARN: "warn", cancelled: "warn", stopped: "warn",
+  FAIL: "fail", DOWN: "fail", "NOT LOADABLE": "fail", failed: "fail",
   running: "live", recording: "live",
   queued: "none", pending: "none", "NO DATA": "none", "NO CHECKPOINT": "none",
 };
@@ -16,10 +16,6 @@ export function statusTone(word) {
 export function statusChip(word, detail, prefix) {
   const text = [prefix, word].filter((part) => part).join(" ").toLowerCase();
   return `<span class="state state--${statusTone(word)}"><i></i>${esc(text)}${detail ? ` ${esc(detail)}` : ""}</span>`;
-}
-
-export function plainChip(text, title) {
-  return `<span class="state state--plain"${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</span>`;
 }
 
 export function errorBlock(cause, details) {

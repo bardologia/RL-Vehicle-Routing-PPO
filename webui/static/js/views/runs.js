@@ -2,7 +2,7 @@ import { api, ApiError } from "../api.js";
 import { AgentTable } from "../diagnose/agent_table.js";
 import { FindingsList } from "../diagnose/findings_list.js";
 import { Links } from "../diagnose/links.js";
-import { el, esc, fmtAge, fmtBytes, fmtFixed, fmtPct, fmtSigned, icon, isNum, plural, Store } from "../format.js";
+import { el, esc, fmtAge, fmtBytes, fmtFixed, fmtSigned, icon, plural, Store } from "../format.js";
 import { LineChart } from "../ui/charts.js";
 import { kpiRow } from "../ui/kpi.js";
 import { LogText } from "../ui/logtext.js";
@@ -21,17 +21,16 @@ const SECTIONS = [
   { value: "curves", label: "Curves" },
   { value: "logs", label: "Logs" },
   { value: "files", label: "Files" },
-  { value: "gallery", label: "Gallery" },
 ];
 
-const SECTION_FIGURES = { summary: "checkpoint", health: "training", curves: "training", logs: "terminal", files: "cabinet", gallery: "riffle" };
+const SECTION_FIGURES = { summary: "checkpoint", health: "training", curves: "training", logs: "terminal", files: "cabinet" };
 const STYLES = ["solid", "dashed", "dotted"];
 const PAGE = 24;
 
 export class RunStatus {
   static word(run) {
     if (!run.has_checkpoint) return "NO CHECKPOINT";
-    return run.loadable ? "LOADABLE" : "INCOMPATIBLE";
+    return run.loadable ? "LOADABLE" : "NOT LOADABLE";
   }
 
   static chip(run) {
@@ -45,18 +44,27 @@ export class RunStatus {
     return `<span class="state state--${statusTone(word)}" data-hint="${esc(hint)}"><i></i><span class="sr-only">${esc(word.toLowerCase())}</span></span>`;
   }
 
-  static rewardLine(run) {
+  static progressLine(run) {
+    const progress = run.progress;
+    if (!progress) return "no training log";
+    return `update ${progress.update} of ${progress.updates}, return ${fmtSigned(progress.return)}${progress.complete ? "" : ", training"}`;
+  }
+
+  static reportLine(run) {
     const report = run.reports[0];
-    if (!report || !report.agents.model) return "no report";
-    const model = report.agents.model.mean_reward;
-    const teacher = report.agents.teacher ? report.agents.teacher.mean_reward : null;
-    return `model ${fmtSigned(model)}${teacher === null ? "" : `, vs teacher ${fmtSigned(model - teacher)}`}`;
+    if (!report) return RunStatus.progressLine(run);
+    const model = report.agents.model;
+    return `model ${fmtSigned(model.mean_return)}, vs greedy ${fmtSigned(model.paired.mean)}`;
   }
 }
 
 export class CurveSet {
   static group(tag) {
     return tag.includes("/") ? tag.split("/")[0] : "other";
+  }
+
+  static domain(tag) {
+    return CurveSet.group(tag) === "episode" ? "episode" : "update";
   }
 
   static build(tags) {
@@ -166,7 +174,7 @@ export class RunsView {
     if (!name) {
       this.renderRail();
       this.shell = null;
-      this.main.innerHTML = `<div class="view__pad">${emptyBlock("The runs directory is empty. A pretrain run is the usual first step.", `<a class="btn btn--primary" href="#/launch/pretrain">Launch pretrain</a>`, EMPTY_FIGURES.checkpoints)}</div>`;
+      this.main.innerHTML = `<div class="view__pad">${emptyBlock("The runs directory is empty. A training run of the default 80 updates takes about 20 minutes.", `<a class="btn btn--primary" href="#/launch/train">Launch train</a>`, EMPTY_FIGURES.checkpoints)}</div>`;
       return;
     }
     if (parts[0] !== name || parts[1] !== section) {
@@ -212,11 +220,11 @@ export class RunsView {
   }
 
   renderRail() {
-    const shown = this.runs.filter((run) => !this.filter || run.name.toLowerCase().includes(this.filter) || run.kind.includes(this.filter));
+    const shown = this.runs.filter((run) => !this.filter || run.name.toLowerCase().includes(this.filter));
     this.list.innerHTML = shown.length ? shown.map((run) => `
       <a class="runs__item" href="${esc(Links.runs(run.name, this.section))}"${run.name === this.run ? ' aria-current="true"' : ""}>
         <span class="runs__line">${RunStatus.dot(run)}<span class="runs__name">${esc(run.name)}</span><span class="runs__age" data-hint="${esc(`updated ${fmtAge(run.mtime)}: the newest file in the run folder`)}">${esc(fmtAge(run.mtime).replace(/ ago$/, ""))}</span></span>
-        <span class="runs__sub" data-hint="${esc(`${run.kind}, ${RunStatus.rewardLine(run)}`)}">${esc(run.reports.length ? RunStatus.rewardLine(run) : `${run.kind}, no report`)}</span>
+        <span class="runs__sub" data-hint="${esc(`${RunStatus.progressLine(run)}${run.reports.length ? `; newest report: ${RunStatus.reportLine(run)}` : ", no report"}`)}">${esc(RunStatus.reportLine(run))}</span>
       </a>`).join("") : `<p class="muted runs__none">No run matches "${esc(this.filter)}".</p>`;
   }
 
@@ -246,7 +254,7 @@ export class RunsView {
   writeShelf() {
     const name = SECTION_FIGURES[this.section] || "checkpoint";
     const detail = this.detail;
-    const count = name === "cabinet" && detail ? Math.min(1, detail.files.length / 60) : name === "riffle" && detail ? Math.min(1, detail.analysis.length / 8) : undefined;
+    const count = name === "cabinet" && detail ? Math.min(1, detail.files.length / 60) : undefined;
     this.headFigure(name, count);
     if (name === "training") this.writeTraining();
     if (name !== "checkpoint") return;
@@ -258,21 +266,40 @@ export class RunsView {
   renderShell(info) {
     const detail = this.detail;
     const seed = detail.reports[0];
-    const episodes = info && info.reports[0] ? info.reports[0].episodes : null;
     this.ensureShell();
     this.shell.title.textContent = detail.name;
-    this.shell.date.innerHTML = `<span data-role="dateline">${esc(`${detail.kind}${info ? `, updated ${fmtAge(info.mtime)}` : ""}`)}</span>${RunStatus.chip(detail)}`;
-    this.writeHeadKpis(detail.name);
+    this.shell.date.innerHTML = `<span data-role="dateline">${esc(RunsView.dateline(detail, info))}</span>${RunStatus.chip(detail)}`;
+    this.shell.kpis.innerHTML = RunsView.progressKpis(detail);
     this.shell.controls.innerHTML = `${seed !== undefined ? `<a class="btn btn--primary" href="${esc(Links.diagnose(detail.name, seed))}">Open in Diagnose</a>` : ""}${detail.loadable ? `<button type="button" class="btn btn--sm btn--quiet" data-action="actions" aria-haspopup="dialog" aria-expanded="false">Actions</button>` : ""}<span class="runs__findings" data-role="findings"></span>`;
     this.writeHeadFindings(detail);
     this.writeShelf();
-    new Tabs(this.shell.tabs, SECTIONS.map((entry) => ({ ...entry, count: entry.value === "logs" ? detail.logs.length : entry.value === "files" ? detail.files.length : entry.value === "gallery" ? detail.analysis.length : undefined })), this.section, (value) => this.app.router.go(Links.runs(this.run, value)));
+    new Tabs(this.shell.tabs, SECTIONS.map((entry) => ({ ...entry, count: entry.value === "logs" ? detail.logs.length : entry.value === "files" ? detail.files.length : undefined })), this.section, (value) => this.app.router.go(Links.runs(this.run, value)));
     this.body = this.shell.section;
     this.actionItems = detail.loadable ? [
       { label: "Record episode", href: "#/episode" },
       { label: "Evaluate", href: Links.evaluate(detail.name) },
-      { label: "Record traces", href: Links.recordTraces(detail.name, seed === undefined ? null : seed, episodes) },
+      { label: "Infer one scenario", href: Links.infer(detail.name) },
     ] : [];
+  }
+
+  static dateline(detail, info) {
+    const parts = [];
+    if (info) parts.push(`updated ${fmtAge(info.mtime)}`);
+    if (detail.update_index !== null) parts.push(`checkpoint after update ${detail.update_index}, ${plural(detail.episode_index, "episode")}`);
+    else if (!detail.has_checkpoint) parts.push("no checkpoint");
+    return parts.join(", ");
+  }
+
+  static progressKpis(detail) {
+    const progress = detail.progress;
+    if (!progress) return "";
+    const note = `update ${progress.update} of ${progress.updates}`;
+    return kpiRow([
+      { label: "Return", value: fmtSigned(progress.return), unit: "pts", note, title: "Mean sampled return over the episodes of the last logged update, from training.log." },
+      { label: "Route hours", value: fmtFixed(progress.route_hours, 2), unit: "h", note: "per episode", title: "Mean route hours per episode of the last logged update." },
+      { label: "Unassigned", value: fmtFixed(progress.unassigned, 2), unit: "jobs", note: "per episode", title: "Mean unassigned jobs per episode of the last logged update." },
+      { label: "Entropy", value: fmtFixed(progress.entropy, 3), note: progress.complete ? "normalised, final" : "normalised, training", title: "Policy entropy normalised by the log of the fleet size; 1 is uniform over the vehicles." },
+    ], { columns: 4 });
   }
 
   async cached(key, url) {
@@ -290,50 +317,8 @@ export class RunsView {
     if (!this.shell || this.detail !== detail) return;
     const host = this.shell.controls.querySelector("[data-role=findings]");
     if (!host) return;
-    const traceLink = detail.loadable ? `<a class="btn btn--sm" href="${esc(Links.recordTraces(detail.name, detail.reports[0] === undefined ? null : detail.reports[0], null))}">Record traces</a>` : "";
-    const scope = detail.reports.length ? `Rules over report seed ${detail.reports[0]}, its traces and the training curves.` : "Rules over the training curves. Report and trace rules need an evaluation.";
-    host.innerHTML = FindingsList.strip(findings.findings, { inline: false, scope, actions: { report: detail.loadable ? `<a class="btn btn--sm" href="${esc(Links.evaluate(detail.name))}">Evaluate this run</a>` : "", traces: traceLink, verdicts: traceLink } });
-  }
-
-  async writeHeadKpis(name) {
-    const detail = this.detail;
-    if (!detail.has_events) return;
-    let health;
-    try {
-      health = await this.cached("health", `/api/runs/${encodeURIComponent(name)}/health`);
-    } catch (error) {
-      return;
-    }
-    if (!this.shell || this.run !== name || this.detail !== detail) return;
-    if (health.kind === "ppo") {
-      this.shell.kpis.innerHTML = RunsView.ppoKpis(health);
-      return;
-    }
-    if (health.kind !== "pretrain") {
-      this.shell.kpis.innerHTML = "";
-      return;
-    }
-    const accuracy = health.charts.find((chart) => chart.key === "accuracy");
-    const tiles = accuracy ? accuracy.series.filter((series) => series.values.length).map((series) => ({ label: `${series.label} head`, value: fmtPct(series.values[series.values.length - 1], 1), note: `last of ${plural(series.values.length, "epoch")}`, title: `Behaviour cloning accuracy: last logged agreement with the teacher on held-out pairs, ${series.label} head. Tag ${series.tag}.` })) : [];
-    this.shell.kpis.innerHTML = tiles.length ? kpiRow(tiles, { columns: Math.max(3, tiles.length) }) : `<p class="muted">pretrain/accuracy is not logged in this run.</p>`;
-  }
-
-  static ppoKpis(health) {
-    const last = (key, label) => {
-      const chart = health.charts.find((entry) => entry.key === key);
-      const series = chart ? chart.series.find((entry) => entry.label === label) : null;
-      return series && series.values.length ? { value: series.values[series.values.length - 1], count: series.values.length, tag: series.tag } : null;
-    };
-    const small = (value) => (Math.abs(value) >= 0.01 || value === 0 ? fmtFixed(value, 3) : value.toExponential(1));
-    const reward = last("episode_reward", "episode return");
-    const entropy = last("entropy", "operator");
-    const kl = last("mean_kl", "mean KL");
-    const tiles = [
-      reward && { label: "Episode reward", value: fmtSigned(reward.value), unit: "pts", note: `last of ${plural(reward.count, "episode")}`, title: `Return of the last logged training episode. Tag ${reward.tag}.` },
-      entropy && { label: "Operator entropy", value: fmtFixed(entropy.value, 3), note: `normalised, last of ${plural(entropy.count, "sample")}`, title: `Normalised entropy of the operator head at the last logged sample; 1 is uniform over the three operators. Tag ${entropy.tag}.` },
-      kl && { label: "Mean KL", value: small(kl.value), unit: "nats", note: `last of ${kl.count} batches`, title: `Mean KL divergence between the old and the updated policy over the last logged batch. Tag ${kl.tag}.` },
-    ].filter((tile) => tile);
-    return tiles.length ? kpiRow(tiles, { columns: 3 }) : `<p class="muted">Episode reward, entropy and mean KL are not logged in this run.</p>`;
+    const scope = detail.reports.length ? `Rules over report seed ${Math.max(...detail.reports)}, the checkpoint and the training curves.` : "Rules over the checkpoint and the training curves. Report rules need an evaluation.";
+    host.innerHTML = FindingsList.strip(findings.findings, { inline: false, scope, actions: { report: detail.loadable ? `<a class="btn btn--sm" href="${esc(Links.evaluate(detail.name))}">Evaluate this run</a>` : "" } });
   }
 
   async renderSection(token) {
@@ -347,8 +332,7 @@ export class RunsView {
       else if (this.section === "health") await this.renderHealth(token);
       else if (this.section === "curves") await this.renderCurves(token);
       else if (this.section === "logs") this.renderLogs();
-      else if (this.section === "files") this.renderFiles();
-      else this.renderGallery();
+      else this.renderFiles();
     } catch (error) {
       if (token !== this.token) return;
       body.innerHTML = errorBlock(`The ${this.section} section of "${this.run}" could not be loaded.`, error.message);
@@ -358,14 +342,11 @@ export class RunsView {
   trainingValues() {
     const health = this.cache.health;
     if (health) {
-      const chart = health.charts.find((entry) => entry.key === (health.kind === "ppo" ? "episode_reward" : "accuracy"));
-      if (chart && chart.series.length) return chart.series[0].values;
+      const chart = health.charts.find((entry) => entry.key === "return");
+      if (chart.series.length) return chart.series[0].values;
     }
     const curves = this.cache.curves;
-    if (curves) {
-      const tag = ["episode/total_reward", "pretrain/accuracy/operator"].find((name) => curves.tags[name]);
-      if (tag) return curves.tags[tag].values;
-    }
+    if (curves && curves.tags["rollout/return"]) return curves.tags["rollout/return"].values;
     return null;
   }
 
@@ -388,24 +369,25 @@ export class RunsView {
     if (token !== this.token) return;
 
     const parts = [];
-    if (detail.loadable === false) parts.push(errorBlock(`This checkpoint does not load on the current architecture: ${detail.reason}. It cannot be evaluated or recorded.`));
+    if (detail.loadable === false) parts.push(errorBlock(`This checkpoint does not load: ${detail.reason}. It cannot be evaluated or recorded.`));
 
     reports.forEach((report, index) => {
-      parts.push(`<section class="panel" data-region="evaluation">${panelHead("Evaluation", { note: `seed ${report.meta.seed}, ${plural(report.meta.episodes, "episode")}, ${report.meta.greedy ? "greedy" : "sampled"}`, info: AgentTable.info(report), actions: `<span data-role="agent-set" data-report="${index}"></span>` })}<div class="panel__body"><div data-role="agents" data-report="${index}"></div>
-        <details class="disclosure runs__settings"><summary>Report settings: reward weights, environment, caps</summary><div class="runs__meta3">
-          <div><h4 class="ctl__label">Reward</h4>${kvTable(Object.entries(report.meta.reward).map(([key, value]) => [key, esc(JSON.stringify(value))]))}</div>
-          <div><h4 class="ctl__label">Caps and run</h4>${kvTable([...Object.entries(report.meta.caps), ...Object.entries(report.meta).filter(([, value]) => typeof value !== "object")].map(([key, value]) => [key, esc(String(value))]))}</div>
-          <div><h4 class="ctl__label">Environment</h4>${kvTable(Object.entries(report.meta.environment).map(([key, value]) => [key, esc(JSON.stringify(value))]))}</div>
+      const meta = report.meta;
+      const run = [["checkpoint", meta.checkpoint_filename], ["update", meta.update_index], ["episodes trained", meta.episode_index], ["training seeds", `${meta.training_seeds[0]} to ${meta.training_seeds[1] - 1}`], ["scenarios", meta.episodes], ["seed", meta.seed], ["picks", meta.greedy ? "greedy" : "sampled"], ["workers", meta.workers], ["seconds", Math.round(meta.seconds)]];
+      parts.push(`<section class="panel" data-region="evaluation">${panelHead("Evaluation", { note: `seed ${meta.seed}, ${plural(meta.episodes, "scenario")}, ${meta.greedy ? "greedy" : "sampled"}`, info: AgentTable.info(report), actions: `<a class="btn btn--sm btn--quiet" href="${esc(Links.diagnose(this.run, meta.seed))}">Diagnose</a>` })}<div class="panel__body"><div data-role="agents" data-report="${index}"></div>
+        <details class="disclosure runs__settings"><summary>Report settings: run, reward, environment</summary><div class="runs__meta3">
+          <div><h4 class="ctl__label">Run</h4>${kvTable(run.map(([key, value]) => [key, esc(String(value))]))}</div>
+          <div><h4 class="ctl__label">Reward</h4>${kvTable(Object.entries(meta.reward).map(([key, value]) => [key, esc(JSON.stringify(value))]))}</div>
+          <div><h4 class="ctl__label">Environment</h4>${kvTable(Object.entries(meta.env).map(([key, value]) => [key, esc(JSON.stringify(value))]))}</div>
         </div></details></div></section>`);
     });
-    if (!reports.length) parts.push(this.panel("Evaluation", "", emptyBlock(detail.loadable ? "This run has no evaluation report. The teacher dominates the time: about 30 s per episode at 3 rounds, about 150 s at 5." : "This run has no evaluation report.", detail.loadable ? `<a class="btn btn--primary" href="${esc(Links.evaluate(this.run))}">Evaluate this run</a>` : "")));
+    if (!reports.length) parts.push(this.panel("Evaluation", "", emptyBlock(detail.loadable ? "This run has no evaluation report. Evaluating 200 held-out scenarios with the five agents takes about 3 to 4 minutes." : "This run has no evaluation report.", detail.loadable ? `<a class="btn btn--primary" href="${esc(Links.evaluate(this.run))}">Evaluate this run</a>` : "")));
 
     const docs = Object.entries(detail.markdown);
     if (docs.length) parts.push(this.panel("Model documents", "Written by the training script.", docs.map(([file, text]) => `<details class="disclosure" data-doc="${esc(file)}"><summary>${esc(file)}</summary>${MarkdownTable.render(text)}</details>`).join(""), "", `${plural(docs.length, "file")}`));
 
     this.body.innerHTML = parts.join("");
     this.reports = reports;
-    for (const host of this.body.querySelectorAll("[data-role=agent-set]")) AgentTable.switcher(host, () => this.drawAgentTables());
     this.drawAgentTables();
   }
 
@@ -482,8 +464,8 @@ export class RunsView {
 
     health.charts.forEach((chart, index) => {
       const series = RunsView.dedupe(chart.series);
-      const domain = chart.series.length ? CurveSet.group(chart.series[0].tag) : null;
-      const xLabel = domain === "episode" ? "episode" : domain === "sample" ? "minibatch" : domain === "batch" ? "update" : "step";
+      const domain = chart.series.length ? CurveSet.domain(chart.series[0].tag) : null;
+      const xLabel = domain === "episode" ? "episode" : "update";
       if (chart.series.length > 0 && chart.series.every((entry) => entry.values.length <= 1)) return;
       if (series.length > 3) {
         series.forEach((entry, s) => this.mountChart(this.body.querySelector(`[data-chart="${index}"][data-series="${s}"]`), [{ ...entry, style: "solid" }], { height: 130, xLabel, yLabel: chart.unit, domain }));
@@ -605,7 +587,8 @@ export class RunsView {
         }
         if (series.length > entry.series.length && entry.series.length === 1) series[0].label = this.run;
       }
-      this.mountChart(grid.querySelector(`[data-chart="${index}"]`), series, { height: 180, log: state.log, xLabel: "step", yLabel: "", domain: CurveSet.group(entry.key) });
+      const domain = CurveSet.domain(entry.series[0].tag);
+      this.mountChart(grid.querySelector(`[data-chart="${index}"]`), series, { height: 180, log: state.log, xLabel: domain, yLabel: "", domain });
     });
   }
 
@@ -687,11 +670,6 @@ export class RunsView {
     this.body.innerHTML = panelHtml("Files", `<div class="dtable dtable--dense dtable--static files"><table><thead><tr><th>Path</th><th class="num">Size</th></tr></thead>${bodies}</table></div>`, { note: `${plural(files.length, "file")}, ${fmtBytes(total)}`, info: infoText(`Every file under runs/${this.run}. A folder row opens its files.`), flush: true, className: "files__panel" });
   }
 
-  renderGallery() {
-    const images = this.detail.analysis;
-    this.body.innerHTML = this.panel("Gallery", "Images written to the analysis folder of the run.", images.length ? `<div class="runs__gallery">${images.map((image) => `<button type="button" class="runs__thumb" data-action="lightbox" data-src="${esc(image.url)}" data-name="${esc(image.name)}"><img src="${esc(image.url)}" alt="${esc(image.name)}" loading="lazy"><span>${esc(image.name)}</span></button>`).join("")}</div>` : emptyBlock("This run has no analysis images."));
-  }
-
   onClick(event) {
     const record = event.target.closest('a[href="#/episode"]');
     if (record) this.app.setContext(this.run, this.detail.reports.length ? this.detail.reports[0] : null);
@@ -715,8 +693,6 @@ export class RunsView {
       const key = button.dataset.key;
       Store.write("runs.pins", pins.includes(key) ? pins.filter((pin) => pin !== key) : [...pins, key]);
       this.drawCurves();
-    } else if (action === "lightbox") {
-      this.app.openLightbox(button.dataset.src, button.dataset.name);
     } else if (action === "folder") {
       const group = button.closest("[data-folder]");
       const shown = group.classList.toggle("is-open");
