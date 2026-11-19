@@ -9,7 +9,7 @@ def trained_run(cpu_config, tmp_path, seeded, fake_vroom):
     run_dir = tmp_path / "runs" / "run"
     run_dir.mkdir(parents=True)
 
-    PolicyCheckpoint().save(Policy(cpu_config.model), cpu_config.model, cpu_config.io.checkpoint_filename, str(run_dir), training_state={"episode_index": 64, "update_index": 1})
+    PolicyCheckpoint().save(Policy(cpu_config.model), cpu_config.model, cpu_config.io.checkpoint_filename, str(run_dir), training_state={"scenario_seed": 42, "episode_index": 64, "update_index": 1})
 
     cpu_config.io.runs_dir          = str(tmp_path / "runs")
     cpu_config.io.run_name          = "run"

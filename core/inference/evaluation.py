@@ -166,19 +166,19 @@ class EvaluationPipeline:
     def _validate_held_out_seeds(self) -> None:
         """Refuse an evaluation band that overlaps the training seeds or is too small for a paired interval.
 
-        The training band starts at `env.scenario_seed` and covers the larger of the configured budget and the episodes the checkpoint has played.
+        The training band is the checkpoint's own: it starts at the scenario seed the run trained with and covers the episodes the checkpoint has played.
 
         Raises:
             ValueError : When the evaluation holds fewer than two scenarios or overlaps the training seeds.
         """
-        training   = self.config.training
         evaluation = self.config.evaluation
+        state      = self.inference.training_state
 
         if evaluation.episodes < 2:
             raise ValueError(f"evaluation.episodes is {evaluation.episodes}; a paired interval needs at least two scenarios")
 
-        trained   = max(training.num_updates * training.episodes_per_update, int(self.inference.training_state["episode_index"]))
-        self.band = range(self.config.env.scenario_seed, self.config.env.scenario_seed + trained)
+        start     = int(state["scenario_seed"])
+        self.band = range(start, start + int(state["episode_index"]))
         held_out  = range(evaluation.seed, evaluation.seed + evaluation.episodes)
         overlap   = range(max(self.band.start, held_out.start), min(self.band.stop, held_out.stop))
 

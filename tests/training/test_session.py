@@ -82,6 +82,7 @@ def test_training_writes_telemetry_summary_and_a_marked_checkpoint(cpu_config, s
 
     checkpoint = torch.load(run_dir / cpu_config.io.checkpoint_filename, weights_only=False)
     assert checkpoint["training_state"]["task"] == AssignmentEnvironment.TASK
+    assert checkpoint["training_state"]["scenario_seed"] == cpu_config.env.scenario_seed
     assert checkpoint["training_state"]["update_index"] == 2
     assert checkpoint["training_state"]["episode_index"] == 4
     assert "optimizer_state_dict" in checkpoint
@@ -106,6 +107,17 @@ def test_resume_continues_from_the_checkpoint_counters_and_weights(cpu_config, s
     checkpoint = torch.load(run_dir / cpu_config.io.checkpoint_filename, weights_only=False)
     assert checkpoint["training_state"]["update_index"] == 3
     assert checkpoint["training_state"]["episode_index"] == 6
+
+
+def test_resume_refuses_another_scenario_seed(cpu_config, seeded, fake_vroom, tmp_path):
+    small_run(cpu_config, tmp_path, name="run_y")
+    Trainer(cpu_config, NullLogger(), NullTracker()).train()
+
+    cpu_config.io.resume_from_run = "run_y"
+    cpu_config.env.scenario_seed += 1
+
+    with pytest.raises(ValueError, match="resume it with --env.scenario_seed 42"):
+        Trainer(cpu_config, NullLogger(), NullTracker())
 
 
 def test_pipeline_trains_into_a_named_run_under_the_runs_root(cpu_config, seeded, fake_vroom, tmp_path):

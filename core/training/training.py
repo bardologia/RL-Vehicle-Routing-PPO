@@ -189,9 +189,16 @@ class Trainer:
             self._resume()
 
     def _resume(self) -> None:
-        """Load the weights, the optimizer state and the counters of the run directory's checkpoint."""
+        """Load the weights, the optimizer state and the counters of the run directory's checkpoint.
+
+        Raises:
+            ValueError : When `env.scenario_seed` differs from the seed the run started with, which would break its contiguous band of training seeds.
+        """
         checkpoint = self.checkpoint.load(self.policy, self.config.io.checkpoint_filename, self.config.io.logdir, map_location=self.policy.device)
         state      = checkpoint["training_state"]
+
+        if int(state["scenario_seed"]) != self.config.env.scenario_seed:
+            raise ValueError(f"env.scenario_seed is {self.config.env.scenario_seed} but the run started at {state['scenario_seed']}; resume it with --env.scenario_seed {state['scenario_seed']}")
 
         self.ppo.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
         self.episode_index = int(state["episode_index"])
@@ -258,8 +265,8 @@ class Trainer:
         self.checkpoint.save(self.policy, self.config.model, self.config.io.checkpoint_filename, self.config.io.logdir, training_state=self.state(), optimizer=self.ppo.optimizer)
 
     def state(self) -> dict:
-        """Return the counters a resumed run continues from; the checkpoint adds the task marker and the model widths."""
-        return {"episode_index": self.episode_index, "update_index": self.update_index}
+        """Return the seed of episode 0 and the counters a resumed run continues from; the training seeds are [scenario_seed, scenario_seed + episode_index), and the checkpoint adds the task marker and the model widths."""
+        return {"scenario_seed": self.config.env.scenario_seed, "episode_index": self.episode_index, "update_index": self.update_index}
 
     def _run_update(self) -> None:
         """Collect the update's episodes, optimise the policy on them, report and checkpoint."""

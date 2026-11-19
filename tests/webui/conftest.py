@@ -240,7 +240,7 @@ def paths(tmp_path):
 def save_checkpoint(run_dir: Path, config, training_state: dict | None = None) -> None:
     """Writes a freshly initialised assignment-v1 checkpoint into a run directory."""
     run_dir.mkdir(parents=True, exist_ok=True)
-    PolicyCheckpoint().save(Policy(config.model), config.model, config.io.checkpoint_filename, str(run_dir), training_state=training_state or {"episode_index": 64, "update_index": 1})
+    PolicyCheckpoint().save(Policy(config.model), config.model, config.io.checkpoint_filename, str(run_dir), training_state=training_state or {"scenario_seed": 42, "episode_index": 64, "update_index": 1})
 
 
 @pytest.fixture

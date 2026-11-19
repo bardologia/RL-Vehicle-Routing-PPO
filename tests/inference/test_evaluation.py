@@ -21,7 +21,7 @@ def test_pipeline_writes_the_report_of_every_agent(cpu_config, tmp_path, trained
     assert report["schema"] == "assignment-evaluation-v1"
     assert report["meta"]["task"] == "assignment-v1"
     assert (report["meta"]["episode_index"], report["meta"]["update_index"]) == (64, 1)
-    assert report["meta"]["training_seeds"] == [42, 42 + 80 * 64]
+    assert report["meta"]["training_seeds"] == [42, 42 + 64]
     assert list(report["agents"]) == list(AgentRoster.NAMES)
     assert [row["seed"] for row in report["scenarios"]] == [1_000_000, 1_000_001, 1_000_002, 1_000_003]
     assert [finding["id"] for finding in report["findings"]] == ["model_vs_random", "model_vs_greedy", "unassigned", "sample_size", "critic", "confidence", "collapse"]
@@ -86,13 +86,21 @@ def test_an_evaluation_band_inside_the_training_seeds_is_refused(cpu_config, tmp
         evaluate(cpu_config, tmp_path)
 
 
-def test_the_checkpoint_episode_count_extends_the_training_band(cpu_config, tmp_path, trained_run):
-    cpu_config.training.num_updates         = 1
-    cpu_config.training.episodes_per_update = 1
-    cpu_config.evaluation.seed              = cpu_config.env.scenario_seed + 60
+def test_the_training_band_comes_from_the_checkpoint_not_the_evaluation_config(cpu_config, tmp_path, trained_run):
+    cpu_config.env.scenario_seed   = 999_990
+    cpu_config.evaluation.seed     = 42 + 60
+    cpu_config.evaluation.episodes = 2
 
-    with pytest.raises(ValueError, match="overlap the training seeds"):
+    with pytest.raises(ValueError, match=r"overlap the training seeds \[42, 106\)"):
         evaluate(cpu_config, tmp_path)
+
+
+def test_seeds_after_the_episodes_the_checkpoint_played_are_held_out(cpu_config, tmp_path, trained_run):
+    cpu_config.evaluation.seed = 42 + 64
+    report                     = evaluate(cpu_config, tmp_path)
+
+    assert report["meta"]["training_seeds"] == [42, 106]
+    assert report["scenarios"][0]["seed"] == 106
 
 
 def test_a_single_scenario_is_refused(cpu_config, tmp_path, trained_run):
