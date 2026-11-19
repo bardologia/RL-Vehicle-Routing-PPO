@@ -39,11 +39,6 @@ class Recorder:
         return call
 
 
-class FakeRuns(Recorder):
-    def media_path(self, raw):
-        return None
-
-
 class FakeLab(Recorder):
     def health(self):
         return {"osrm": True, "vroom": float("nan")}
@@ -95,7 +90,7 @@ def setup(paths):
     (paths.static_dir / "app.js").write_text("export {}")
 
     services = {
-        "runs"        : FakeRuns("runs", log),
+        "runs"        : Recorder("runs", log),
         "lab"         : FakeLab("lab", log),
         "checkpoints" : Recorder("checkpoints", log),
         "episodes"    : FakeEpisodes("episodes", log),
@@ -106,7 +101,7 @@ def setup(paths):
     }
 
     router = RequestRouter(CapturingLogger(), [
-        StaticRouter(paths, services["runs"]),
+        StaticRouter(paths),
         HealthRouter(services["lab"]),
         RunRouter(services["runs"], services["checkpoints"], services["findings"]),
         EpisodeRouter(services["episodes"]),
@@ -139,7 +134,6 @@ ROUTES = [
     ("POST",   "/api/episodes/e1/agents",                   {},   ("episodes", "add_agents")),
     ("POST",   "/api/episodes/e1/cancel",                   {},   ("episodes", "cancel")),
     ("GET",    "/api/traces/episode/e1/model~run_a~greedy", None, ("traces", "lane")),
-    ("GET",    "/api/traces/inference/run_a/2000000",       None, ("traces", "inference")),
     ("POST",   "/api/scenario/sample",                      {},   ("lab", "sample")),
     ("GET",    "/api/scenarios",                            None, ("scenarios", "list")),
     ("GET",    "/api/scenarios/mine",                       None, ("scenarios", "get")),
@@ -176,9 +170,6 @@ def test_arguments_are_parsed_from_path_query_and_body(setup):
 
     request(router, "GET", "/api/traces/episode/e1/model%7Erun_a%7Esampled")
     assert log[-1][2] == ("e1", "model~run_a~sampled")
-
-    request(router, "GET", "/api/traces/inference/run_a/2000000")
-    assert log[-1][2] == ("run_a", 2000000)
 
     request(router, "POST", "/api/episodes/e1/agents", {"agents": [{"agent": "random"}]})
     assert log[-1][2] == ("e1", {"agents": [{"agent": "random"}]})
@@ -219,7 +210,7 @@ def test_error_statuses(setup):
         ("GET",    "/api/scenario/checkpoints",       None,          404),
         ("GET",    "/api/runs/run_a/evaluation/x",    None,          404),
         ("GET",    "/api/runs/a/b/curves",            None,          404),
-        ("GET",    "/api/traces/inference/run_a/x",   None,          404),
+        ("GET",    "/api/traces/inference/run_a/1",   None,          404),
         ("GET",    "/api/traces/episode/e1",          None,          404),
         ("GET",    "/api/buildings/16/a/3.json",      None,          404),
         ("GET",    "/runsmedia?path=/etc/passwd",     None,          404),

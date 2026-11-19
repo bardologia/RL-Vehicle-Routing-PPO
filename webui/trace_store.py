@@ -1,4 +1,4 @@
-"""Read side of the assignment-v1 episode traces: the lanes of the console's recordings and the traces main/infer.py writes into a run."""
+"""Read side of the assignment-v1 episode traces: the lanes of the console's recordings."""
 
 from core.inference import TraceFile
 from web_errors     import ApiError
@@ -10,14 +10,12 @@ class TraceStore:
     Every route keeps the encoded VROOM polyline in "geometry" (Google encoded polyline, precision 5, decoding to [lat, lon] pairs in driving order); a decoded path is about seven times larger, so the browser decodes it.
 
     Attributes:
-        layout   : RunLayout locating the inference traces of a run.
         episodes : EpisodeService locating the lane traces of a recording.
         files    : TraceFile reading trace JSON and refusing other schemas.
     """
 
-    def __init__(self, layout, episodes):
-        """Keep the trace locators."""
-        self.layout   = layout
+    def __init__(self, episodes):
+        """Keep the lane trace locator."""
         self.episodes = episodes
         self.files    = TraceFile()
 
@@ -42,15 +40,3 @@ class TraceStore:
             ApiError : The episode or lane is unknown (404), or the lane has not finished (409).
         """
         return self._read(self.episodes.trace_path(episode_id, agent_key))
-
-    def inference(self, run, seed):
-        """Return the inference trace main/infer.py wrote into a run for one seed.
-
-        Raises:
-            ApiError : The run or the trace does not exist (404), or the trace holds another schema (409).
-        """
-        run_dir = self.layout.run_dir(run)
-        if run_dir is None:
-            raise ApiError(404, f"unknown run '{run}'")
-
-        return self._read(self.layout.inference_path(run_dir, seed))

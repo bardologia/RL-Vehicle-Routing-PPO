@@ -31,7 +31,6 @@ def test_the_run_list_carries_checkpoint_progress_and_report_kpis(paths, evaluat
 
     assert (run["has_checkpoint"], run["loadable"], run["update_index"], run["episode_index"]) == (True, True, 1, 64)
     assert run["progress"] == {"update": 2, "updates": 30, "return": -5.727, "route_hours": 4.821, "unassigned": 0.45, "entropy": 0.992, "complete": False}
-    assert run["inference"] == [2_000_000]
 
     brief = run["reports"][0]
     assert (brief["seed"], brief["episodes"], brief["greedy"], brief["update_index"]) == (1_000_000, 4, True, 1)
@@ -63,13 +62,13 @@ def test_a_report_of_another_schema_is_refused(paths, evaluated_run):
     assert raised.value.status == 409
 
 
-def test_run_detail_lists_reports_inference_logs_and_files(paths, evaluated_run):
+def test_run_detail_lists_reports_logs_and_files(paths, evaluated_run):
     (evaluated_run / "model_summary.md").write_text("| a | b |")
     (evaluated_run / "training.log").write_text("\x1b[32mgreen\x1b[0m line")
 
     detail = browser(paths).run_detail("run_a")
 
-    assert (detail["reports"], detail["inference"], detail["loadable"]) == ([1_000_000], [2_000_000], True)
+    assert (detail["reports"], detail["loadable"]) == ([1_000_000], True)
     assert detail["markdown"] == {"model_summary.md": "| a | b |"}
     assert detail["logs"] == [{"name": "training.log", "text": "green line"}]
     assert {entry["rel"] for entry in detail["files"]} == {"graph_ppo_policy.pt", "evaluation_seed1000000.json", "inference_seed2000000.json", "model_summary.md", "training.log"}

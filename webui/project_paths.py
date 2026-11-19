@@ -3,7 +3,7 @@
 ProjectPaths resolves the directories the console reads from and writes to,
 maps every launchable script key to its file under main/, and finds the conda
 interpreters a job can be launched with. RunLayout names the files a run
-directory holds: checkpoint, evaluation reports and inference traces.
+directory holds that the console reads: the checkpoint and the evaluation reports.
 """
 
 from __future__ import annotations
@@ -174,11 +174,10 @@ class ProjectPaths:
 
 
 class RunLayout:
-    """Names the files of a run directory: the checkpoint, the evaluation reports and the inference traces."""
+    """Names the files of a run directory the console reads: the checkpoint and the evaluation reports."""
 
     CHECKPOINT = "graph_ppo_policy.pt"
     REPORT     = re.compile(r"^evaluation_seed(\d+)\.json$")
-    INFERENCE  = re.compile(r"^inference_seed(\d+)\.json$")
     RUN_NAME   = re.compile(r"^[A-Za-z0-9_.\-]{1,96}$")
 
     def __init__(self, paths):
@@ -211,14 +210,6 @@ class RunLayout:
     def report_seeds(self, run_dir):
         """Return the sorted seeds of the evaluation reports a run holds."""
         return self._seeds(run_dir, self.REPORT)
-
-    def inference_path(self, run_dir, seed):
-        """Return the path of the trace main/infer.py writes for one inference seed."""
-        return run_dir / f"inference_seed{int(seed)}.json"
-
-    def inference_seeds(self, run_dir):
-        """Return the sorted seeds of the inference traces a run holds."""
-        return self._seeds(run_dir, self.INFERENCE)
 
     def _seeds(self, run_dir, pattern):
         """Return the sorted seeds of the files of a run whose names match a seeded pattern."""

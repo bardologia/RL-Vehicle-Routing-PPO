@@ -3,7 +3,6 @@
 import json
 import re
 from collections import Counter
-from pathlib     import Path
 
 from web_errors import ApiError
 
@@ -132,14 +131,13 @@ class RunBrowser:
             "episode_index"  : status["episode_index"],
             "progress"       : self.progress(run_dir),
             "has_events"     : bool(list(run_dir.glob("events.out.tfevents.*"))),
-            "inference"      : self.layout.inference_seeds(run_dir),
         }
 
     def list_runs(self):
         """Return every run, most recently changed first.
 
         Returns:
-            List of {"name", "mtime", "has_checkpoint", "loadable", "reason", "update_index", "episode_index", "progress", "has_events", "inference": [seed], "reports": [{"seed", "episodes", "greedy", "update_index", "agents", "findings": {status: count}}]}.
+            List of {"name", "mtime", "has_checkpoint", "loadable", "reason", "update_index", "episode_index", "progress", "has_events", "reports": [{"seed", "episodes", "greedy", "update_index", "agents", "findings": {status: count}}]}.
         """
         runs = []
         for run_dir in self.layout.run_dirs():
@@ -155,7 +153,7 @@ class RunBrowser:
         """Return the status, files and texts of one run.
 
         Returns:
-            {"name", "has_checkpoint", "loadable", "reason", "update_index", "episode_index", "progress", "has_events", "inference": [seed], "reports": [seed], "markdown": {file: text}, "logs": [{"name", "text"}], "files": [{"rel", "size"}]}.
+            {"name", "has_checkpoint", "loadable", "reason", "update_index", "episode_index", "progress", "has_events", "reports": [seed], "markdown": {file: text}, "logs": [{"name", "text"}], "files": [{"rel", "size"}]}.
 
         Raises:
             ApiError : The run does not exist (404).
@@ -234,12 +232,3 @@ class RunBrowser:
             charts.append({"key": chart["key"], "title": chart["title"], "unit": chart["unit"], "series": series})
 
         return {"charts": charts}
-
-    def media_path(self, raw):
-        """Return the resolved path of a file under runs/, or None when it is outside or missing."""
-        target = Path(raw).resolve()
-
-        if target.is_relative_to(self.paths.runs_dir.resolve()) and target.is_file():
-            return target
-
-        return None

@@ -192,7 +192,7 @@ class EpisodeRouter(SubRouter):
 
 
 class TraceRouter(SubRouter):
-    """Serves episode traces: the lanes of a recording and the inference traces of a run.
+    """Serves the episode traces of a recording's lanes.
 
     Attributes:
         traces : Trace store reading and presenting traces.
@@ -205,9 +205,8 @@ class TraceRouter(SubRouter):
         super().__init__(("/api/traces",))
 
     def declare(self, table: RouteTable) -> None:
-        """Registers the lane and inference trace routes."""
-        table.wildcard("GET", "/api/traces/episode/",   "", self.lane)
-        table.wildcard("GET", "/api/traces/inference/", "", self.inference)
+        """Registers the lane trace route."""
+        table.wildcard("GET", "/api/traces/episode/", "", self.lane)
 
     def lane(self, exchange: HttpExchange, key: str) -> None:
         """Answers with the trace of one ``<episode>/<agent_key>`` lane.
@@ -220,18 +219,6 @@ class TraceRouter(SubRouter):
             raise ApiError(404, "not found")
 
         exchange.send_json(self.traces.lane(parts[0], parts[1]))
-
-    def inference(self, exchange: HttpExchange, key: str) -> None:
-        """Answers with the inference trace of one ``<run>/<seed>`` key.
-
-        Raises:
-            ApiError : The key does not have two segments or the seed is not an integer (404).
-        """
-        parts = PathArgs.segments(key, 2)
-        if parts is None or not parts[1].isdigit():
-            raise ApiError(404, "not found")
-
-        exchange.send_json(self.traces.inference(parts[0], int(parts[1])))
 
 
 class ScenarioRouter(SubRouter):

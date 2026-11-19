@@ -15,7 +15,7 @@ from web_ui_server import WebUIServer
 
 from tests.webui.conftest import FakeHandler
 
-SECTIONS = ("/", "/static", "/runsmedia", "/api/health", "/api/runs", "/api/checkpoints", "/api/episodes", "/api/traces", "/api/scenario", "/api/scenarios", "/api/buildings", "/api/project", "/api/scripts", "/api/run", "/api/jobs", "/api/stream", "/api/saved-runs", "/api/config-templates", "/api/run-config", "/api/sequences", "/api/system", "/api/gpu-activity", "/api/host-history", "/api/impact", "/api/server-log")
+SECTIONS = ("/", "/static", "/api/health", "/api/runs", "/api/checkpoints", "/api/episodes", "/api/traces", "/api/scenario", "/api/scenarios", "/api/buildings", "/api/project", "/api/scripts", "/api/run", "/api/jobs", "/api/stream", "/api/saved-runs", "/api/config-templates", "/api/run-config", "/api/sequences", "/api/system", "/api/gpu-activity", "/api/host-history", "/api/impact", "/api/server-log")
 
 
 @pytest.fixture(scope="module")

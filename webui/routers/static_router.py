@@ -1,47 +1,34 @@
-"""Routes serving the console's static assets and run media files."""
+"""Routes serving the console page and its static assets."""
 
 from __future__ import annotations
 
 from urllib.parse import unquote
 
 from project_paths    import ProjectPaths
-from results_browser  import RunBrowser
 from routers.dispatch import HttpExchange, RouteTable, SubRouter
 
 
 class StaticRouter(SubRouter):
-    """Serves the console page, its static assets and run media under path guards.
+    """Serves the console page and its static assets under a path guard.
 
     Attributes:
         paths : Project paths providing the static asset directory.
-        runs  : Run browser used to validate media paths against the runs directory.
     """
 
-    def __init__(self, paths: ProjectPaths, runs: RunBrowser) -> None:
-        """Stores the project paths and run browser, then declares the routes."""
+    def __init__(self, paths: ProjectPaths) -> None:
+        """Stores the project paths, then declares the routes."""
         self.paths = paths
-        self.runs  = runs
 
-        super().__init__(("/", "/static", "/runsmedia"))
+        super().__init__(("/", "/static"))
 
     def declare(self, table: RouteTable) -> None:
-        """Registers the index, run-media and static asset routes."""
-        table.add("GET", "/",          self.index)
-        table.add("GET", "/runsmedia", self.media)
+        """Registers the index and static asset routes."""
+        table.add("GET", "/", self.index)
         table.wildcard("GET", "/static/", "", self.asset)
 
     def index(self, exchange: HttpExchange) -> None:
         """Serves the console index page."""
         self.serve(exchange, "index.html")
-
-    def media(self, exchange: HttpExchange) -> None:
-        """Serves one run file, or 404 when its path escapes the runs directory."""
-        target = self.runs.media_path(exchange.text("path"))
-        if target is None:
-            exchange.not_found()
-            return
-
-        exchange.send_file(target, "max-age=60")
 
     def asset(self, exchange: HttpExchange, relative: str) -> None:
         """Serves the static asset addressed by the wildcard path segment."""

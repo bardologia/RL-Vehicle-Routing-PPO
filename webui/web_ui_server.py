@@ -136,12 +136,12 @@ class WebUIServer:
         self.findings    = RunFindings(self.runs, self.checkpoints)
         self.lab         = ScenarioLab(self.config)
         self.episodes    = EpisodeService(self.paths, self.config, self.checkpoints, self.runs, self.logger)
-        self.traces      = TraceStore(self.run_layout, self.episodes)
+        self.traces      = TraceStore(self.episodes)
         self.scenarios   = ScenarioStore(self.paths.scenarios_dir)
         self.buildings   = BuildingTiles(self.paths.buildings_dir, overpass_endpoints)
 
         self.router = RequestRouter(self.logger, [
-            StaticRouter(self.paths, self.runs),
+            StaticRouter(self.paths),
             HealthRouter(self.lab),
             RunRouter(self.runs, self.checkpoints, self.findings),
             EpisodeRouter(self.episodes),
