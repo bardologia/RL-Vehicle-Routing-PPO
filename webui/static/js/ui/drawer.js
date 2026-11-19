@@ -25,7 +25,8 @@ export class Drawer {
     this.body = this.root.querySelector(".drawer__body");
     this.actions = this.root.querySelector(".drawer__actions");
     this.toggle = this.root.querySelector(".drawer__toggle");
-    this.tabs = new Tabs(this.root.querySelector(".drawer__tabs"), tabs, Store.read(`${storeKey}.tab`, tabs[0].value), (value, changed) => {
+    const stored = Store.read(`${storeKey}.tab`, tabs[0].value);
+    this.tabs = new Tabs(this.root.querySelector(".drawer__tabs"), tabs, tabs.some((tab) => tab.value === stored) ? stored : tabs[0].value, (value, changed) => {
       Store.write(`${storeKey}.tab`, value);
       if (this.collapsed) this.setCollapsed(false);
       else if (!changed) this.setCollapsed(true);
