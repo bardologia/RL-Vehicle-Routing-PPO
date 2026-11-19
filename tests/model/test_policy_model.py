@@ -1,236 +1,131 @@
+import math
+
 import pytest
 import torch
-from torch_geometric.data import Batch
+from torch_geometric.data import Batch # type: ignore
 
-from core.shared import EntityPool, Graph, RoutingState
-from model.policy_model import Action, Policy, PolicyCheckpoint
-from tests.conftest import make_jobs, make_route, make_vehicles
+from configuration.model import ModelConfig
+from core.shared import AssignmentEnvironment, GraphBuilder, RoutingState
+from model.policy_model import Decision, Policy, PolicyCheckpoint
+from tests.conftest import make_scenario
 
 
-def build_graph(cpu_config, num_jobs, num_vehicles):
-    jobs     = make_jobs(num_jobs)
-    vehicles = make_vehicles(num_vehicles)
-    state    = RoutingState(
-        routes         = [make_route(vehicles[0], jobs[:2])] if num_jobs >= 2 else [],
-        unassigned_ids = {job.id for job in jobs[2:]},
-    )
-    return Graph(cpu_config).build(EntityPool(jobs), EntityPool(vehicles), state, (-46.63, -23.55), 28800)
+def build_graph(cpu_config, num_jobs, num_vehicles, cursor=0):
+    return GraphBuilder(cpu_config.env).build(make_scenario(num_jobs=num_jobs, num_vehicles=num_vehicles), RoutingState(), cursor)
 
 
 @pytest.fixture
 def policy(cpu_config, seeded):
-    return Policy(cpu_config)
+    return Policy(cpu_config.model).eval()
 
 
-def test_action_holds_indices():
-    action = Action(operator=1, vehicle_index=2, job_index=3)
+def test_forward_pads_the_logits_to_the_largest_fleet(policy, cpu_config):
+    graphs         = [build_graph(cpu_config, 5, 3), build_graph(cpu_config, 4, 2), build_graph(cpu_config, 6, 4, cursor=3)]
+    logits, values = policy(Batch.from_data_list(graphs))
 
-    assert action.operator == 1
-    assert action.vehicle_index == 2
-    assert action.job_index == 3
+    assert logits.shape == (3, 4)
+    assert values.shape == (3,)
+    assert torch.isfinite(logits[0, :3]).all() and torch.isinf(logits[0, 3])
+    assert torch.isfinite(logits[1, :2]).all() and torch.isinf(logits[1, 2:]).all()
+    assert torch.isfinite(logits[2]).all()
 
 
-def test_operator_embedding_shape(policy, cpu_config):
-    weight = policy.operator_embedding.weight
+def test_batched_forward_matches_the_single_graph_forward(policy, cpu_config):
+    graphs                     = [build_graph(cpu_config, 5, 3), build_graph(cpu_config, 7, 2, cursor=6)]
+    batch_logits, batch_values = policy(Batch.from_data_list(graphs))
 
-    assert weight.shape == (cpu_config.model.num_operators, cpu_config.model.operator_embedding_dim)
+    for row, graph in enumerate(graphs):
+        logits, value = policy(Batch.from_data_list([graph]))
+        fleet         = graph["vehicle"].num_nodes
+        assert torch.allclose(batch_logits[row, :fleet], logits[0, :fleet], atol=1e-5)
+        assert torch.allclose(batch_values[row], value[0], atol=1e-5)
 
 
-def test_forward_contract_shapes(policy, cpu_config):
-    graph = build_graph(cpu_config, num_jobs=5, num_vehicles=3)
+def test_the_logits_depend_on_which_job_is_current(policy, cpu_config):
+    first, _  = policy(Batch.from_data_list([build_graph(cpu_config, 5, 3, cursor=0)]))
+    second, _ = policy(Batch.from_data_list([build_graph(cpu_config, 5, 3, cursor=4)]))
 
-    embeddings, context, operator_logits, state_value = policy(graph)
+    assert not torch.allclose(first, second)
 
-    embedding_dim = cpu_config.model.policy_embedding_dim
 
-    assert embeddings["job"].shape == (5, embedding_dim)
-    assert embeddings["vehicle"].shape == (3, embedding_dim)
-    assert context.shape == (2 * embedding_dim + cpu_config.model.context_embedding_dim,)
-    assert operator_logits.shape == (cpu_config.model.num_operators,)
-    assert state_value.ndim == 0
+def test_act_returns_a_normalised_decision_over_the_fleet(policy, cpu_config):
+    decision = policy.act(build_graph(cpu_config, 5, 3))
 
+    assert isinstance(decision, Decision)
+    assert 0 <= decision.vehicle < 3
+    assert len(decision.probabilities) == 3
+    assert sum(decision.probabilities) == pytest.approx(1.0, abs=1e-5)
+    assert decision.log_prob == pytest.approx(math.log(decision.probabilities[decision.vehicle]), abs=1e-5)
 
-def test_compute_logits_shapes(policy, cpu_config):
-    graph = build_graph(cpu_config, num_jobs=5, num_vehicles=3)
 
-    embeddings, context, operator_logits, _ = policy(graph)
-    logits = policy.compute_logits(embeddings, context, operator_logits)
+def test_greedy_act_takes_the_most_probable_vehicle(policy, cpu_config):
+    decision = policy.act(build_graph(cpu_config, 5, 4), greedy=True)
 
-    assert logits["vehicle_logits"].shape == (3, 3)
-    assert logits["job_logits"].shape == (3, 3, 5)
+    assert decision.vehicle == max(range(4), key=lambda index: decision.probabilities[index])
 
 
-def test_compute_logits_selected_operator_squeezes(policy, cpu_config):
-    graph = build_graph(cpu_config, num_jobs=4, num_vehicles=2)
+def test_seeded_generators_reproduce_the_samples(policy, cpu_config):
+    graph = build_graph(cpu_config, 5, 4)
 
-    embeddings, context, operator_logits, _ = policy(graph)
-    logits = policy.compute_logits(embeddings, context, operator_logits, selected_operator=1)
+    generator = torch.Generator().manual_seed(7)
+    first     = [policy.act(graph, generator=generator).vehicle for _ in range(20)]
+    generator = torch.Generator().manual_seed(7)
+    second    = [policy.act(graph, generator=generator).vehicle for _ in range(20)]
 
-    assert logits["vehicle_logits"].shape == (2,)
-    assert logits["job_logits"].shape == (2, 4)
+    assert first == second
+    assert len(set(first)) > 1
 
 
-def test_compute_logits_selected_matches_full_slice(policy, cpu_config):
-    graph = build_graph(cpu_config, num_jobs=4, num_vehicles=3)
+def test_act_batch_matches_act_graph_by_graph(policy, cpu_config):
+    graphs    = [build_graph(cpu_config, 5, 3), build_graph(cpu_config, 4, 2, cursor=1)]
+    batched   = policy.act_batch(graphs, generators=[torch.Generator().manual_seed(seed) for seed in (1, 2)])
+    separated = [policy.act(graph, generator=torch.Generator().manual_seed(seed)) for graph, seed in zip(graphs, (1, 2))]
 
-    embeddings, context, operator_logits, _ = policy(graph)
+    for together, alone in zip(batched, separated):
+        assert together.vehicle == alone.vehicle
+        assert together.probabilities == pytest.approx(alone.probabilities, abs=1e-5)
+        assert together.value == pytest.approx(alone.value, abs=1e-5)
 
-    full = policy.compute_logits(embeddings, context, operator_logits)
 
-    for operator_index in range(cpu_config.model.num_operators):
-        selected = policy.compute_logits(embeddings, context, operator_logits, selected_operator=operator_index)
+def test_gradients_reach_the_encoder_from_actor_and_critic(policy, cpu_config):
+    logits, values = policy(Batch.from_data_list([build_graph(cpu_config, 5, 3)]))
 
-        assert torch.allclose(selected["vehicle_logits"], full["vehicle_logits"][operator_index], atol=1e-6)
-        assert torch.allclose(selected["job_logits"], full["job_logits"][operator_index], atol=1e-6)
+    (torch.log_softmax(logits, dim=-1)[0, 1] + values.sum()).backward()
 
+    assert policy.graph_embedding.encoders["job"].weight.grad.abs().sum() > 0
+    assert policy.vehicle_actor[0].weight.grad.abs().sum() > 0
+    assert policy.critic[0].weight.grad.abs().sum() > 0
 
-def test_forward_batch_matches_single_forward(policy, cpu_config):
-    graphs = [build_graph(cpu_config, num_jobs=n, num_vehicles=v) for n, v in [(4, 2), (6, 3), (3, 2)]]
 
-    per_sample = policy.forward_batch(Batch.from_data_list(graphs))
+def test_checkpoint_carries_the_task_marker_and_restores_the_policy(policy, cpu_config, tmp_path):
+    cpu_config.model.policy_actor_hidden_1 = 96
+    widened                                = Policy(cpu_config.model)
+    path                                   = PolicyCheckpoint().save(widened, cpu_config.model, "policy.pt", str(tmp_path), training_state={"update_index": 3})
 
-    for graph, sample in zip(graphs, per_sample):
-        embeddings, context, operator_logits, state_value = policy(graph)
+    stored = torch.load(path, weights_only=False)
+    assert stored["training_state"]["task"] == AssignmentEnvironment.TASK == "assignment-v1"
+    assert stored["training_state"]["update_index"] == 3
+    assert "optimizer_state_dict" not in stored
 
-        assert torch.allclose(embeddings["job"], sample["embeddings"]["job"], atol=1e-5)
-        assert torch.allclose(embeddings["vehicle"], sample["embeddings"]["vehicle"], atol=1e-5)
-        assert torch.allclose(context, sample["context"], atol=1e-5)
-        assert torch.allclose(operator_logits, sample["operator_logits"], atol=1e-5)
-        assert torch.allclose(state_value, sample["state_value"], atol=1e-5)
+    restored, checkpoint = PolicyCheckpoint().restore("policy.pt", str(tmp_path), map_location="cpu")
+    assert restored.vehicle_actor[0].out_features == 96
+    assert not restored.training
+    assert all(torch.equal(a, b) for a, b in zip(restored.state_dict().values(), widened.state_dict().values()))
+    assert checkpoint["training_state"]["model"]["policy_actor_hidden_1"] == 96
 
 
-def test_forward_batch_gradients_reach_encoder(policy, cpu_config):
-    graphs     = [build_graph(cpu_config, num_jobs=4, num_vehicles=2) for _ in range(3)]
-    per_sample = policy.forward_batch(Batch.from_data_list(graphs))
+def test_load_fills_an_existing_policy(policy, cpu_config, tmp_path):
+    PolicyCheckpoint().save(policy, cpu_config.model, "policy.pt", str(tmp_path))
+    target = Policy(ModelConfig())
 
-    loss = sum(sample["state_value"] for sample in per_sample)
-    loss.backward()
+    PolicyCheckpoint().load(target, "policy.pt", str(tmp_path), map_location="cpu")
 
-    encoder_grads = [p.grad for p in policy.graph_embedding.parameters() if p.grad is not None]
+    assert all(torch.equal(a, b) for a, b in zip(target.state_dict().values(), policy.state_dict().values()))
 
-    assert len(encoder_grads) > 0
-    assert all(torch.isfinite(grad).all() for grad in encoder_grads)
 
+@pytest.mark.parametrize("training_state", [None, {}, {"task": "dynamic-routing"}])
+def test_checkpoints_without_the_task_marker_are_refused(policy, tmp_path, training_state):
+    torch.save({"model_state_dict": policy.state_dict(), "training_state": training_state}, tmp_path / "old.pt")
 
-def test_select_action_is_deterministic_under_fixed_seed(policy, cpu_config):
-    graph     = build_graph(cpu_config, num_jobs=5, num_vehicles=3)
-    mask_info = {
-        "unassigned_job_indices"         : [2, 3],
-        "vehicles_with_jobs_indices"     : [0],
-        "vehicle_to_job_indices"         : {0: [0, 1], 1: [], 2: []},
-        "vehicles_with_capacity_indices" : [1, 2],
-    }
-
-    torch.manual_seed(123)
-    first = policy.select_action(graph, mask_info=mask_info)["action"]
-
-    torch.manual_seed(123)
-    second = policy.select_action(graph, mask_info=mask_info)["action"]
-
-    assert (first.operator, first.vehicle_index, first.job_index) == (second.operator, second.vehicle_index, second.job_index)
-
-
-def test_select_action_greedy_takes_masked_argmax_without_seed(policy, cpu_config):
-    graph     = build_graph(cpu_config, num_jobs=5, num_vehicles=3)
-    mask_info = {
-        "unassigned_job_indices"         : [2, 3],
-        "vehicles_with_jobs_indices"     : [0],
-        "vehicle_to_job_indices"         : {0: [0, 1], 1: [], 2: []},
-        "vehicles_with_capacity_indices" : [1, 2],
-    }
-
-    torch.manual_seed(1)
-    first = policy.select_action(graph, mask_info=mask_info, greedy=True)
-
-    torch.manual_seed(2)
-    second = policy.select_action(graph, mask_info=mask_info, greedy=True)
-
-    first_action, second_action = first["action"], second["action"]
-    assert (first_action.operator, first_action.vehicle_index, first_action.job_index) == (second_action.operator, second_action.vehicle_index, second_action.job_index)
-    assert first_action.operator == int(first["masked_operator_logits"].argmax().item())
-
-
-def test_select_action_output_contract(policy, cpu_config):
-    graph  = build_graph(cpu_config, num_jobs=4, num_vehicles=2)
-    result = policy.select_action(graph, mask_info=None)
-
-    for key in ("action", "state_value", "log_prob_operator", "log_prob_vehicle", "log_prob_job", "old_operator_logits", "old_vehicle_logits", "old_job_logits"):
-        assert key in result
-
-    assert result["old_vehicle_logits"].shape == (cpu_config.model.num_operators, 2)
-    assert result["old_job_logits"].shape == (cpu_config.model.num_operators, 2, 4)
-
-
-def test_act_respects_masks(policy, cpu_config, seeded):
-    graph     = build_graph(cpu_config, num_jobs=5, num_vehicles=3)
-    mask_info = {
-        "unassigned_job_indices"         : [2, 3],
-        "vehicles_with_jobs_indices"     : [0],
-        "vehicle_to_job_indices"         : {0: [0, 1], 1: [], 2: []},
-        "vehicles_with_capacity_indices" : [1, 2],
-    }
-
-    for _ in range(60):
-        action = policy.select_action(graph, mask_info=mask_info)["action"]
-
-        if action.operator == 0:
-            assert action.vehicle_index in {0, 1, 2}
-            assert action.job_index in {2, 3}
-        elif action.operator == 1:
-            assert action.vehicle_index == 0
-            assert action.job_index in {0, 1}
-        else:
-            assert action.vehicle_index == 0
-            assert action.job_index == 0
-
-
-def test_act_never_selects_blocked_operators(policy, cpu_config, seeded):
-    graph     = build_graph(cpu_config, num_jobs=4, num_vehicles=2)
-    mask_info = {
-        "unassigned_job_indices"         : [],
-        "vehicles_with_jobs_indices"     : [],
-        "vehicle_to_job_indices"         : {0: [], 1: []},
-        "vehicles_with_capacity_indices" : [0, 1],
-    }
-
-    operators = {policy.select_action(graph, mask_info=mask_info)["action"].operator for _ in range(60)}
-
-    assert operators <= {2, 3}
-
-
-def test_checkpoint_round_trip(policy, cpu_config, tmp_path):
-    policy_checkpoint = PolicyCheckpoint()
-    policy_checkpoint.save(policy, "model.pt", str(tmp_path), training_state={"episode_index": 7})
-
-    restored   = Policy(cpu_config)
-    checkpoint = policy_checkpoint.load(restored, "model.pt", str(tmp_path), map_location=cpu_config.training.device)
-
-    assert checkpoint["training_state"] == {"episode_index": 7}
-    for original, loaded in zip(policy.state_dict().values(), restored.state_dict().values()):
-        assert torch.equal(original, loaded)
-
-
-def test_checkpoint_persists_optimizer_state(policy, cpu_config, tmp_path):
-    optimizer         = torch.optim.Adam(policy.parameters(), lr=1e-3)
-    policy_checkpoint = PolicyCheckpoint()
-
-    policy_checkpoint.save(policy, "model.pt", str(tmp_path), training_state=None, optimizer=optimizer)
-
-    checkpoint = policy_checkpoint.read("model.pt", str(tmp_path), map_location=cpu_config.training.device)
-
-    assert "optimizer_state_dict" in checkpoint
-    assert checkpoint["training_state"] is None
-
-
-def test_checkpoint_predicts_identically_after_reload(policy, cpu_config, tmp_path):
-    graph     = build_graph(cpu_config, num_jobs=5, num_vehicles=3)
-    embeddings, context, operator_logits, _ = policy(graph)
-
-    PolicyCheckpoint().save(policy, "model.pt", str(tmp_path))
-    restored = Policy(cpu_config)
-    PolicyCheckpoint().load(restored, "model.pt", str(tmp_path), map_location=cpu_config.training.device)
-
-    r_embeddings, r_context, r_operator_logits, _ = restored(graph)
-
-    assert torch.allclose(operator_logits, r_operator_logits, atol=1e-6)
-    assert torch.allclose(context, r_context, atol=1e-6)
+    with pytest.raises(ValueError, match="not an assignment-v1 checkpoint"):
+        PolicyCheckpoint().read("old.pt", str(tmp_path), map_location="cpu")

@@ -3,21 +3,25 @@ from dataclasses import dataclass
 
 @dataclass
 class ModelConfig:
-    job_input_dim     : int = 9
-    vehicle_input_dim : int = 9
-    edge_attr_dim     : int = 4
-    context_input_dim : int = 8
+    """Widths and depth of the policy network; the input widths come from the observation graph builder.
 
-    num_operators          : int = 3
-    operator_embedding_dim : int = 32
-    context_embedding_dim  : int = 32
+    Attributes:
+        gnn_num_layers             : Number of heterogeneous GATv2 message-passing layers.
+        policy_gnn_hidden_channels : Width of the node embeddings inside the message-passing stack.
+        policy_embedding_dim       : Width of the node embeddings the last message-passing layer emits.
+        context_embedding_dim      : Width of the encoded graph-level context features.
+        policy_actor_hidden_1      : Width of the first hidden layer of the vehicle actor.
+        policy_actor_hidden_2      : Width of the second hidden layer of the vehicle actor.
+        value_critic_hidden_1      : Width of the first hidden layer of the critic.
+        value_critic_hidden_2      : Width of the second hidden layer of the critic.
+    """
 
-    gnn_num_layers : int = 2
-
+    gnn_num_layers             : int = 2
     policy_gnn_hidden_channels : int = 64
     policy_embedding_dim       : int = 64
-    policy_actor_hidden_1      : int = 128
-    policy_actor_hidden_2      : int = 64
+    context_embedding_dim      : int = 32
 
+    policy_actor_hidden_1 : int = 128
+    policy_actor_hidden_2 : int = 64
     value_critic_hidden_1 : int = 64
     value_critic_hidden_2 : int = 64

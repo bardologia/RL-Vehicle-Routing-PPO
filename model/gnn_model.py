@@ -1,93 +1,83 @@
+"""Heterogeneous graph encoder of the assignment-v1 observation: job and vehicle nodes, GATv2 message passing with residual connections."""
+
+from typing import Dict, Tuple
+
 import torch
 import torch.nn as nn
-from torch_geometric.nn import HeteroConv, GATv2Conv, global_mean_pool
+from torch_geometric.data import Batch # type: ignore
+from torch_geometric.nn import GATv2Conv, HeteroConv, global_mean_pool # type: ignore
+
+from core.shared.graph import GraphBuilder
 
 
 class GNN(nn.Module):
-    def __init__(self, model):
+    """Embeds every job and vehicle node of a batch of observation graphs and pools a context vector per graph.
+
+    Each layer runs one GATv2 convolution per relation of `GraphBuilder.RELATIONS`, edge features included, sums the messages per node type, adds a residual projection of the previous embedding and applies a leaky ReLU. The context of a graph concatenates the mean job embedding, the mean vehicle embedding and the encoded graph-level features.
+
+    Attributes:
+        encoders        : Linear input encoders per node type.
+        context_encoder : Linear encoder of the graph-level features.
+        convs           : HeteroConv layers, one per message-passing step.
+        residuals       : Residual projections per layer and node type.
+        context_dim     : Width of the pooled context vector.
+    """
+
+    def __init__(self, model_config):
+        """Build the encoders and the message-passing stack from the model widths; input widths come from GraphBuilder."""
         super().__init__()
-        hidden = model.policy_gnn_hidden_channels
-        out    = model.policy_embedding_dim
+        hidden = model_config.policy_gnn_hidden_channels
+        out    = model_config.policy_embedding_dim
 
         self.encoders = nn.ModuleDict({
-            "job"     : nn.Linear(model.job_input_dim, hidden),
-            "vehicle" : nn.Linear(model.vehicle_input_dim, hidden),
+            "job"     : nn.Linear(GraphBuilder.JOB_DIM, hidden),
+            "vehicle" : nn.Linear(GraphBuilder.VEHICLE_DIM, hidden),
         })
-
-        self.context_encoder = nn.Linear(model.context_input_dim, model.context_embedding_dim)
+        self.context_encoder = nn.Linear(GraphBuilder.CONTEXT_DIM, model_config.context_embedding_dim)
 
         self.convs     = nn.ModuleList()
         self.residuals = nn.ModuleList()
 
-        for layer_idx in range(model.gnn_num_layers):
-            out_dim = out if layer_idx == model.gnn_num_layers - 1 else hidden
-            self.convs.append(self._build_conv(hidden, out_dim, model.edge_attr_dim))
-            self.residuals.append(self._build_residual(hidden, out_dim))
+        for layer_index in range(model_config.gnn_num_layers):
+            in_dim  = hidden
+            out_dim = out if layer_index == model_config.gnn_num_layers - 1 else hidden
+            self.convs.append(self._build_conv(in_dim, out_dim))
+            self.residuals.append(self._build_residual(in_dim, out_dim))
 
-        self.activation = nn.LeakyReLU(0.01)
+        self.activation  = nn.LeakyReLU(0.01)
+        self.context_dim = 2 * out + model_config.context_embedding_dim
 
-    def _build_conv(self, in_dim, out_dim, edge_dim):
-        def conv(in_channels):
-            return GATv2Conv(in_channels, out_dim, heads=1, concat=False, add_self_loops=False, edge_dim=edge_dim)
+    def _build_conv(self, in_dim: int, out_dim: int) -> HeteroConv:
+        """Return one HeteroConv with a GATv2 convolution per relation."""
+        convs = {relation: GATv2Conv((in_dim, in_dim), out_dim, heads=1, concat=False, add_self_loops=False, edge_dim=GraphBuilder.EDGE_DIM) for relation in GraphBuilder.RELATIONS}
+        return HeteroConv(convs, aggr="sum")
 
-        return HeteroConv(
-            {
-                ("job", "job_sequence", "job")              : conv(in_dim),
-                ("vehicle", "vehicle_assigned", "job")      : conv((in_dim, in_dim)),
-                ("job", "vehicle_assigned", "vehicle")      : conv((in_dim, in_dim)),
-                ("job", "job_vehicle_proximity", "vehicle") : conv((in_dim, in_dim)),
-                ("vehicle", "job_vehicle_proximity", "job") : conv((in_dim, in_dim)),
-            },
-            aggr="sum",
-        )
-
-    def _build_residual(self, in_dim, out_dim):
+    def _build_residual(self, in_dim: int, out_dim: int) -> nn.ModuleDict:
+        """Return the residual map per node type: identity when the widths match, a linear projection otherwise."""
         if in_dim == out_dim:
             return nn.ModuleDict({"job": nn.Identity(), "vehicle": nn.Identity()})
-
         return nn.ModuleDict({"job": nn.Linear(in_dim, out_dim), "vehicle": nn.Linear(in_dim, out_dim)})
 
     def _combine(self, embeddings, messages, residual):
-        combined = {}
+        """Add each node type's messages to its residual projection and apply the activation."""
+        return {node_type: self.activation(residual[node_type](features) + messages[node_type]) for node_type, features in embeddings.items()}
 
-        for node_type, features in embeddings.items():
-            updated = residual[node_type](features)
+    def forward(self, batch: Batch) -> Tuple[Dict[str, torch.Tensor], torch.Tensor]:
+        """Embed the nodes and pool the context of every graph of the batch.
 
-            if node_type in messages:
-                updated = updated + messages[node_type]
+        Args:
+            batch : Batch of observation graphs from GraphBuilder.
 
-            combined[node_type] = self.activation(updated)
-
-        return combined
-
-    def _batch_size(self, graph):
-        store = graph["job"]
-        return int(store.ptr.numel()) - 1 if "ptr" in store else 1
-
-    def forward(self, graph):
-        edge_index_dict = graph.edge_index_dict
-        edge_attr_dict  = {relation: graph[relation].edge_attr for relation in graph.edge_types}
-
-        embeddings = {node_type: self.activation(encoder(graph.x_dict[node_type])) for node_type, encoder in self.encoders.items()}
+        Returns:
+            The node embeddings {"job": (N, E), "vehicle": (M, E)} over all graphs of the batch and the context of shape (B, context_dim).
+        """
+        edge_attr  = {relation: batch[relation].edge_attr for relation in batch.edge_types}
+        embeddings = {node_type: self.activation(encoder(batch[node_type].x)) for node_type, encoder in self.encoders.items()}
 
         for conv, residual in zip(self.convs, self.residuals):
-            messages   = conv(embeddings, edge_index_dict, edge_attr_dict=edge_attr_dict)
+            messages   = conv(embeddings, batch.edge_index_dict, edge_attr_dict=edge_attr)
             embeddings = self._combine(embeddings, messages, residual)
 
-        job_embedding     = embeddings["job"]
-        vehicle_embedding = embeddings["vehicle"]
-
-        job_batch     = graph["job"].batch if "batch" in graph["job"] else torch.zeros(job_embedding.size(0), dtype=torch.long, device=job_embedding.device)
-        vehicle_batch = graph["vehicle"].batch if "batch" in graph["vehicle"] else torch.zeros(vehicle_embedding.size(0), dtype=torch.long, device=vehicle_embedding.device)
-
-        batch_size = self._batch_size(graph)
-        context    = torch.cat(
-            [
-                global_mean_pool(job_embedding, job_batch, size=batch_size),
-                global_mean_pool(vehicle_embedding, vehicle_batch, size=batch_size),
-                self.activation(self.context_encoder(graph.context)),
-            ],
-            dim=-1,
-        )
-
+        size    = batch.num_graphs
+        context = torch.cat([global_mean_pool(embeddings["job"], batch["job"].batch, size=size), global_mean_pool(embeddings["vehicle"], batch["vehicle"].batch, size=size), self.activation(self.context_encoder(batch.context))], dim=-1)
         return embeddings, context

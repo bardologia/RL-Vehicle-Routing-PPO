@@ -16,6 +16,7 @@ if str(_REPO_ROOT) not in sys.path:
 from configuration         import Config, ServiceConfig
 from core.shared           import Job, Route, Scenario, Stop, Vehicle
 from core.shared.services  import VroomClient
+from model.policy_model    import Decision
 from tools.auxiliary       import haversine_distance
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -169,9 +170,11 @@ class RecordingTracker:
 
 
 class ScriptedPolicy:
-    def __init__(self, actions):
-        self.actions = list(actions)
-        self.calls   = 0
+    """Stand-in for Policy that picks the scripted vehicles in order, repeating the last one, with uniform probabilities."""
+
+    def __init__(self, vehicles):
+        self.vehicles = list(vehicles)
+        self.calls    = 0
 
     def eval(self):
         return self
@@ -179,10 +182,11 @@ class ScriptedPolicy:
     def to(self, device):
         return self
 
-    def select_action(self, graph, mask_info=None, greedy=False):
-        action      = self.actions[min(self.calls, len(self.actions) - 1)]
+    def act(self, graph, greedy=False, generator=None):
+        fleet       = graph["vehicle"].x.size(0)
+        vehicle     = self.vehicles[min(self.calls, len(self.vehicles) - 1)]
         self.calls += 1
-        return {"action": action}
+        return Decision(vehicle=vehicle, log_prob=-float(np.log(fleet)), value=0.0, probabilities=[1.0 / fleet] * fleet)
 
 
 def load_fixture(name):
@@ -211,8 +215,8 @@ def make_route(vehicle, jobs, depot=FAKE_DEPOT, cost=1000):
 @pytest.fixture
 def cpu_config():
     config = Config()
-    config.training.device          = "cpu"
-    config.pretrain.collect_workers = 1
+    config.training.device  = "cpu"
+    config.training.workers = 1
     return config
 
 

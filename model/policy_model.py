@@ -1,268 +1,179 @@
+"""Single-head policy of the assignment-v1 task: a categorical over the fleet for the current job, a critic, and the checkpoint format that carries the task marker."""
+
 import os
+from dataclasses import asdict, dataclass
+from typing      import List, Optional, Tuple
 
 import numpy as np
 import torch
 import torch.nn as nn
+from torch_geometric.data import Batch, HeteroData # type: ignore
+from torch_geometric.utils import to_dense_batch # type: ignore
 
-from core.shared.mask import ActionMasker
-from model.gnn_model import GNN
+from configuration.model import ModelConfig
+from core.shared         import AssignmentEnvironment
+from .gnn_model          import GNN
 
 
-class Action:
-    def __init__(self, operator, vehicle_index, job_index):
-        self.operator = operator
-        self.vehicle_index = vehicle_index
-        self.job_index = job_index
+@dataclass
+class Decision:
+    """One vehicle pick of the policy for the current job.
+
+    Attributes:
+        vehicle       : Index of the chosen vehicle in the scenario's fleet.
+        log_prob      : Log-probability of the chosen vehicle, in nats.
+        value         : Critic estimate of the return still to come, in reward units.
+        probabilities : Probability of every vehicle, in fleet order.
+    """
+
+    vehicle       : int
+    log_prob      : float
+    value         : float
+    probabilities : List[float]
 
 
 class Policy(nn.Module):
-    def __init__(self, config):
+    """Scores every vehicle for the current job and estimates the return still to come.
+
+    The logit of vehicle i is MLP([vehicle embedding i, current-job embedding, graph context]); the critic is MLP(graph context). Graphs of a batch may hold different fleet sizes, so the logits come back padded with -inf to the largest fleet of the batch.
+
+    Attributes:
+        graph_embedding : GNN encoding the observation graphs.
+        vehicle_actor   : MLP scoring one vehicle for the current job.
+        critic          : MLP estimating the return from the graph context.
+    """
+
+    def __init__(self, model_config: ModelConfig):
+        """Build the encoder, the vehicle actor and the critic from the model widths."""
         super().__init__()
-        self.config = config
-        self.masker = ActionMasker(config)
+        self.graph_embedding = GNN(model_config)
 
-        model = config.model
-
-        self.device        = "cuda" if config.training.device.startswith("cuda") else "cpu"
-        self.num_operators = model.num_operators
-
-        embedding_dim = model.policy_embedding_dim
-        context_dim   = 2 * embedding_dim + model.context_embedding_dim
-        operator_dim  = model.operator_embedding_dim
-
-        self.graph_embedding    = GNN(model)
-        self.operator_embedding = nn.Embedding(model.num_operators, operator_dim)
-
-        self.operator_actor = nn.Sequential(
-            self._layer_init(nn.Linear(context_dim, model.policy_actor_hidden_1)),
-            nn.Tanh(),
-            self._layer_init(nn.Linear(model.policy_actor_hidden_1, model.policy_actor_hidden_2)),
-            nn.Tanh(),
-            self._layer_init(nn.Linear(model.policy_actor_hidden_2, model.num_operators), std=0.01),
-        )
+        embedding_dim = model_config.policy_embedding_dim
+        context_dim   = self.graph_embedding.context_dim
 
         self.vehicle_actor = nn.Sequential(
-            self._layer_init(nn.Linear(embedding_dim + context_dim + operator_dim, model.policy_actor_hidden_1)),
+            self._layer_init(nn.Linear(2 * embedding_dim + context_dim, model_config.policy_actor_hidden_1)),
             nn.Tanh(),
-            self._layer_init(nn.Linear(model.policy_actor_hidden_1, model.policy_actor_hidden_2)),
+            self._layer_init(nn.Linear(model_config.policy_actor_hidden_1, model_config.policy_actor_hidden_2)),
             nn.Tanh(),
-            self._layer_init(nn.Linear(model.policy_actor_hidden_2, 1), std=0.01),
-        )
-
-        self.job_actor = nn.Sequential(
-            self._layer_init(nn.Linear(2 * embedding_dim + context_dim + operator_dim, model.policy_actor_hidden_1)),
-            nn.Tanh(),
-            self._layer_init(nn.Linear(model.policy_actor_hidden_1, model.policy_actor_hidden_2)),
-            nn.Tanh(),
-            self._layer_init(nn.Linear(model.policy_actor_hidden_2, 1), std=0.01),
+            self._layer_init(nn.Linear(model_config.policy_actor_hidden_2, 1), std=0.01),
         )
 
         self.critic = nn.Sequential(
-            self._layer_init(nn.Linear(context_dim, model.value_critic_hidden_1)),
+            self._layer_init(nn.Linear(context_dim, model_config.value_critic_hidden_1)),
             nn.Tanh(),
-            self._layer_init(nn.Linear(model.value_critic_hidden_1, model.value_critic_hidden_2)),
+            self._layer_init(nn.Linear(model_config.value_critic_hidden_1, model_config.value_critic_hidden_2)),
             nn.Tanh(),
-            self._layer_init(nn.Linear(model.value_critic_hidden_2, 1), std=1.0),
+            self._layer_init(nn.Linear(model_config.value_critic_hidden_2, 1), std=1.0),
         )
 
     @staticmethod
-    def _layer_init(layer, std=np.sqrt(2), bias_const=0.0):
+    def _layer_init(layer: nn.Linear, std: float = np.sqrt(2), bias_const: float = 0.0) -> nn.Linear:
+        """Initialise a linear layer with orthogonal weights of gain `std` and a constant bias."""
         torch.nn.init.orthogonal_(layer.weight, std)
         torch.nn.init.constant_(layer.bias, bias_const)
         return layer
 
-    def forward(self, graph):
-        graph = graph.to(self.device)
+    @property
+    def device(self) -> torch.device:
+        """Return the device the parameters live on."""
+        return next(self.parameters()).device
 
-        with torch.amp.autocast(self.device, enabled=self.config.training.use_mixed_precision):
-            embeddings, context = self.graph_embedding(graph)
-            context             = context.squeeze(0)
-            operator_logits     = self.operator_actor(context)
-            state_value         = self.critic(context).squeeze(-1)
-
-        return embeddings, context, operator_logits, state_value
-
-    @staticmethod
-    def _split_by_graph(embedding, ptr):
-        sizes = (ptr[1:] - ptr[:-1]).tolist()
-        return torch.split(embedding, sizes)
-
-    def forward_batch(self, batch_graph):
-        batch_graph = batch_graph.to(self.device)
-
-        with torch.amp.autocast(self.device, enabled=self.config.training.use_mixed_precision):
-            embeddings, context = self.graph_embedding(batch_graph)
-            operator_logits     = self.operator_actor(context)
-            state_values        = self.critic(context).squeeze(-1)
-
-        job_chunks     = self._split_by_graph(embeddings["job"], batch_graph["job"].ptr)
-        vehicle_chunks = self._split_by_graph(embeddings["vehicle"], batch_graph["vehicle"].ptr)
-
-        per_sample = []
-        for graph_index in range(batch_graph.num_graphs):
-            per_sample.append(
-                {
-                    "embeddings" : {
-                        "job"     : job_chunks[graph_index],
-                        "vehicle" : vehicle_chunks[graph_index],
-                    },
-                    "context"         : context[graph_index],
-                    "operator_logits" : operator_logits[graph_index],
-                    "state_value"     : state_values[graph_index],
-                }
-            )
-
-        return per_sample
-
-    def compute_logits(self, actor_embeddings, global_context, operator_logits, selected_operator=None):
-        vehicle_embedding = actor_embeddings["vehicle"]
-        job_embedding     = actor_embeddings["job"]
-
-        num_vehicles = vehicle_embedding.size(0)
-        num_jobs     = job_embedding.size(0)
-
-        if selected_operator is not None:
-            operator_indices = torch.tensor([selected_operator], device=self.device)
-        else:
-            operator_indices = torch.arange(self.num_operators, device=self.device)
-
-        operator_embeddings   = self.operator_embedding(operator_indices)
-        num_scored_operators  = operator_embeddings.size(0)
-
-        context_expanded  = global_context.view(1, 1, -1).expand(num_scored_operators, num_vehicles, -1)
-        vehicle_expanded  = vehicle_embedding.unsqueeze(0).expand(num_scored_operators, -1, -1)
-        operator_expanded = operator_embeddings.unsqueeze(1).expand(-1, num_vehicles, -1)
-
-        with torch.amp.autocast(self.device, enabled=self.config.training.use_mixed_precision):
-            vehicle_logits = self.vehicle_actor(torch.cat([vehicle_expanded, context_expanded, operator_expanded], dim=-1)).squeeze(-1)
-
-            job_expanded      = job_embedding.unsqueeze(0).unsqueeze(0).expand(num_scored_operators, num_vehicles, -1, -1)
-            vehicle_for_job   = vehicle_expanded.unsqueeze(2).expand(-1, -1, num_jobs, -1)
-            context_for_job   = context_expanded.unsqueeze(2).expand(-1, -1, num_jobs, -1)
-            operator_for_job  = operator_expanded.unsqueeze(2).expand(-1, -1, num_jobs, -1)
-
-            job_logits = self.job_actor(torch.cat([job_expanded, vehicle_for_job, context_for_job, operator_for_job], dim=-1)).squeeze(-1)
-
-        if selected_operator is not None:
-            vehicle_logits = vehicle_logits.squeeze(0)
-            job_logits     = job_logits.squeeze(0)
-
-        return {
-            "operator_logits" : operator_logits,
-            "vehicle_logits"  : vehicle_logits,
-            "job_logits"      : job_logits,
-        }
-
-    @staticmethod
-    def job_head_logits(masked_job_logits):
-        """Return the job-head logits, or one neutral logit when the job pool is empty.
+    def forward(self, batch: Batch) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Score every vehicle of every graph for its current job and estimate each graph's return.
 
         Args:
-            masked_job_logits : Masked job logits of one operator and vehicle, shape (J,); J is 0 when the pool holds no job.
+            batch : Batch of observation graphs; every graph marks exactly one job in `job.current`.
 
         Returns:
-            The input when J > 0, otherwise a zero tensor of shape (1,) whose only option has probability 1 and log-probability 0.
+            The vehicle logits of shape (B, M_max), -inf where a graph has fewer than M_max vehicles, and the state values of shape (B,).
         """
-        if masked_job_logits.numel() == 0:
-            return masked_job_logits.new_zeros(1)
+        batch               = batch.to(self.device)
+        embeddings, context = self.graph_embedding(batch)
 
-        return masked_job_logits
+        vehicle_batch = batch["vehicle"].batch
+        current       = embeddings["job"][batch["job"].current]
+        actor_input   = torch.cat([embeddings["vehicle"], current[vehicle_batch], context[vehicle_batch]], dim=-1)
+        scores        = self.vehicle_actor(actor_input).squeeze(-1)
 
-    def select_action(self, graph, mask_info=None, greedy=False):
-        self.eval()
-        with torch.no_grad():
-            actor_embeddings, global_context, operator_logits, state_value = self.forward(graph)
+        logits, _ = to_dense_batch(scores, vehicle_batch, fill_value=float("-inf"), batch_size=batch.num_graphs)
+        values    = self.critic(context).squeeze(-1)
+        return logits, values
 
-            if actor_embeddings["job"].size(0) == 0:
-                mask_info = {"unassigned_job_indices": [], "vehicles_with_jobs_indices": [], "vehicle_to_job_indices": {}}
+    @torch.no_grad()
+    def act_batch(self, graphs: List[HeteroData], greedy: bool = False, generators: Optional[List[Optional[torch.Generator]]] = None) -> List[Decision]:
+        """Pick a vehicle for the current job of every observation graph in one forward pass.
 
-            masked_operator_logits = self.masker.mask_operator(operator_logits, mask_info)
-            operator_distribution  = torch.distributions.Categorical(logits=masked_operator_logits.float())
-            selected_operator      = masked_operator_logits.argmax(dim=-1) if greedy else operator_distribution.sample()
+        Args:
+            graphs     : Observation graphs from GraphBuilder, possibly of different fleet sizes.
+            greedy     : Take the most probable vehicle, lowest index on ties, instead of sampling.
+            generators : One CPU generator per graph driving its sample, None entries or None for the global torch generator.
 
-            operator_index    = int(selected_operator.item())
-            operator_log_prob = operator_distribution.log_prob(selected_operator)
+        Returns:
+            One Decision per graph with the chosen vehicle, its log-probability, the state value and every vehicle's probability.
+        """
+        logits, values = self.forward(Batch.from_data_list(graphs))
+        log_probs      = torch.log_softmax(logits.float(), dim=-1).cpu()
+        values         = values.float().cpu()
+        generators     = generators or [None] * len(graphs)
+        decisions      = []
 
-            logits_result = self.compute_logits(
-                actor_embeddings  = actor_embeddings,
-                global_context    = global_context,
-                operator_logits   = operator_logits,
-                selected_operator = None,
-            )
+        for row, graph in enumerate(graphs):
+            row_log       = log_probs[row, :graph["vehicle"].num_nodes]
+            probabilities = row_log.exp()
+            vehicle       = int(probabilities.argmax()) if greedy else int(torch.multinomial(probabilities, 1, generator=generators[row]))
+            decisions.append(Decision(vehicle=vehicle, log_prob=float(row_log[vehicle]), value=float(values[row]), probabilities=probabilities.tolist()))
 
-            vehicle_logits_by_operator     = logits_result["vehicle_logits"]
-            job_logits_by_operator_vehicle = logits_result["job_logits"]
+        return decisions
 
-            masked_vehicle_logits = self.masker.mask_vehicle(
-                vehicle_logits          = vehicle_logits_by_operator[operator_index],
-                mask_info               = mask_info,
-                selected_operator_index = operator_index,
-            )
-            vehicle_distribution = torch.distributions.Categorical(logits=masked_vehicle_logits.float())
-            selected_vehicle     = masked_vehicle_logits.argmax(dim=-1) if greedy else vehicle_distribution.sample()
-            vehicle_index        = int(selected_vehicle.item())
-            vehicle_log_prob     = vehicle_distribution.log_prob(selected_vehicle)
-
-            masked_job_logits = self.masker.mask_job(
-                job_logits              = job_logits_by_operator_vehicle[operator_index, vehicle_index],
-                mask_info               = mask_info,
-                selected_operator_index = operator_index,
-                selected_vehicle_index  = vehicle_index,
-            )
-            masked_job_logits = self.job_head_logits(masked_job_logits)
-            job_distribution  = torch.distributions.Categorical(logits=masked_job_logits.float())
-            selected_job      = masked_job_logits.argmax(dim=-1) if greedy else job_distribution.sample()
-            job_index        = int(selected_job.item())
-            job_log_prob     = job_distribution.log_prob(selected_job)
-
-        action = Action(
-            operator=operator_index,
-            vehicle_index=vehicle_index,
-            job_index=job_index,
-        )
-
-        results = {
-            "action"                 : action,
-            "state_value"            : state_value,
-            "log_prob_operator"      : operator_log_prob,
-            "log_prob_vehicle"       : vehicle_log_prob,
-            "log_prob_job"           : job_log_prob,
-            "operator_log_prob"      : operator_log_prob,
-            "vehicle_log_prob"       : vehicle_log_prob,
-            "job_log_prob"           : job_log_prob,
-            "old_operator_logits"    : operator_logits,
-            "old_vehicle_logits"     : vehicle_logits_by_operator,
-            "old_job_logits"         : job_logits_by_operator_vehicle,
-            "masked_operator_logits" : masked_operator_logits,
-        }
-
-        self.train()
-        return results
+    def act(self, graph: HeteroData, greedy: bool = False, generator: Optional[torch.Generator] = None) -> Decision:
+        """Pick a vehicle for the current job of one observation graph; see `act_batch`."""
+        return self.act_batch([graph], greedy=greedy, generators=[generator])[0]
 
 
 class PolicyCheckpoint:
-    def save(self, policy, filename, directory, training_state=None, optimizer=None):
+    """Writes and reads policy checkpoints; every checkpoint carries `training_state.task` and the model widths it was built with.
+
+    A checkpoint is a dict with "model_state_dict", "training_state" (holding "task", "model" and whatever the trainer adds) and, when given, "optimizer_state_dict". Reading refuses any file whose task is not `AssignmentEnvironment.TASK`.
+    """
+
+    def save(self, policy: Policy, model_config: ModelConfig, filename: str, directory: str, training_state: Optional[dict] = None, optimizer: Optional[torch.optim.Optimizer] = None) -> str:
+        """Write the policy weights, the task marker, the model widths, the training state and the optimizer state; return the file path."""
         os.makedirs(directory, exist_ok=True)
-        filepath = os.path.join(directory, filename)
+        path  = os.path.join(directory, filename)
+        state = {"task": AssignmentEnvironment.TASK, "model": asdict(model_config), **(training_state or {})}
 
-        checkpoint = {
-            "model_state_dict" : policy.state_dict(),
-            "training_state"   : training_state,
-        }
-
+        checkpoint = {"model_state_dict": policy.state_dict(), "training_state": state}
         if optimizer is not None:
             checkpoint["optimizer_state_dict"] = optimizer.state_dict()
 
-        torch.save(checkpoint, filepath)
+        torch.save(checkpoint, path)
+        return path
 
-    def read(self, filename, directory, map_location):
-        filepath = os.path.join(directory, filename)
-        return torch.load(filepath, map_location=map_location, weights_only=False)
+    def read(self, filename: str, directory: str, map_location) -> dict:
+        """Load a checkpoint file and check its task marker.
 
-    def apply(self, policy, checkpoint):
-        policy.load_state_dict(checkpoint["model_state_dict"])
+        Raises:
+            ValueError : When the file carries no training_state.task or a task other than assignment-v1.
+        """
+        path       = os.path.join(directory, filename)
+        checkpoint = torch.load(path, map_location=map_location, weights_only=False)
+        state      = checkpoint.get("training_state") or {}
+        task       = state.get("task")
 
-    def load(self, policy, filename, directory, map_location):
-        checkpoint = self.read(filename, directory, map_location)
-        self.apply(policy, checkpoint)
+        if task != AssignmentEnvironment.TASK:
+            raise ValueError(f"{path} is not an {AssignmentEnvironment.TASK} checkpoint (training_state.task is {task!r}); it was written for another task and cannot be loaded, retrain the run")
         return checkpoint
+
+    def load(self, policy: Policy, filename: str, directory: str, map_location) -> dict:
+        """Load the weights of a checkpoint into an existing policy and return the checkpoint."""
+        checkpoint = self.read(filename, directory, map_location)
+        policy.load_state_dict(checkpoint["model_state_dict"])
+        return checkpoint
+
+    def restore(self, filename: str, directory: str, map_location) -> Tuple[Policy, dict]:
+        """Build a policy with the model widths stored in a checkpoint, load its weights and return it in eval mode with the checkpoint."""
+        checkpoint = self.read(filename, directory, map_location)
+        policy     = Policy(ModelConfig(**checkpoint["training_state"]["model"])).to(map_location)
+        policy.load_state_dict(checkpoint["model_state_dict"])
+        return policy.eval(), checkpoint
