@@ -15,8 +15,6 @@ class PPOTelemetry:
         tracker : Tracker the scalars go to.
     """
 
-    EPISODE_KEYS = ("return", "route_hours", "unassigned")
-
     def __init__(self, tracker):
         """Keep the tracker."""
         self.tracker = tracker

@@ -51,12 +51,6 @@ export function fmtPct(value, digits = 0) {
   return isNum(value) ? `${(value * 100).toFixed(digits)}%` : NONE;
 }
 
-export function fmtProb(value) {
-  if (!isNum(value)) return NONE;
-  if (value > 0 && value < 0.001) return "<0.001";
-  return value.toFixed(3);
-}
-
 export function fmtDur(seconds) {
   if (!isNum(seconds)) return NONE;
   const sign = seconds < 0 ? "-" : "";
@@ -64,21 +58,8 @@ export function fmtDur(seconds) {
   return `${sign}${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
-export function fmtSignedDur(seconds) {
-  if (!isNum(seconds)) return NONE;
-  const text = fmtDur(Math.abs(seconds));
-  if (text === "0:00") return text;
-  return (seconds > 0 ? "+" : "-") + text;
-}
-
 export function fmtMin(seconds, digits = 0) {
   return isNum(seconds) ? (seconds / 60).toFixed(digits) : NONE;
-}
-
-export function fmtClock(seconds) {
-  if (!isNum(seconds)) return NONE;
-  const total = Math.round(seconds / 60);
-  return `${String(Math.floor(total / 60) % 24).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
 export function fmtKm(metres, digits = 1) {
@@ -109,10 +90,6 @@ export function signClass(value) {
 
 export function plural(count, word) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
-
-export function listIds(ids) {
-  return ids.join(", ");
 }
 
 export function cssVar(name) {
