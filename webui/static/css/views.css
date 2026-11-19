@@ -319,7 +319,6 @@ a.findstrip__rule:hover { color: var(--ink); text-decoration: underline; text-de
 .diag__scenarios { max-height: 420px; }
 .diag__scenarios th, .diag__scenarios td { padding-left: 6px; padding-right: 6px; }
 .diag__scenarios th:first-child, .diag__scenarios td:first-child { padding-left: 18px; }
-.diag__share { margin-top: 14px; }
 .diag__scatter { container-type: inline-size; }
 @container (max-width: 600px) {
   .diag__scatter .panel__head { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 10px; }
