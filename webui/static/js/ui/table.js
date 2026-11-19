@@ -208,10 +208,6 @@ export class DataTable {
   }
 }
 
-export function needsTraces() {
-  return `<span class="faint" data-hint="Needs traces">${NONE}</span>`;
-}
-
 export function kvTable(pairs) {
   return `<table class="kv"><tbody>${pairs.map(([key, value]) => `<tr><th>${esc(key)}</th><td>${value}</td></tr>`).join("")}</tbody></table>`;
 }

@@ -72,9 +72,6 @@
   --veh-4: #d0a058;
 
   --lane-model: #5eead4;
-  --lane-teacher: #f0abfc;
-  --lane-insertion: #90a9c8;
-  --lane-nothing: #8a98a3;
   --lane-random: #8a98a3;
   --lane-nearest: #d8b4a0;
   --lane-greedy: #90a9c8;
@@ -85,8 +82,6 @@
   --ramp-2: #6283a6;
   --ramp-3: #90a9c8;
   --ramp-4: #dbe5f0;
-  --heat-neutral: #2a3540;
-  --heat-on-light: #0b0f13;
 
   --hatch: repeating-linear-gradient(135deg, color-mix(in srgb, var(--line) 38%, transparent) 0 2px, transparent 2px 6px);
 

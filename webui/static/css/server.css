@@ -37,7 +37,7 @@
 .sb-key--util, .sb-key--mine { background: var(--accent); }
 .sb-key--vram { background: var(--live); }
 .sb-key--others, .sb-key--temp { background: var(--warn); }
-.sb-key--power, .sb-key--rx { background: var(--lane-teacher); }
+.sb-key--power, .sb-key--rx { background: var(--lane-joint); }
 .sb-key--tx { background: var(--loss); }
 .sb-key--idle { height: 8px; background: rgba(245, 248, 250, 0.08); box-shadow: inset 0 0 0 1px var(--line-soft); }
 .sb-legend { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; font-family: var(--mono); font-size: 11.5px; font-weight: 600; line-height: 1.55; color: var(--ink-faint); }

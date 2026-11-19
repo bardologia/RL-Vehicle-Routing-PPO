@@ -6,10 +6,6 @@ import { Links } from "./links.js";
 export class FindingsList {
   static ORDER = { FAIL: 0, WARN: 1, PASS: 2, "NO DATA": 3 };
 
-  static NEEDS = { report: "an evaluation report", traces: "recorded traces", verdicts: "teacher verdicts", curves: "TensorBoard events" };
-
-  static FRAMES = 6;
-
   static INLINE = 3;
 
   static bound = false;
@@ -24,14 +20,6 @@ export class FindingsList {
         const row = toggle.closest(".finding");
         const open = row.classList.toggle("is-open");
         toggle.setAttribute("aria-expanded", String(open));
-        Popover.reflow();
-        return;
-      }
-      const more = event.target.closest("[data-finding-frames]");
-      if (more) {
-        const holder = more.closest(".finding__jumps");
-        for (const node of holder.querySelectorAll("[hidden]")) node.hidden = false;
-        more.remove();
         Popover.reflow();
         return;
       }
@@ -67,25 +55,16 @@ export class FindingsList {
 
   static target(finding) {
     const evidence = finding.evidence || [];
-    return evidence.length ? Links.evidence(evidence[0]) : null;
-  }
-
-  static frames(finding) {
-    const seqs = finding.seqs || [];
-    if (!seqs.length) return "";
-    const buttons = seqs.map((seq, index) => `<button type="button" class="btn btn--sm" data-jump="${seq}"${index >= FindingsList.FRAMES ? " hidden" : ""}>${seq + 1}</button>`).join("");
-    const rest = seqs.length - FindingsList.FRAMES;
-    return `<span class="finding__numbers">frames</span>${buttons}${rest > 0 ? `<button type="button" class="btn btn--sm btn--quiet" data-finding-frames>${rest} more</button>` : ""}`;
+    return evidence.length ? Links.evidence(evidence[0], finding.id) : null;
   }
 
   static row(finding, actions) {
     const fail = finding.status === "FAIL";
     const href = FindingsList.target(finding);
     const title = href ? `<a class="finding__title" href="${esc(href)}">${esc(finding.title)}</a>` : `<span class="finding__title">${esc(finding.title)}</span>`;
-    const links = (finding.evidence || []).slice(1).map((entry) => `<a class="btn btn--sm" href="${esc(Links.evidence(entry))}">${esc(entry.label)}</a>`);
+    const links = (finding.evidence || []).slice(1).map((entry) => `<a class="btn btn--sm" href="${esc(Links.evidence(entry, finding.id))}">${esc(entry.label)}</a>`);
     if (finding.needs && actions && actions[finding.needs]) links.push(actions[finding.needs]);
     const numbers = FindingsList.numbers(finding);
-    const frames = FindingsList.frames(finding);
     const text = `<p class="finding__text">${esc(finding.text)}</p>`;
     return `
       <li class="finding finding--${FindingsList.tone(finding)}" data-finding="${esc(finding.id)}">
@@ -94,7 +73,6 @@ export class FindingsList {
         <div class="finding__body">
           ${fail ? "" : text}
           <div class="finding__jumps"><span class="finding__id">${esc(finding.id)}</span>${numbers ? `<span class="finding__numbers">${numbers}</span>` : ""}${links.join("")}</div>
-          ${frames ? `<div class="finding__jumps">${frames}</div>` : ""}
         </div>
       </li>`;
   }

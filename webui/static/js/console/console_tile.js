@@ -210,7 +210,7 @@ export class ConsoleTile {
         green: token("--pass"),
         yellow: token("--warn"),
         blue: token("--accent"),
-        magenta: token("--lane-teacher"),
+        magenta: token("--lane-joint"),
         cyan: token("--live"),
         white: token("--ink-dim"),
         brightBlack: token("--ink-faint"),

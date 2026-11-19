@@ -97,7 +97,7 @@ function measure(container, fallback) {
 
 const MARGIN = { left: 56, right: 14, top: 22, bottom: 24 };
 
-const SERIES_COLOUR = { solid: "var(--lane-model)", model: "var(--lane-model)", teacher: "var(--lane-teacher)", dashed: "var(--lane-insertion)", insertion_only: "var(--lane-insertion)", dotted: "var(--lane-nothing)", do_nothing: "var(--lane-nothing)", second: "var(--ink-faint)" };
+const SERIES_COLOUR = { solid: "var(--lane-model)", dashed: "var(--lane-greedy)", dotted: "var(--lane-random)", second: "var(--ink-faint)" };
 
 function emptyFrame(container, height, text) {
   container.innerHTML = `<div class="chart-empty" style="height:${height}px">${esc(text)}</div>`;
@@ -245,26 +245,9 @@ export class LineChart {
   }
 }
 
-export class BarChart {
-  static html(rows, { digits = 2, unit = "", max } = {}) {
-    const extent = max || Math.max(1e-9, ...rows.map((row) => Math.abs(row.value)).filter(isNum));
-    return `<div class="sbar" role="table">${rows.map((row) => {
-      const share = isNum(row.value) ? Math.min(1, Math.abs(row.value) / extent) * 50 : 0;
-      const side = row.value >= 0 ? "gain" : "loss";
-      const style = row.value >= 0 ? `left:50%;width:${share.toFixed(2)}%` : `right:50%;width:${share.toFixed(2)}%`;
-      return `
-        <div class="sbar__row" role="row"${row.attrs || ""}>
-          <div class="sbar__label">${row.labelHtml || esc(row.label)}</div>
-          <div class="sbar__track"><i class="sbar__zero"></i><i class="sbar__fill sbar__fill--${side}${row.hatched ? " is-hatched" : ""}" style="${style}"></i></div>
-          <div class="sbar__value ${isNum(row.value) && Math.abs(row.value) > 5e-7 ? side : ""}">${fmtSigned(row.value, digits)}${unit ? ` ${esc(unit)}` : ""}</div>
-          ${row.note ? `<div class="sbar__note">${row.note}</div>` : ""}
-        </div>`;
-    }).join("")}</div>`;
-  }
-}
-
 export class IntervalPlot {
-  static render(container, rows, { xLabel = "", height, zeroLine = false, digits = 2 } = {}) {
+  static render(container, rows, { xLabel = "", height, zeroLine = false, signed = false, digits = 2 } = {}) {
+    const format = signed ? fmtSigned : fmtFixed;
     const width = measure(container, 420);
     const rowHeight = 26;
     const total = height || rows.length * rowHeight + 30;
@@ -284,8 +267,8 @@ export class IntervalPlot {
       const cy = frame.y1 + rowHeight * index + rowHeight / 2;
       const whisker = isNum(row.lo) && isNum(row.hi) ? `<line class="ch-whisker ch-agent--${row.style || "model"}" x1="${x.map(row.lo)}" x2="${x.map(row.hi)}" y1="${cy}" y2="${cy}"></line><line class="ch-cap" x1="${x.map(row.lo)}" x2="${x.map(row.lo)}" y1="${cy - 4}" y2="${cy + 4}"></line><line class="ch-cap" x1="${x.map(row.hi)}" x2="${x.map(row.hi)}" y1="${cy - 4}" y2="${cy + 4}"></line>` : "";
       const dot = isNum(row.mean) ? `<circle class="ch-dot ch-dot--${row.style || "model"}" cx="${x.map(row.mean)}" cy="${cy}" r="4.5"></circle>` : "";
-      const tip = Tooltip.rows(esc(row.label), [["mean", fmtFixed(row.mean, digits)], isNum(row.lo) ? ["95% interval", `${fmtFixed(row.lo, digits)} to ${fmtFixed(row.hi, digits)}`] : null, row.n ? ["n", row.n] : null]);
-      return `<g data-tip="${esc(tip)}"><rect class="ch-hit" x="0" y="${cy - rowHeight / 2}" width="${width}" height="${rowHeight}"></rect><text class="ch-rowlabel" x="${frame.x0 - 10}" y="${cy + 4}" text-anchor="end">${esc(row.label)}</text>${whisker}${dot}<text class="ch-value" x="${frame.x1 + 8}" y="${cy + 4}">${fmtFixed(row.mean, digits)}</text></g>`;
+      const tip = Tooltip.rows(esc(row.label), [["mean", format(row.mean, digits)], isNum(row.lo) ? ["95% interval", `${format(row.lo, digits)} to ${format(row.hi, digits)}`] : null, row.n ? ["n", row.n] : null]);
+      return `<g data-tip="${esc(tip)}"><rect class="ch-hit" x="0" y="${cy - rowHeight / 2}" width="${width}" height="${rowHeight}"></rect><text class="ch-rowlabel" x="${frame.x0 - 10}" y="${cy + 4}" text-anchor="end">${esc(row.label)}</text>${whisker}${dot}<text class="ch-value" x="${frame.x1 + 8}" y="${cy + 4}">${format(row.mean, digits)}</text></g>`;
     }).join("");
 
     container.innerHTML = `${frame.open(xLabel ? ` aria-label="${esc(xLabel)}"` : "")}${grid}${zero}${marks}</svg>`;
@@ -419,76 +402,6 @@ export class Scatter {
         if (dot && event.key === "Enter") onClick(usable[Number(dot.dataset.index)]);
       };
     }
-  }
-}
-
-export class Histogram {
-  static render(container, values, { xLabel = "", bins = 10, height = 180, domain, integer = false } = {}) {
-    const usable = values.filter(isNum);
-    if (!usable.length) {
-      emptyFrame(container, height, "no values");
-      return;
-    }
-    const width = measure(container, 360);
-    const frame = new Frame(width, height, MARGIN);
-    const [lo, hi] = domain || Scale.extent(usable);
-    const count = integer ? Math.round(hi - lo) + 1 : bins;
-    const span = integer ? count : hi - lo;
-    const start = integer ? lo - 0.5 : lo;
-    const counts = new Array(count).fill(0);
-    for (const value of usable) counts[Math.max(0, Math.min(count - 1, Math.floor(((value - start) / span) * count)))] += 1;
-    const x = new Scale([start, start + span], [frame.x0, frame.x1]);
-    const y = new Scale([0, Math.max(...counts)], [frame.y0, frame.y1]);
-    const yTicks = Scale.ticks(0, Math.max(...counts), 4).filter((tick) => Number.isInteger(tick));
-    const xTicks = integer ? counts.map((_, index) => lo + index) : Scale.ticks(lo, hi, 5);
-    const bars = counts.map((value, index) => {
-      const left = x.map(start + (span * index) / count) + 1;
-      const right = x.map(start + (span * (index + 1)) / count) - 1;
-      const from = start + (span * index) / count;
-      const label = integer ? String(lo + index) : `${fmtFixed(from, 2)} to ${fmtFixed(from + span / count, 2)}`;
-      return `<rect class="ch-bar" x="${left}" y="${y.map(value)}" width="${Math.max(1, right - left)}" height="${frame.y0 - y.map(value)}" data-tip="${esc(Tooltip.rows(esc(xLabel), [[label, `${value} of ${usable.length}`]]))}"></rect>`;
-    }).join("");
-    container.innerHTML = `${frame.open()}${frame.axes(x, y, xTicks, yTicks, "", xLabel ? `count by ${xLabel}` : "count")}${bars}<text class="ch-note" x="${frame.x1}" y="${frame.y1 - 8}" text-anchor="end">n = ${usable.length}</text></svg>`;
-    bindTips(container);
-  }
-}
-
-export class StackBar {
-  static NAMES = ["INSERT", "REMOVE", "DO_NOTHING"];
-
-  static html(counts, { showWords = true, shares = false } = {}) {
-    const total = counts.reduce((sum, value) => sum + value, 0);
-    if (!total) return `<span class="faint">no decisions</span>`;
-    const title = (value, index) => (shares ? `${StackBar.NAMES[index]} ${((value / total) * 100).toFixed(0)}%` : `${StackBar.NAMES[index]} ${value} of ${total}`);
-    const segments = counts.map((value, index) => (value ? `<i class="stack__seg stack__seg--op${index}" style="flex:${value}" title="${title(value, index)}"></i>` : "")).join("");
-    const words = showWords ? `<span class="stack__words">${counts.map((value, index) => `<span><i class="opmark opmark--op${index}"></i>${StackBar.NAMES[index]} ${((value / total) * 100).toFixed(0)}%</span>`).join("")}</span>` : "";
-    return `<span class="stack"><span class="stack__bar">${segments}</span>${words}</span>`;
-  }
-}
-
-export class Sparkline {
-  static svg(values, { width = 80, height = 20, zero = false } = {}) {
-    const usable = values.filter(isNum);
-    if (usable.length < 2) return "";
-    const [lo, hi] = Scale.extent(usable, zero);
-    const x = new Scale([0, values.length - 1], [1, width - 1]);
-    const y = new Scale([lo, hi], [height - 2, 2]);
-    const points = values.map((value, index) => (isNum(value) ? `${x.map(index).toFixed(1)},${y.map(value).toFixed(1)}` : null)).filter((point) => point).join(" ");
-    const base = zero ? `<line class="ch-zero" x1="0" x2="${width}" y1="${y.map(0)}" y2="${y.map(0)}"></line>` : "";
-    return `<svg class="spark" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true">${base}<polyline class="ch-line" points="${points}"></polyline></svg>`;
-  }
-}
-
-export class StepProfile {
-  static svg(profile, capacity, { width = 96, height = 22 } = {}) {
-    if (!profile || profile.length < 2) return "";
-    const top = Math.max(capacity || 0, ...profile, 1);
-    const x = new Scale([0, profile.length - 1], [1, width - 1]);
-    const y = new Scale([0, top], [height - 2, 3]);
-    let path = `M${x.map(0).toFixed(1)},${y.map(profile[0]).toFixed(1)}`;
-    for (let index = 1; index < profile.length; index += 1) path += ` H${x.map(index).toFixed(1)} V${y.map(profile[index]).toFixed(1)}`;
-    const cap = capacity ? `<line class="ch-capline" x1="0" x2="${width}" y1="${y.map(capacity)}" y2="${y.map(capacity)}"></line>` : "";
-    return `<svg class="spark spark--step" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Load after each stop, peak ${Math.max(...profile)} of ${capacity}">${cap}<path class="ch-line" d="${path}"></path></svg>`;
   }
 }
 

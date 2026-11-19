@@ -1,17 +1,14 @@
 import { Router } from "../router.js";
 
 export class Links {
+  static PANELS = { model_vs_random: "agents", model_vs_greedy: "agents", unassigned: "agents", sample_size: "scenarios", critic: "decisions", confidence: "decisions", collapse: "decisions" };
+
   static diagnose(run, seed, panel) {
     return Router.build(["diagnose", run, seed], panel ? { panel } : {});
   }
 
-  static episode(run, seed, index, hasTrace, position) {
-    if (hasTrace) return Router.build(["episode", "diag", run, seed, index, "model", position || "r0"]);
-    return Router.build(["episode", "seed", run, seed, index]);
-  }
-
-  static decision(run, seed, decision) {
-    return Router.build(["episode", "diag", run, seed, decision.episode, "model", `r${decision.round}e${decision.edit}`]);
+  static episode(run, seed, index, laneKey) {
+    return Router.build(["episode", "report", run, seed, index, laneKey]);
   }
 
   static runs(run, section) {
@@ -22,19 +19,13 @@ export class Links {
     return Router.build(["launch", "evaluate"], { "io.run_name": run });
   }
 
-  static recordTraces(run, seed, episodes) {
-    const query = { "io.run_name": run };
-    if (seed !== null && seed !== undefined) query["diagnostics.seed"] = seed;
-    if (episodes) query["diagnostics.episodes"] = episodes;
-    return Router.build(["launch", "diagnose"], query);
+  static infer(run) {
+    return Router.build(["launch", "infer"], { "io.run_name": run });
   }
 
-  static slug(label) {
-    return label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  }
-
-  static evidence(entry) {
-    if (!entry.hash.startsWith("#/diagnose/") || entry.hash.includes("?")) return entry.hash;
-    return `${entry.hash}?panel=${Links.slug(entry.label)}`;
+  static evidence(entry, findingId) {
+    const panel = Links.PANELS[findingId];
+    if (!panel || !entry.hash.startsWith("#/diagnose/") || entry.hash.includes("?")) return entry.hash;
+    return `${entry.hash}?panel=${panel}`;
   }
 }
