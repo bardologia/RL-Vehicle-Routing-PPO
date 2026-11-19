@@ -1,10 +1,13 @@
 import { api } from "../api.js";
-import { el, esc, fmtAge, icon, plural, Store } from "../format.js";
+import { el, esc, fmtAge, fmtDur, fmtFixed, fmtMin, fmtSigned, icon, NONE, plural, Store } from "../format.js";
 import { keys } from "../keys.js";
 import { AgentPicker } from "../episode/agent_picker.js";
-import { Checks, Vehicles } from "../episode/encoding.js";
-import { KpiStrip } from "../episode/kpi_strip.js";
+import { Compare } from "../episode/compare.js";
+import { Agents, Sources, Vehicles } from "../episode/encoding.js";
 import { MapView } from "../episode/map_view.js";
+import { RouteTable } from "../episode/plan_tables.js";
+import { Recording } from "../episode/recording.js";
+import { Drawer } from "../ui/drawer.js";
 import { infoText } from "../ui/panel.js";
 import { Popover } from "../ui/popover.js";
 import { errorBlock } from "../ui/status.js";
@@ -13,31 +16,39 @@ import { DataTable } from "../ui/table.js";
 
 const TOOLS = [
   { key: "select", label: "Select", iconName: "cursor", hint: "Click a job or a vehicle to edit it. Drag any marker to move it. Key Escape." },
-  { key: "job", label: "Add job", iconName: "job", hint: "Click the map to place a job." },
-  { key: "vehicle", label: "Add vehicle", iconName: "vehicle", hint: "Click the map to place a vehicle." },
+  { key: "job", label: "Add job", iconName: "job", hint: "Click the map to place a job; it is presented after the jobs already placed." },
+  { key: "vehicle", label: "Add vehicle", iconName: "vehicle", hint: "Click the map to place a vehicle start." },
   { key: "depot", label: "Move depot", iconName: "depot", hint: "Click the map to move the depot." },
 ];
 
 export class LabView {
+  static MAX_JOBS = 40;
+  static MAX_VEHICLES = 8;
+  static NAME = /^[A-Za-z0-9_-]{1,48}$/;
+  static BLANK = { schema: "assignment-scenario-v1", depot: [-46.6333, -23.5505], vehicles: [], jobs: [], shift_seconds: 18000, depot_service: 120 };
+
   constructor(app, root) {
     this.app = app;
     this.root = root;
     this.templates = null;
     this.saved = [];
     this.checkpoints = [];
-    this.scenario = Store.read("lab.scenario", null);
-    this.plan = null;
-    this.solveState = { status: "idle", error: null };
-    this.solveTimer = null;
-    this.solveToken = 0;
+    this.draft = Store.read("lab.draft", null);
+    this.recording = null;
+    this.plans = { a: null, b: null };
+    this.picked = { a: false, b: false };
+    this.split = Store.read("lab.split", false);
     this.selected = null;
     this.tool = "select";
     this.built = false;
+    this.loaded = false;
     this.notice = null;
+    this.syncing = false;
 
     keys.bind("lab", "Escape", "Back to the select tool", () => this.setTool("select"));
+    keys.bind("lab", "s", "Show two plans side by side", () => this.toggleSplit());
     app.onHealth(() => {
-      if (this.built) this.renderSummary();
+      if (this.built) this.renderRun();
     });
   }
 
@@ -57,19 +68,26 @@ export class LabView {
             <div data-role="vehicles" class="lab__table"></div>
           </section>
         </aside>
-        <div class="lab__map">
-          <div class="segmented lab__tools" role="radiogroup" aria-label="Map tool"></div>
+        <div class="lab__center">
+          <div class="lab__maps">
+            <div class="lab__pane" data-pane="a"><div class="lab__panebar"><div class="segmented lab__tools" role="radiogroup" aria-label="Map tool"></div><div class="lab__planpick glass" data-pick="a"></div></div></div>
+            <div class="lab__pane" data-pane="b"><div class="lab__panebar"><div class="lab__planpick glass" data-pick="b"></div></div></div>
+          </div>
         </div>
         <aside class="lab__right">
           <div class="lab__scroll scroll-y">
             <section class="lab__block" data-role="editor"></section>
-            <section class="lab__block" data-role="summary"></section>
           </div>
           <div class="lab__dock">
-            <section class="lab__block" data-role="run"></section>
-            <footer class="lab__foot" data-role="runfoot">
-              <button type="button" class="btn btn--primary" data-action="run" data-hint-title="Run agents" data-hint="Records one episode of this scenario with every selected agent and opens it in Episode.">${icon("play")}<span>Run agents</span></button>
-              <button type="button" class="btn btn--sm btn--quiet" data-action="run-options" aria-haspopup="dialog" aria-expanded="false">Options</button>
+            <section class="lab__block" data-role="agents">
+              <span class="ctl__label">Agents</span>
+              <div data-role="picker"></div>
+              <div data-role="run-error"></div>
+            </section>
+            <footer class="lab__foot">
+              <button type="button" class="btn btn--primary" data-action="run" data-hint-title="Run agents" data-hint="Records one episode of this scenario with every selected agent; the plans appear on the map and in the Plans drawer.">${icon("play")}<span>Run agents</span></button>
+              <button type="button" class="btn btn--sm" data-action="split" aria-pressed="false" data-hint-title="Side by side" data-hint="Show a second plan in a second map that follows the first. Key S.">Side by side</button>
+              <a class="btn btn--sm btn--quiet" data-role="open-episode" hidden>Open in Episode</a>
               <span class="lab__footnote" data-role="run-note"></span>
             </footer>
           </div>
@@ -78,44 +96,61 @@ export class LabView {
     const find = (role) => this.root.querySelector(`[data-role=${role}]`);
     this.sourceNode = find("source");
     this.editorNode = find("editor");
-    this.summaryNode = find("summary");
-    this.runNode = find("run");
-    this.footNode = find("runfoot");
+    this.runNode = find("agents");
+    this.footNode = this.root.querySelector(".lab__foot");
     this.toolsNode = this.root.querySelector(".lab__tools");
+    this.mapsNode = this.root.querySelector(".lab__maps");
     this.fleet = this.root.querySelector("hairline-figure[name=fleet]");
 
-    this.map = new MapView(this.root.querySelector(".lab__map"), {
-      controls: ["fit", "buildings", "crossings"],
+    const pane = (name) => this.root.querySelector(`.lab__pane[data-pane=${name}]`);
+    this.mapA = new MapView(pane("a"), {
+      controls: ["fit", "buildings", "reference"],
       onSelect: (entity) => this.select(entity.kind, entity.id),
-      onIsolate: () => {},
       onMapClick: (lonLat) => this.onMapClick(lonLat),
       onDrag: (kind, id, lonLat) => this.onDrag(kind, id, lonLat),
     });
-    this.map.setEditable(true);
-    this.map.root.appendChild(this.toolsNode);
+    this.mapB = new MapView(pane("b"), { controls: ["fit", "buildings", "reference"], onSelect: (entity) => this.select(entity.kind, entity.id) });
+    for (const name of ["a", "b"]) pane(name).appendChild(pane(name).querySelector(".lab__panebar"));
+    this.mapA.map.on("move", () => this.syncView(this.mapA, this.mapB));
+    this.mapB.map.on("move", () => this.syncView(this.mapB, this.mapA));
+
+    this.drawer = new Drawer(this.root.querySelector(".lab__center"), {
+      storeKey: "lab.drawer",
+      startCollapsed: true,
+      tabs: [{ value: "plans", label: "Plans" }, { value: "routes", label: "Routes" }],
+      onTab: () => this.renderDrawer(),
+    });
+    this.drawer.body.innerHTML = `<div data-pane="plans"></div><div data-pane="routes"></div>`;
+    this.drawer.actions.innerHTML = `<span class="drawer__paneactions" data-actions="plans"><span class="drawer__info">${Popover.infoButton("Plans", Compare.info())}</span></span><span class="drawer__paneactions" data-actions="routes"></span>`;
+    this.compare = new Compare(this.drawer.body.querySelector("[data-pane=plans]"), { storeKey: "lab.compare", menuHost: this.drawer.actions.querySelector("[data-actions=plans]"), onSelect: (laneKey) => this.pickPlan("a", laneKey) });
+    this.routeTable = new RouteTable(this.drawer.body.querySelector("[data-pane=routes]"), {
+      storeKey: "lab.routes",
+      menuHost: this.drawer.actions.querySelector("[data-actions=routes]"),
+      onIsolate: (vehicleId) => this.select("vehicle", vehicleId),
+      onHover: (vehicleId) => this.mapA.highlight(vehicleId === null ? null : { vehicleId }),
+    });
 
     this.jobTable = new DataTable(find("jobs"), {
       rowKey: (row) => row.id,
       emptyText: "No jobs yet.",
       onSelect: (row) => this.select("job", row.id),
-      onHover: (row) => this.map.highlight(row ? { jobId: row.id } : null),
+      onHover: (row) => this.mapA.highlight(row ? { jobId: row.id } : null),
       columns: [
         { key: "id", label: "Job", numeric: true },
-        { key: "kind", label: "Kind" },
-        { key: "priority", label: "Priority", numeric: true },
-        { key: "vehicle", label: "Vehicle", sortValue: (row) => row.vehicle, render: (row) => (row.vehicle === null ? `<span class="muted">unassigned</span>` : Vehicles.swatch(row.vehicle)) },
+        { key: "service", label: "Service", unit: "min", numeric: true, format: (value) => fmtMin(value) },
+        { key: "vehicle", label: "Vehicle", sortValue: (row) => row.vehicle, render: (row) => (row.vehicle === null ? `<span class="muted">${row.planned ? "unassigned" : NONE}</span>` : Vehicles.swatch(row.vehicle)) },
       ],
     });
     this.vehicleTable = new DataTable(find("vehicles"), {
       rowKey: (row) => row.id,
       emptyText: "No vehicles yet.",
       onSelect: (row) => this.select("vehicle", row.id),
-      onHover: (row) => this.map.highlight(row ? { vehicleId: row.id } : null),
+      onHover: (row) => this.mapA.highlight(row ? { vehicleId: row.id } : null),
       columns: [
-        { key: "id", label: "Vehicle", render: (row) => Vehicles.swatch(row.id, row.stops === 0) },
-        { key: "capacity", label: "Cap", full: "Capacity", title: "Capacity, bikes", numeric: true },
-        { key: "onboard", label: "Onboard", numeric: true },
-        { key: "stops", label: "Stops", numeric: true },
+        { key: "id", label: "Vehicle", render: (row) => Vehicles.swatch(row.id, row.idle) },
+        { key: "capacity", label: "Cap", title: "Capacity, bikes", numeric: true },
+        { key: "jobs", label: "Jobs", numeric: true },
+        { key: "hours", label: "Travel", unit: "h", numeric: true, format: (value) => fmtFixed(value, 2) },
       ],
     });
 
@@ -123,134 +158,207 @@ export class LabView {
     this.sourceNode.addEventListener("click", (event) => this.onSourceClick(event));
     this.editorNode.addEventListener("change", (event) => this.onEditorChange(event));
     this.editorNode.addEventListener("click", (event) => this.onEditorClick(event));
-    this.summaryNode.addEventListener("click", (event) => {
-      if (event.target.closest("[data-action=free]")) this.resolveFreely();
-      const more = event.target.closest("[data-action=plan-more]");
-      if (more && this.plan) Popover.toggle(more, KpiStrip.planMoreHtml(this.plan.kpis), { label: "Plan measures" });
-    });
     this.footNode.addEventListener("click", (event) => {
       const button = event.target.closest("[data-action=run]");
       if (button && !button.disabled) this.run();
-      const options = event.target.closest("[data-action=run-options]");
-      if (options) this.openRunOptions(options);
+      const split = event.target.closest("[data-action=split]");
+      if (split && !split.disabled) this.toggleSplit();
     });
     this.toolsNode.addEventListener("click", (event) => {
       const button = event.target.closest("button[data-tool]");
       if (button) this.setTool(button.dataset.tool);
     });
+    for (const node of this.root.querySelectorAll(".lab__planpick")) {
+      node.addEventListener("change", (event) => {
+        if (event.target.dataset.role === "plan") this.pickPlan(node.dataset.pick, event.target.value || null);
+      });
+    }
     this.built = true;
   }
 
   async enter(parts, query) {
     if (!this.built) this.build();
     try {
-      if (!this.templates) {
-        const [templates, checkpoints] = await Promise.all([api.get("/api/scenario/templates"), api.get("/api/checkpoints")]);
-        this.templates = templates.templates;
-        this.checkpoints = checkpoints.checkpoints;
-      }
-      this.saved = (await api.get("/api/scenarios")).scenarios;
+      const [templates, checkpoints, saved] = await Promise.all([this.templates ? null : api.get("/api/scenario/templates"), api.get("/api/checkpoints"), api.get("/api/scenarios")]);
+      if (templates) this.templates = templates.templates;
+      this.checkpoints = checkpoints.checkpoints;
+      this.saved = saved.scenarios;
       if (query.episode) {
-        const stored = await api.get(`/api/episodes/${encodeURIComponent(query.episode)}/scenario`);
-        this.adopt({ ...stored, pristine: Boolean(stored.template) }, true);
+        await this.adoptRecording(query.episode);
         this.app.router.silent("#/lab");
       } else if (parts[0]) {
         const stored = await api.get(`/api/scenarios/${encodeURIComponent(parts[0])}`);
-        this.adopt({ ...stored, pristine: Boolean(stored.template) }, true);
+        this.adopt(stored.scenario, { name: stored.name, origin: `saved as ${stored.name}` });
       }
     } catch (error) {
       this.notice = { cause: "The Lab could not load its data.", details: error.message };
     }
-    if (!this.scenario) this.scenario = { name: null, template: null, pristine: false, jobs: [], vehicles: [], depot: [-46.6333, -23.5505], assignment: null };
-    this.renderAll();
-    this.map.map.invalidateSize({ animate: false });
-    if (!this.plan) this.solveNow(true);
-    else this.drawMap(true);
+    this.loaded = true;
+    if (!this.draft && this.templates) this.adoptTemplate(this.templates[0].key);
+    if (!this.draft) this.adopt(LabView.BLANK, { origin: "blank" });
+    if (!this.recording && Store.read("lab.recording", null)) await this.restoreRecording(Store.read("lab.recording", null));
+    this.renderAll(true);
   }
 
   leave() {
-    clearTimeout(this.solveTimer);
+    if (this.recording) this.recording.stop();
   }
 
-  adopt(scenario, fit) {
-    this.scenario = {
-      name: scenario.name || null,
-      template: scenario.template || null,
-      pristine: Boolean(scenario.pristine),
-      jobs: scenario.jobs,
-      vehicles: scenario.vehicles,
-      depot: scenario.depot,
-      assignment: scenario.assignment || null,
-    };
+  get scenario() {
+    return this.draft.scenario;
+  }
+
+  adopt(scenario, { name, origin, template }) {
+    this.draft = { scenario: structuredClone(scenario), name: name || null, origin, template: template || null, edited: false };
     this.selected = null;
-    this.plan = null;
+    this.dropRecording();
     this.persist();
-    if (fit && this.map) this.map.resetFit();
+    this.mapA.resetFit();
+    this.mapB.resetFit();
+  }
+
+  adoptTemplate(key) {
+    const template = this.templates.find((entry) => entry.key === key);
+    this.adopt(template.scenario, { origin: `template ${template.title}`, template: template.key });
+  }
+
+  async adoptRecording(episodeId) {
+    const stored = await api.get(`/api/episodes/${encodeURIComponent(episodeId)}/scenario`);
+    this.adopt(stored.scenario, { name: stored.source.kind === "scenario" ? stored.source.name : null, origin: `recording, ${Sources.short(stored.source, true)}` });
+    await this.restoreRecording(episodeId);
+  }
+
+  async restoreRecording(episodeId) {
+    const recording = new Recording(episodeId);
+    try {
+      await recording.refresh();
+    } catch (error) {
+      Store.remove("lab.recording");
+      return;
+    }
+    this.attach(recording);
+  }
+
+  attach(recording) {
+    this.recording = recording;
+    Store.write("lab.recording", recording.id);
+    this.choosePlans();
+    if (recording.running) this.watch();
+  }
+
+  dropRecording() {
+    if (this.recording) this.recording.stop();
+    this.recording = null;
+    this.plans = { a: null, b: null };
+    this.picked = { a: false, b: false };
+    Store.remove("lab.recording");
+  }
+
+  watch() {
+    const recording = this.recording;
+    recording.watch(() => {
+      if (recording !== this.recording) return;
+      const before = this.plans.a;
+      this.choosePlans();
+      if (!recording.running) this.drawer.setCollapsed(false);
+      this.renderResults(before !== this.plans.a);
+    }, (error) => {
+      if (recording !== this.recording) return;
+      this.runError("The recording stopped answering.", error.message);
+    });
   }
 
   persist() {
-    Store.write("lab.scenario", this.scenario);
+    Store.write("lab.draft", this.draft);
   }
 
   template() {
-    return this.scenario.template ? this.templates.find((entry) => entry.key === this.scenario.template) || null : null;
+    return this.draft.template && this.templates ? this.templates.find((entry) => entry.key === this.draft.template) || null : null;
   }
 
   touch() {
-    this.scenario.pristine = false;
+    this.draft.edited = true;
+    this.dropRecording();
     this.persist();
   }
 
-  renderAll() {
+  lanePlan(key) {
+    const lane = key && this.recording ? this.recording.lane(key) : null;
+    return lane && lane.trace ? lane.trace : null;
+  }
+
+  choosePlans() {
+    const ready = this.recording ? this.recording.ready.map((lane) => lane.key) : [];
+    const keep = (name, fallback) => (this.picked[name] && (this.plans[name] === null || ready.includes(this.plans[name])) ? this.plans[name] : fallback);
+    const joint = ready.find((key) => !Agents.sequential(key)) || null;
+    this.plans.a = keep("a", ready.find((key) => Agents.sequential(key)) || ready[0] || null);
+    this.plans.b = keep("b", joint && joint !== this.plans.a ? joint : ready.find((key) => key !== this.plans.a) || null);
+  }
+
+  renderAll(fit) {
     this.renderTools();
     this.renderSource();
-    this.renderTables();
     this.renderEditor();
-    this.renderSummary();
     this.renderRun();
+    this.renderResults(fit);
+  }
+
+  renderResults(fit) {
+    this.renderTables();
+    this.renderPicks();
+    this.renderMaps(fit);
+    this.renderDrawer();
+    this.renderRun();
+    this.renderFigure();
   }
 
   renderTools() {
     this.toolsNode.innerHTML = TOOLS.map((tool) => `<button type="button" role="radio" data-tool="${tool.key}" aria-checked="${this.tool === tool.key}" data-hint-title="${esc(tool.label)}" data-hint="${esc(tool.hint)}">${icon(tool.iconName)}<span>${tool.label}</span></button>`).join("");
-    this.map.setCursor(this.tool === "select" ? "" : "place");
+    this.mapA.setCursor(this.tool === "select" ? "" : "place");
   }
 
   setTool(tool) {
+    if (this.split && tool !== "select") return;
     this.tool = tool;
     this.renderTools();
   }
 
-  scenarioNote() {
-    const scenario = this.scenario;
-    if (scenario.name) return `saved as ${scenario.name}`;
-    if (this.template()) return scenario.pristine ? "template, unedited" : "template, edited";
-    return "not saved";
+  renderFigure() {
+    const trace = this.lanePlan(this.plans.a);
+    const running = Boolean(this.recording && this.recording.running);
+    const state = trace ? FigureStates.fleet(trace.vehicles, trace.plan.routes, trace.plan.unassigned.length, running) : FigureStates.fleet(this.scenario.vehicles, null, this.scenario.jobs.length, running);
+    FigureStates.write(this.fleet, state);
+  }
+
+  sourceNote() {
+    return `${this.draft.origin}${this.draft.edited ? ", edited" : ""}`;
   }
 
   renderSource() {
-    const scenario = this.scenario;
     const template = this.template();
-    const templateOptions = (this.templates || []).map((entry) => `<option value="${esc(entry.key)}"${scenario.template === entry.key ? " selected" : ""}>${esc(entry.title)}</option>`).join("");
-    const checks = template ? template.expectation.map((check) => Checks.text(check)).join("; ") : "";
-    const info = template ? Popover.infoButton(template.title, infoText(template.description, `Checked after a run: ${checks}.`, scenario.pristine ? null : "The scenario was edited, so the check may no longer apply.")) : "";
+    const scenario = this.scenario;
+    const templateOptions = (this.templates || []).map((entry) => `<option value="${esc(entry.key)}"${this.draft.template === entry.key ? " selected" : ""}>${esc(entry.title)}</option>`).join("");
+    const info = template ? Popover.infoButton(template.title, infoText(template.description, `Expected: ${template.expected}`, this.draft.edited ? "The scenario was edited, so the expectation may no longer hold." : null)) : "";
+    const field = (name, label, value, unit, ch) => `<label class="ctl"><span class="ctl__label">${label}${unit ? `<small>${unit}</small>` : ""}</span><input class="input input--num" data-scenario="${name}" inputmode="decimal" style="--ch:${ch}" value="${esc(value)}"></label>`;
 
     this.sourceNode.innerHTML = `
       ${this.notice ? errorBlock(this.notice.cause, this.notice.details) : ""}
-      <header class="lab__blockhead"><h3>Scenario</h3><span class="muted">${esc(this.scenarioNote())}</span><span class="lab__info">${info}</span></header>
+      <header class="lab__blockhead"><h3>Scenario</h3><span class="muted" title="${esc(this.sourceNote())}">${esc(this.sourceNote())}</span><span class="lab__info">${info}</span></header>
       <label class="fieldlabel"><span>Template</span>
         <select class="select" data-role="template"><option value="">Choose a template</option>${templateOptions}</select>
       </label>
-      ${template ? `<p class="lab__expect">Expected: ${esc(template.expected)}</p>` : ""}
+      ${template && !this.draft.edited ? `<p class="lab__expect">${esc(template.expected)}</p>` : ""}
       <div class="lab__srcbtns">
         <button type="button" class="btn btn--sm" data-action="saved" aria-haspopup="dialog" aria-expanded="false">Saved<span class="tabs__count">${this.saved.length}</span></button>
-        <button type="button" class="btn btn--sm" data-action="sampler" aria-haspopup="dialog" aria-expanded="false">Sample</button>
+        <button type="button" class="btn btn--sm" data-action="sampler" aria-haspopup="dialog" aria-expanded="false">Sample by seed</button>
       </div>
+      <div class="ctls lab__settings">${field("shift_hours", "Shift", fmtFixed(scenario.shift_seconds / 3600, 2), "h", 5)}${field("depot_service", "Depot service", scenario.depot_service, "s", 4)}</div>
       <div data-role="source-error"></div>`;
   }
 
   savedHtml() {
     const rows = this.saved.map((entry) => `
-      <li class="lab__saved${this.scenario.name === entry.name ? " is-current" : ""}">
+      <li class="lab__saved${this.draft.name === entry.name ? " is-current" : ""}">
         <button type="button" class="lab__savedname" data-open="${esc(entry.name)}">${esc(entry.name)}</button>
         <span class="lab__savedmeta">${plural(entry.jobs, "job")}, ${plural(entry.vehicles, "vehicle")}, ${esc(fmtAge(entry.mtime))}</span>
         <button type="button" class="tbtn tbtn--sm" data-delete="${esc(entry.name)}" aria-label="Delete ${esc(entry.name)}" title="Delete ${esc(entry.name)}">${icon("trash")}</button>
@@ -258,17 +366,16 @@ export class LabView {
     return `
       <header class="popover__head"><h3>Saved scenarios</h3></header>
       ${this.saved.length ? `<ul class="lab__savedlist">${rows}</ul>` : `<p class="muted">None saved yet.</p>`}
-      <div class="lab__saveas"><input class="input" data-role="save-name" placeholder="name, letters digits _ -" value="${esc(this.scenario.name || "")}" aria-label="Scenario name"><button type="button" class="btn btn--sm" data-action="save">Save as</button></div>
+      <div class="lab__saveas"><input class="input" data-role="save-name" placeholder="name, letters digits _ -" value="${esc(this.draft.name || "")}" aria-label="Scenario name"><button type="button" class="btn btn--sm" data-action="save">Save as</button></div>
       <div data-role="popover-error"></div>`;
   }
 
   samplerHtml() {
-    const sampler = Store.read("lab.sampler", { jobs: 12, vehicles: 3, seed: 0 });
-    const field = (role, label, value, ch) => `<label class="ctl"><span class="ctl__label">${label}</span><input class="input input--num" data-role="${role}" inputmode="numeric" style="--ch:${ch}" value="${value}"></label>`;
+    const seed = Store.read("lab.sample", 7);
     return `
       <header class="popover__head"><h3>Sample a scenario</h3></header>
-      <div class="ctls">${field("sample-jobs", "Jobs", sampler.jobs, 3)}${field("sample-vehicles", "Vehicles", sampler.vehicles, 3)}${field("sample-seed", "Seed", sampler.seed, 6)}</div>
-      <div class="popover__foot"><button type="button" class="btn btn--sm" data-action="sample">Sample</button></div>
+      <p class="popover__lede">The console's sampler draws the depot, vehicles and jobs from the seed, as a seed recording in Episode does.</p>
+      <div class="ctls"><label class="ctl"><span class="ctl__label">Seed</span><input class="input input--num" data-role="sample-seed" inputmode="numeric" style="--ch:10" value="${seed}"></label><button type="button" class="btn btn--sm" data-action="sample">Sample</button></div>
       <div data-role="popover-error"></div>`;
   }
 
@@ -278,15 +385,27 @@ export class LabView {
     Popover.reflow();
   }
 
-  async onSourceChange(event) {
-    const role = event.target.dataset.role;
-    if (role === "template" && event.target.value) {
-      const template = this.templates.find((entry) => entry.key === event.target.value);
+  onSourceChange(event) {
+    const target = event.target;
+    if (target.dataset.role === "template" && target.value) {
       this.notice = null;
-      this.adopt({ name: null, template: template.key, pristine: true, jobs: structuredClone(template.jobs), vehicles: structuredClone(template.vehicles), depot: [...template.depot], assignment: structuredClone(template.assignment) }, true);
-      this.renderAll();
-      this.solveNow(true);
+      this.adoptTemplate(target.value);
+      this.renderAll(true);
+      return;
     }
+    const name = target.dataset.scenario;
+    if (!name) return;
+    const value = Number(target.value);
+    const valid = name === "shift_hours" ? Number.isFinite(value) && value > 0 && value <= 24 : Number.isInteger(value) && value >= 0 && value <= 3600;
+    target.setAttribute("aria-invalid", String(!valid));
+    if (!valid) {
+      this.sourceError(name === "shift_hours" ? "The shift is a number of hours above 0 and at most 24." : "The depot service is a whole number of seconds from 0 to 3600.");
+      return;
+    }
+    this.sourceError(null);
+    if (name === "shift_hours") this.scenario.shift_seconds = Math.round(value * 3600);
+    else this.scenario.depot_service = value;
+    this.edited();
   }
 
   async openSaved(name) {
@@ -294,9 +413,8 @@ export class LabView {
       const stored = await api.get(`/api/scenarios/${encodeURIComponent(name)}`);
       this.notice = null;
       Popover.close();
-      this.adopt({ ...stored, pristine: Boolean(stored.template) }, true);
-      this.renderAll();
-      this.solveNow(true);
+      this.adopt(stored.scenario, { name: stored.name, origin: `saved as ${stored.name}` });
+      this.renderAll(true);
     } catch (error) {
       this.sourceError("The saved scenario could not be loaded.", error.message);
     }
@@ -319,8 +437,9 @@ export class LabView {
         this.sourceError("The scenario was not deleted.", error.message);
         return;
       }
-      if (this.scenario.name === name) {
-        this.scenario.name = null;
+      if (this.draft.name === name) {
+        this.draft.name = null;
+        this.draft.origin = "unsaved";
         this.persist();
       }
       this.app.toast.confirm(`Scenario ${name} deleted`);
@@ -331,18 +450,18 @@ export class LabView {
     if (!button) return;
 
     if (button.dataset.action === "sample") {
-      const numbers = { jobs: Number(value("sample-jobs")), vehicles: Number(value("sample-vehicles")), seed: Number(value("sample-seed")) };
-      if (![numbers.jobs, numbers.vehicles, numbers.seed].every((number) => Number.isInteger(number) && number >= 0) || numbers.jobs < 1 || numbers.vehicles < 1) {
-        this.sourceError("Jobs, vehicles and seed must be whole numbers, with at least one job and one vehicle.");
+      const text = value("sample-seed");
+      if (!/^\d+$/.test(text) || Number(text) > 2 ** 31 - 1) {
+        this.sourceError("The seed is a whole number from 0 to 2147483647.");
         return;
       }
-      Store.write("lab.sampler", numbers);
+      Store.write("lab.sample", Number(text));
       try {
-        const sampled = await api.post("/api/scenario/sample", { num_jobs: numbers.jobs, num_vehicles: numbers.vehicles, seed: numbers.seed });
+        const sampled = await api.post("/api/scenario/sample", { seed: Number(text) });
         Popover.close();
-        this.adopt({ name: null, template: null, pristine: false, ...sampled, assignment: null }, true);
-        this.renderAll();
-        this.solveNow(true);
+        this.notice = null;
+        this.adopt(sampled.scenario, { origin: `sampled from seed ${sampled.seed}` });
+        this.renderAll(true);
       } catch (error) {
         this.sourceError("The sampler failed.", error.message);
       }
@@ -350,19 +469,20 @@ export class LabView {
 
     if (button.dataset.action === "save") {
       const name = value("save-name");
-      if (!/^[A-Za-z0-9_-]{1,48}$/.test(name)) {
+      if (!LabView.NAME.test(name)) {
         this.sourceError("A name has 1 to 48 letters, digits, underscores or hyphens.");
         return;
       }
-      const scenario = this.scenario;
       try {
-        await api.put(`/api/scenarios/${encodeURIComponent(name)}`, { name, jobs: scenario.jobs, vehicles: scenario.vehicles, depot: scenario.depot, assignment: scenario.assignment, template: scenario.pristine ? scenario.template : null });
+        await api.put(`/api/scenarios/${encodeURIComponent(name)}`, { scenario: this.scenario });
         this.saved = (await api.get("/api/scenarios")).scenarios;
       } catch (error) {
         this.sourceError("The scenario was not saved.", error.message);
         return;
       }
-      scenario.name = name;
+      this.draft.name = name;
+      this.draft.origin = `saved as ${name}`;
+      this.draft.edited = false;
       this.persist();
       this.app.toast.confirm(`Scenario saved as ${name}`);
       Popover.close();
@@ -378,7 +498,7 @@ export class LabView {
 
   toggleSourcePopover(button) {
     const saved = button.dataset.action === "saved";
-    const node = Popover.toggle(button, saved ? this.savedHtml() : this.samplerHtml(), { label: saved ? "Saved scenarios" : "Sample a scenario", className: saved ? "popover--wide" : "" });
+    const node = Popover.toggle(button, saved ? this.savedHtml() : this.samplerHtml(), { label: saved ? "Saved scenarios" : "Sample a scenario", className: "popover--wide" });
     if (node) node.addEventListener("click", (event) => this.onPopoverClick(event));
   }
 
@@ -389,31 +509,19 @@ export class LabView {
     if (button.dataset.action === "saved" || button.dataset.action === "sampler") this.toggleSourcePopover(button);
   }
 
-  assignmentOfPlan() {
-    const out = {};
-    for (const vehicle of this.scenario.vehicles) out[vehicle.id] = [];
-    if (!this.plan) return out;
-    for (const route of this.plan.routes) {
-      const seen = new Set();
-      for (const stop of route.stops) {
-        if (!seen.has(stop.job_id)) {
-          seen.add(stop.job_id);
-          out[route.vehicle_id].push(stop.job_id);
-        }
-      }
-    }
-    return out;
-  }
-
   renderTables() {
-    const assignment = this.assignmentOfPlan();
-    const vehicleOf = new Map();
-    for (const [vehicleId, jobIds] of Object.entries(assignment)) for (const jobId of jobIds) vehicleOf.set(jobId, Number(vehicleId));
-    this.jobTable.setRows(this.scenario.jobs.map((job) => ({ id: job.id, kind: job.kind, priority: job.priority, vehicle: vehicleOf.has(job.id) ? vehicleOf.get(job.id) : null })));
-    this.vehicleTable.setRows(this.scenario.vehicles.map((vehicle) => ({ id: vehicle.id, capacity: vehicle.capacity, onboard: vehicle.onboard, stops: (assignment[vehicle.id] || []).length })));
-    this.root.querySelector("[data-role=job-count]").textContent = String(this.scenario.jobs.length);
-    this.root.querySelector("[data-role=vehicle-count]").textContent = String(this.scenario.vehicles.length);
-    if (this.selected) (this.selected.kind === "job" ? this.jobTable : this.vehicleTable).setSelected(this.selected.id);
+    const trace = this.lanePlan(this.plans.a);
+    const vehicleOf = trace ? trace.assignment() : null;
+    const routes = trace ? trace.plan.routes : [];
+    this.jobTable.setRows(this.scenario.jobs.map((job) => ({ id: job.id, service: job.service, vehicle: vehicleOf ? vehicleOf[job.id] : null, planned: Boolean(trace) })));
+    this.vehicleTable.setRows(this.scenario.vehicles.map((vehicle) => {
+      const route = routes.find((entry) => entry.vehicle_id === vehicle.id) || null;
+      return { id: vehicle.id, capacity: vehicle.capacity, idle: Boolean(trace) && !route, jobs: route ? route.stops.filter((stop) => stop.kind === "pickup").length : null, hours: route ? route.cost / 3600 : null };
+    }));
+    this.root.querySelector("[data-role=job-count]").textContent = `${this.scenario.jobs.length} of at most ${LabView.MAX_JOBS}`;
+    this.root.querySelector("[data-role=vehicle-count]").textContent = `${this.scenario.vehicles.length} of at most ${LabView.MAX_VEHICLES}`;
+    this.jobTable.setSelected(this.selected && this.selected.kind === "job" ? this.selected.id : null);
+    this.vehicleTable.setSelected(this.selected && this.selected.kind === "vehicle" ? this.selected.id : null);
   }
 
   entity() {
@@ -426,328 +534,236 @@ export class LabView {
     this.selected = { kind, id };
     this.jobTable.setSelected(kind === "job" ? id : null);
     this.vehicleTable.setSelected(kind === "vehicle" ? id : null);
-    this.map.highlight(kind === "job" ? { jobId: id } : { vehicleId: id });
+    for (const map of [this.mapA, this.mapB]) map.highlight(kind === "job" ? { jobId: id } : { vehicleId: id });
     this.renderEditor();
   }
 
   renderEditor() {
     const entity = this.entity();
     if (!entity) {
-      this.editorNode.innerHTML = `<p class="lab__hint">Select a job or a vehicle to edit it; drag a marker to move it.</p>`;
+      this.editorNode.innerHTML = `<header class="lab__blockhead"><h3>Edit</h3></header><p class="lab__hint">Select a job or a vehicle to edit it; drag a marker to move it. Any edit clears the plans of the last run.</p>`;
       return;
     }
-    const field = (name, label, value, unit, span) => `<label class="fieldlabel lab__field" style="--span:${span}"><span>${label}${unit ? `<small>${unit}</small>` : ""}</span><input class="input input--num" data-field="${name}" inputmode="decimal" value="${esc(value)}"></label>`;
+    const field = (name, label, value, unit) => `<label class="fieldlabel lab__field"><span>${label}${unit ? `<small>${unit}</small>` : ""}</span><input class="input input--num" data-field="${name}" inputmode="numeric" value="${esc(value)}"></label>`;
     const remove = `<button type="button" class="tbtn tbtn--sm" data-action="delete" aria-label="Delete" title="Delete">${icon("trash")}</button>`;
+    const where = (lonLat) => `${lonLat[0].toFixed(4)}, ${lonLat[1].toFixed(4)}`;
 
     if (this.selected.kind === "job") {
       this.editorNode.innerHTML = `
-        <header class="lab__blockhead"><h3>Job ${entity.id}</h3><span class="muted">${entity.location[0].toFixed(4)}, ${entity.location[1].toFixed(4)}</span>${remove}</header>
-        <div class="lab__fields">
-          <label class="fieldlabel lab__field" style="--span:3"><span>Kind</span><select class="select" data-field="kind"><option value="support"${entity.kind === "support" ? " selected" : ""}>support</option><option value="repossession"${entity.kind === "repossession" ? " selected" : ""}>repossession</option></select></label>
-          <label class="fieldlabel lab__field" style="--span:3" title="1 to 5"><span>Priority</span><select class="select" data-field="priority">${[1, 2, 3, 4, 5].map((value) => `<option${entity.priority === value ? " selected" : ""}>${value}</option>`).join("")}</select></label>
-          ${field("service", "Service", entity.service, "s", 2)}
-          ${field("setup", "Setup", entity.setup, "s", 2)}
-          ${field("amount", "Bikes", entity.amount, "", 2)}
-        </div>
+        <header class="lab__blockhead"><h3>Job ${entity.id}</h3><span class="muted">${where(entity.location)}</span>${remove}</header>
+        <div class="lab__fields">${field("service", "Service", entity.service, "s")}</div>
+        <p class="lab__hint">Presented as step ${entity.id + 1} of ${this.scenario.jobs.length}; deleting a job renumbers the ones after it.</p>
         <div data-role="editor-error"></div>`;
       return;
     }
-
-    const assigned = new Set(this.assignmentOfPlan()[entity.id] || []);
     this.editorNode.innerHTML = `
-      <header class="lab__blockhead"><h3>Vehicle ${Vehicles.swatch(entity.id)}</h3><span class="muted">${entity.start[0].toFixed(4)}, ${entity.start[1].toFixed(4)}</span>${remove}</header>
-      <div class="lab__fields">
-        ${field("capacity", "Capacity", entity.capacity, "", 2)}
-        ${field("onboard", "Onboard", entity.onboard, "", 2)}
-        ${field("speed_factor", "Speed", entity.speed_factor, "", 2)}
-        ${field("shift_start", "Shift start", entity.time_window[0], "s", 3)}
-        ${field("shift_end", "Shift end", entity.time_window[1], "s", 3)}
-      </div>
-      <div class="lab__assign" role="group" aria-label="Assigned jobs">
-        <span class="ctl__label" data-hint-title="Assigned jobs" data-hint="Changing the assignment pins it; Re-solve freely hands it back to VROOM.">Assigned jobs</span>
-        <span class="chips">${this.scenario.jobs.length ? this.scenario.jobs.map((job) => `<button type="button" class="chip" data-assign="${job.id}" aria-pressed="${assigned.has(job.id)}">${job.id}</button>`).join("") : `<span class="lab__hint">no jobs</span>`}</span>
-      </div>
+      <header class="lab__blockhead"><h3>Vehicle ${Vehicles.swatch(entity.id)}</h3><span class="muted">${where(entity.start)}</span>${remove}</header>
+      <div class="lab__fields">${field("capacity", "Capacity", entity.capacity, "bikes")}</div>
       <div data-role="editor-error"></div>`;
-  }
-
-  toggleAssign(jobId, on) {
-    const entity = this.entity();
-    const assignment = this.assignmentOfPlan();
-    for (const key of Object.keys(assignment)) assignment[key] = assignment[key].filter((id) => id !== jobId);
-    if (on) assignment[entity.id].push(jobId);
-    this.scenario.assignment = assignment;
-    this.touch();
-    this.scheduleSolve();
   }
 
   onEditorChange(event) {
     const entity = this.entity();
-    if (!entity) return;
     const target = event.target;
+    const name = target.dataset.field;
+    if (!entity || !name) return;
     const errorNode = this.editorNode.querySelector("[data-role=editor-error]");
-    errorNode.innerHTML = "";
-
-    const field = target.dataset.field;
-    if (!field) return;
-    if (field === "kind") {
-      entity.kind = target.value;
-      entity.amount = target.value === "repossession" ? Math.max(1, entity.amount) : 0;
-    } else {
-      const value = Number(target.value);
-      const whole = field !== "speed_factor";
-      if (!Number.isFinite(value) || value < 0 || (whole && !Number.isInteger(value)) || (field === "speed_factor" && value <= 0)) {
-        target.setAttribute("aria-invalid", "true");
-        errorNode.innerHTML = errorBlock(whole ? "This field takes a whole number of zero or more." : "The speed factor is a positive number.");
-        return;
-      }
-      target.setAttribute("aria-invalid", "false");
-      if (field === "shift_start") entity.time_window = [value, entity.time_window[1]];
-      else if (field === "shift_end") entity.time_window = [entity.time_window[0], value];
-      else entity[field] = value;
-    }
-    this.touch();
-    this.renderEditor();
-    this.scheduleSolve();
+    const value = Number(target.value);
+    const valid = name === "capacity" ? Number.isInteger(value) && value >= 1 && value <= 20 : Number.isInteger(value) && value >= 0 && value <= 7200;
+    target.setAttribute("aria-invalid", String(!valid));
+    errorNode.innerHTML = valid ? "" : errorBlock(name === "capacity" ? "The capacity is a whole number of bikes from 1 to 20." : "The service is a whole number of seconds from 0 to 7200.");
+    if (!valid) return;
+    entity[name] = value;
+    this.edited();
   }
 
   onEditorClick(event) {
-    const chip = event.target.closest("button[data-assign]");
-    if (chip) {
-      const on = chip.getAttribute("aria-pressed") !== "true";
-      chip.setAttribute("aria-pressed", String(on));
-      this.toggleAssign(Number(chip.dataset.assign), on);
-      return;
-    }
     if (!event.target.closest("[data-action=delete]")) return;
     const { kind, id } = this.selected;
-    if (kind === "job") {
-      this.scenario.jobs = this.scenario.jobs.filter((job) => job.id !== id);
-      if (this.scenario.assignment) for (const key of Object.keys(this.scenario.assignment)) this.scenario.assignment[key] = this.scenario.assignment[key].filter((jobId) => jobId !== id);
-    } else {
-      this.scenario.vehicles = this.scenario.vehicles.filter((vehicle) => vehicle.id !== id);
-      if (this.scenario.assignment) delete this.scenario.assignment[id];
-    }
+    if (kind === "job") this.scenario.jobs = this.scenario.jobs.filter((job) => job.id !== id).map((job, index) => ({ ...job, id: index }));
+    else this.scenario.vehicles = this.scenario.vehicles.filter((vehicle) => vehicle.id !== id).map((vehicle, index) => ({ ...vehicle, id: index }));
     this.selected = null;
-    this.touch();
-    this.renderEditor();
-    this.scheduleSolve();
-  }
-
-  nextId(list) {
-    return list.length ? Math.max(...list.map((entry) => entry.id)) + 1 : 0;
+    this.edited();
   }
 
   onMapClick(lonLat) {
-    if (this.tool === "select") return;
+    if (this.tool === "select" || this.split) return;
     if (this.tool === "job") {
-      const id = this.nextId(this.scenario.jobs);
-      this.scenario.jobs.push({ id, location: lonLat, kind: "support", service: 600, setup: 0, amount: 0, priority: 3, description: `Job ${id}` });
+      if (this.scenario.jobs.length >= LabView.MAX_JOBS) return;
+      const id = this.scenario.jobs.length;
+      this.scenario.jobs.push({ id, location: lonLat, service: 600 });
       this.selected = { kind: "job", id };
     } else if (this.tool === "vehicle") {
-      const id = this.nextId(this.scenario.vehicles);
-      this.scenario.vehicles.push({ id, start: lonLat, capacity: 4, onboard: 0, speed_factor: 1.0, time_window: [28800, 72000], progress_credit: 0, description: `Vehicle ${id}` });
-      if (this.scenario.assignment) this.scenario.assignment[id] = [];
+      if (this.scenario.vehicles.length >= LabView.MAX_VEHICLES) return;
+      const id = this.scenario.vehicles.length;
+      this.scenario.vehicles.push({ id, start: lonLat, capacity: 4 });
       this.selected = { kind: "vehicle", id };
     } else {
       this.scenario.depot = lonLat;
       this.setTool("select");
     }
-    this.touch();
-    this.renderEditor();
-    this.scheduleSolve();
+    this.edited();
   }
 
   onDrag(kind, id, lonLat) {
     if (kind === "depot") this.scenario.depot = lonLat;
-    else if (kind === "job") this.scenario.jobs.find((job) => job.id === id).location = lonLat;
-    else this.scenario.vehicles.find((vehicle) => vehicle.id === id).start = lonLat;
+    else if (kind === "job") this.scenario.jobs[id].location = lonLat;
+    else this.scenario.vehicles[id].start = lonLat;
+    this.edited();
+  }
+
+  edited() {
     this.touch();
-    if (this.selected && this.selected.kind === kind && this.selected.id === id) this.renderEditor();
-    this.scheduleSolve();
-  }
-
-  resolveFreely() {
-    this.scenario.assignment = null;
-    this.touch();
-    this.solveNow(false);
-  }
-
-  scheduleSolve() {
-    clearTimeout(this.solveTimer);
-    this.solveState = { status: "solving", error: null };
-    this.renderSummary();
     this.renderSource();
-    this.solveTimer = setTimeout(() => this.solveNow(false), 400);
+    this.renderEditor();
+    this.renderResults(false);
   }
 
-  emptyPlan() {
-    return { routes: [], idle: [], idle_vehicle_ids: this.scenario.vehicles.map((vehicle) => vehicle.id), unassigned: this.scenario.jobs.map((job) => ({ job_id: job.id, priority: job.priority, kind: job.kind, waiting_s: 0 })), kpis: null };
+  planReadout(trace) {
+    if (!trace) return `<span class="lab__readout muted">${plural(this.scenario.jobs.length, "job")}, ${plural(this.scenario.vehicles.length, "vehicle")}</span>`;
+    const summary = trace.summary;
+    return `<span class="lab__readout"><b>${fmtFixed(summary.route_hours, 2)}</b> h, <b>${summary.unassigned}</b> unassigned, gap <b>${fmtSigned(summary.gap_pct, 1)}</b>%</span>`;
   }
 
-  async solveNow(fit) {
-    clearTimeout(this.solveTimer);
+  renderPicks() {
+    const ready = this.recording ? this.recording.ready : [];
+    for (const name of ["a", "b"]) {
+      const node = this.root.querySelector(`[data-pick=${name}]`);
+      const current = this.plans[name];
+      const options = [`<option value=""${current ? "" : " selected"}>Scenario only</option>`, ...ready.map((lane) => `<option value="${esc(lane.key)}"${lane.key === current ? " selected" : ""}>${esc(Agents.label(lane.key))}</option>`)].join("");
+      node.innerHTML = `<span class="lab__lanestroke ${current ? `lanekey--${Agents.style(current)}` : ""}"><i></i></span><select class="select" data-role="plan" aria-label="Plan shown on map ${name.toUpperCase()}"${ready.length ? "" : " disabled"}>${options}</select>${this.planReadout(this.lanePlan(current))}`;
+    }
+    const split = this.footNode.querySelector("[data-action=split]");
+    split.disabled = ready.length < 2;
+    split.setAttribute("aria-pressed", String(this.split && ready.length >= 2));
+    this.mapsNode.classList.toggle("is-split", this.split && ready.length >= 2);
+    this.toolsNode.hidden = this.split && ready.length >= 2;
+  }
+
+  pickPlan(name, laneKey) {
+    this.plans[name] = laneKey;
+    this.picked[name] = true;
+    this.renderResults(false);
+  }
+
+  toggleSplit() {
+    if (!this.recording || this.recording.ready.length < 2) return;
+    this.split = !this.split;
+    Store.write("lab.split", this.split);
+    if (this.split) this.setTool("select");
+    this.renderPicks();
+    requestAnimationFrame(() => {
+      this.mapA.map.invalidateSize({ animate: false });
+      this.mapB.map.invalidateSize({ animate: false });
+      this.mapA.fit(false);
+    });
+  }
+
+  syncView(from, to) {
+    if (this.syncing || !this.split || !this.mapsNode.classList.contains("is-split")) return;
+    this.syncing = true;
+    to.setView(from.view());
+    this.syncing = false;
+  }
+
+  scene(trace) {
     const scenario = this.scenario;
-    this.solveToken += 1;
-    const token = this.solveToken;
-
-    if (!scenario.jobs.length || !scenario.vehicles.length) {
-      this.plan = null;
-      this.solveState = { status: "incomplete", error: null };
-      this.afterSolve(fit);
-      return;
-    }
-    if (!this.app.servicesUp && this.app.health) {
-      this.plan = null;
-      this.solveState = { status: "down", error: null };
-      this.afterSolve(fit);
-      return;
-    }
-
-    this.solveState = { status: "solving", error: null };
-    this.renderSummary();
-    try {
-      const solved = await api.post("/api/scenario/solve", { jobs: scenario.jobs, vehicles: scenario.vehicles, assignment: scenario.assignment, depot: scenario.depot });
-      if (token !== this.solveToken) return;
-      this.plan = solved.plan;
-      this.solveState = { status: "solved", error: null };
-    } catch (error) {
-      if (token !== this.solveToken) return;
-      this.plan = null;
-      this.solveState = { status: "error", error: error.message };
-    }
-    this.afterSolve(fit);
+    return {
+      depot: scenario.depot,
+      vehicles: scenario.vehicles,
+      jobs: scenario.jobs,
+      routes: trace ? trace.plan.routes : [],
+      status: trace ? (jobId) => (trace.plan.unassigned.includes(jobId) ? "unassigned" : "assigned") : () => "pending",
+      current: null,
+      reference: trace ? trace.joint.routes : null,
+    };
   }
 
-  afterSolve(fit) {
-    this.renderSource();
-    this.renderTables();
-    this.renderSummary();
-    this.renderRun();
-    if (this.selected && this.selected.kind === "vehicle") this.renderEditor();
-    this.drawMap(fit);
+  renderMaps(fit) {
+    const editable = !(this.split && this.mapsNode.classList.contains("is-split"));
+    for (const [name, map] of [["a", this.mapA], ["b", this.mapB]]) {
+      const trace = this.lanePlan(this.plans[name]);
+      map.setEditable(name === "a" && editable);
+      map.setAvailable({ reference: Boolean(trace && trace.sequential) });
+      if (fit) map.resetFit();
+      map.setScene(this.scene(trace));
+    }
+    if (this.selected) this.select(this.selected.kind, this.selected.id);
   }
 
-  drawMap(fit) {
+  renderDrawer() {
+    const tab = this.drawer.tab;
+    for (const pane of this.drawer.body.querySelectorAll("[data-pane]")) pane.classList.toggle("hidden", pane.dataset.pane !== tab);
+    for (const actions of this.drawer.actions.querySelectorAll("[data-actions]")) actions.hidden = actions.dataset.actions !== tab;
+    const lanes = this.recording ? this.recording.lanes : [];
+    this.drawer.tabs.setCount("plans", this.recording ? this.recording.ready.length : null);
+    if (tab === "plans") this.compare.render(lanes, this.plans.a);
+    const trace = this.lanePlan(this.plans.a);
+    if (tab === "routes") this.routeTable.render(this.scenario.vehicles, trace ? trace.plan.routes : [], this.scenario.shift_seconds, null);
+  }
+
+  problems() {
     const scenario = this.scenario;
-    const jobs = {};
-    for (const job of scenario.jobs) jobs[job.id] = job;
-    const vehicles = {};
-    for (const vehicle of scenario.vehicles) vehicles[vehicle.id] = { start: vehicle.start, onboard: vehicle.onboard };
-    if (fit) this.map.resetFit();
-    this.map.setScene({ depot: scenario.depot, jobs, vehicles, plan: this.plan || this.emptyPlan(), pathOf: (route) => route.path || [] });
-    if (this.selected) this.map.highlight(this.selected.kind === "job" ? { jobId: this.selected.id } : { vehicleId: this.selected.id });
-  }
-
-  renderSummary() {
-    const state = this.solveState;
-    FigureStates.write(this.fleet, FigureStates.fleet(this.plan, this.scenario, state.status === "solving"));
-    const pinned = Boolean(this.scenario && this.scenario.assignment);
-    const reopen = Popover.current && this.summaryNode.contains(Popover.current.anchor);
-    let body;
-    if (state.status === "solving") body = `<p class="lab__hint" role="status">solving</p>`;
-    else if (state.status === "error") body = errorBlock("VROOM could not solve this scenario.", state.error);
-    else if (state.status === "down") body = `<div class="noteblock"><span>Solving needs OSRM and VROOM. Start them from the repository root: <code>sg docker -c "docker compose up -d"</code></span></div>`;
-    else if (state.status === "incomplete") body = `<p class="lab__hint">Add at least one job and one vehicle to get a plan.</p>`;
-    else if (this.plan) body = KpiStrip.planHtml(this.plan.kpis);
-    else body = "";
-    const more = this.plan && state.status === "solved" ? `<button type="button" class="btn btn--sm" data-action="plan-more" aria-haspopup="dialog" aria-expanded="false">More</button>` : "";
-
-    this.summaryNode.innerHTML = `
-      <header class="lab__blockhead"><h3 data-hint-title="Plan" data-hint="${pinned ? "Assignment pinned by hand; VROOM orders the stops." : "Assigned and ordered by VROOM."}">Plan</h3>${pinned ? `<span class="muted">pinned</span>` : ""}</header>
-      ${body}
-      ${more || pinned ? `<div class="lab__planactions">${more}${pinned ? `<button type="button" class="btn btn--sm" data-action="free">${icon("refresh")}<span>Re-solve freely</span></button>` : ""}</div>` : ""}`;
-    if (reopen) Popover.close();
+    const out = [];
+    if (!scenario.jobs.length) out.push("needs at least one job");
+    if (!scenario.vehicles.length) out.push("needs at least one vehicle");
+    return out;
   }
 
   renderRun() {
-    if (!this.runOptions) this.runOptions = Store.read("lab.run", { rounds: 2, edits: 8, seed: 0, disruption: false });
-    if (!this.runNode.querySelector("[data-role=picker]")) {
-      this.runNode.innerHTML = `
-        <span class="ctl__label">Agents</span>
-        <div data-role="picker"></div>
-        <div data-role="run-error"></div>`;
-      this.picker = new AgentPicker(this.runNode.querySelector("[data-role=picker]"), { checkpoints: this.checkpoints, preferredRun: this.app.context.run, storeKey: "lab.agents", teacherDefault: true });
+    if (!this.loaded) return;
+    if (!this.picker) this.picker = new AgentPicker(this.runNode.querySelector("[data-role=picker]"), { checkpoints: this.checkpoints, preferredRun: this.app.context.run, storeKey: "lab.agents" });
+    const note = this.footNode.querySelector("[data-role=run-note]");
+    const button = this.footNode.querySelector("[data-action=run]");
+    const link = this.footNode.querySelector("[data-role=open-episode]");
+    const problems = this.problems();
+    const running = Boolean(this.recording && this.recording.running);
+    const up = this.app.servicesUp;
+    button.disabled = problems.length > 0 || running || !up;
+    if (this.recording && this.recording.ready.length) {
+      const lane = this.plans.a || this.recording.ready[0].key;
+      link.href = `#/episode/ep/${this.recording.id}/${encodeURIComponent(lane)}/0`;
+      link.hidden = false;
+    } else {
+      link.hidden = true;
     }
-    const ready = this.solveState.status === "solved";
-    this.footNode.querySelector("[data-action=run]").disabled = !ready;
-    this.writeRunNote();
+    if (!this.app.health) note.textContent = "checking OSRM and VROOM";
+    else if (!up) note.textContent = "needs OSRM and VROOM";
+    else if (problems.length) note.textContent = problems.join(", ");
+    else if (running) note.textContent = `recording, ${this.recording.ready.length} of ${this.recording.lanes.length} lanes done`;
+    else if (this.recording) note.textContent = `${this.recording.ready.length} plans of this scenario, recorded ${fmtAge(this.recording.status.created)}`;
+    else note.textContent = `${plural(this.scenario.jobs.length, "job")}, ${plural(this.scenario.vehicles.length, "vehicle")}, shift ${fmtDur(this.scenario.shift_seconds)}`;
   }
 
-  writeRunNote() {
-    const options = this.runOptions;
-    const ready = this.solveState.status === "solved";
-    const summary = `${plural(options.rounds, "round")}, ${plural(options.edits, "edit")}, seed ${options.seed}${options.disruption ? ", disruption first" : ""}`;
-    this.footNode.querySelector("[data-role=run-note]").textContent = ready ? summary : "needs a solved plan";
-  }
-
-  runOptionsHtml() {
-    const options = this.runOptions;
-    const field = (name, label, value, ch) => `<label class="ctl"><span class="ctl__label">${label}</span><input class="input input--num" data-run="${name}" inputmode="numeric" style="--ch:${ch}" value="${value}"></label>`;
-    const option = (value, label) => `<button type="button" role="radio" data-disruption="${value}" aria-checked="${String(options.disruption) === value}">${label}</button>`;
-    return `
-      <header class="popover__head"><h3>Run options</h3></header>
-      <div class="ctls lab__runfields">
-        ${field("rounds", "Rounds", options.rounds, 2)}${field("edits", "Edits", options.edits, 2)}${field("seed", "Seed", options.seed, 6)}
-        <span class="ctl" role="group" aria-label="Initial disruption"><span class="ctl__label" data-hint-title="Initial disruption" data-hint="Apply a disruption before the first round.">Disruption</span><span class="segmented" role="radiogroup" aria-label="Initial disruption">${option("false", "off")}${option("true", "on")}</span></span>
-      </div>`;
-  }
-
-  openRunOptions(button) {
-    const node = Popover.toggle(button, this.runOptionsHtml(), { label: "Run options" });
-    if (!node) return;
-    node.addEventListener("input", (event) => {
-      const name = event.target.dataset.run;
-      if (!name) return;
-      this.runOptions = { ...this.runOptions, [name]: event.target.value.trim() === "" ? NaN : Number(event.target.value) };
-      this.saveRunOptions();
-    });
-    node.addEventListener("click", (event) => {
-      const option = event.target.closest("button[data-disruption]");
-      if (!option) return;
-      for (const other of node.querySelectorAll("button[data-disruption]")) other.setAttribute("aria-checked", String(other === option));
-      this.runOptions = { ...this.runOptions, disruption: option.dataset.disruption === "true" };
-      this.saveRunOptions();
-    });
-  }
-
-  saveRunOptions() {
-    const options = this.runOptions;
-    if (LabView.validRun(options)) Store.write("lab.run", options);
-    this.writeRunNote();
-  }
-
-  static validRun(options) {
-    return Number.isInteger(options.rounds) && options.rounds >= 1 && options.rounds <= 10 && Number.isInteger(options.edits) && options.edits >= 1 && options.edits <= 8 && Number.isInteger(options.seed) && options.seed >= 0;
+  runError(cause, details) {
+    this.runNode.querySelector("[data-role=run-error]").innerHTML = cause ? errorBlock(cause, details) : "";
   }
 
   async run() {
-    const errorNode = this.runNode.querySelector("[data-role=run-error]");
-    errorNode.innerHTML = "";
-    const options = this.runOptions;
-    if (!LabView.validRun(options)) {
-      errorNode.innerHTML = errorBlock("Rounds are 1 to 10, edits per round 1 to 8, and the seed a whole number of zero or more. Open Options to correct them.");
-      return;
-    }
-    const numbers = { rounds: options.rounds, edits: options.edits, seed: options.seed };
-    const disruption = options.disruption;
-    Store.write("lab.run", options);
+    this.runError(null);
     const agents = this.picker.agents();
     if (!agents.length) {
-      errorNode.innerHTML = errorBlock("Select at least one agent.");
+      this.runError("Select at least one agent.");
       return;
     }
-    const scenario = this.scenario;
+    const template = this.template();
+    const name = this.draft.name || (template && !this.draft.edited ? template.title : null);
     let created;
     try {
-      created = await api.post("/api/episodes", {
-        source: { kind: "scenario", name: scenario.name, template: scenario.pristine ? scenario.template : null, jobs: scenario.jobs, vehicles: scenario.vehicles, depot: scenario.depot, assignment: scenario.assignment, seed: numbers.seed, initial_disruption: disruption },
-        caps: { rounds: numbers.rounds, edits: numbers.edits },
-        agents,
-      });
+      created = await Recording.create({ kind: "scenario", scenario: this.scenario, name, seed: 0 }, agents);
     } catch (error) {
-      errorNode.innerHTML = errorBlock("The agents were not started.", error.message);
+      this.runError("The agents were not started.", error.message);
       return;
     }
-    this.app.router.go(`#/episode/ep/${created.episode_id}/${encodeURIComponent(created.agent_keys[0])}/0`);
+    this.dropRecording();
+    const recording = new Recording(created.episode_id);
+    try {
+      await recording.refresh();
+    } catch (error) {
+      this.runError("The recording could not be read.", error.message);
+      return;
+    }
+    this.attach(recording);
+    this.renderResults(false);
   }
 }

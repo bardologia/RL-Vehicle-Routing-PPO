@@ -1,16 +1,15 @@
-import { esc, fmtFixed, fmtSigned, icon, signClass } from "../format.js";
+import { esc, fmtFixed, fmtMin, fmtPct, fmtSigned, isNum, signClass } from "../format.js";
 import { statusChip } from "../ui/status.js";
 import { tooltip, Tooltip } from "../ui/tooltip.js";
-import { Agents, Sentences, TERMS } from "./encoding.js";
+import { Agents, Vehicles } from "./encoding.js";
 
 export class Timeline {
   static LABEL_W = 208;
-  static VALUE_W = 64;
-  static CELL_MAX = 160;
-  static HEAD_H = 26;
-  static GAP = 10;
-  static LANE_H = 28;
-  static LANE_H_SHORT = 20;
+  static VALUE_W = 72;
+  static CELL_MAX = 200;
+  static HEAD_H = 24;
+  static LANE_H = 30;
+  static LANE_H_SHORT = 22;
   static COMPACT = "(max-width: 1500px), (max-height: 860px)";
 
   constructor(container, { onSelect }) {
@@ -19,194 +18,150 @@ export class Timeline {
     this.state = null;
     container.classList.add("timeline");
     container.addEventListener("click", (event) => {
-      const cell = event.target instanceof Element ? event.target.closest("[data-seq]") : null;
+      const cell = event.target instanceof Element ? event.target.closest("[data-step]") : null;
       if (cell) {
-        this.onSelect(cell.dataset.lane, Number(cell.dataset.seq));
+        this.onSelect(cell.dataset.lane, Number(cell.dataset.step));
         return;
       }
       const lane = event.target instanceof Element ? event.target.closest("[data-lanehead]") : null;
       if (lane) this.onSelect(lane.dataset.lanehead, null);
     });
-    tooltip.bind(container, "[data-seq]", (target) => this.describe(target.dataset.lane, Number(target.dataset.seq)));
+    tooltip.bind(container, "[data-step]", (target) => this.describe(target.dataset.lane, Number(target.dataset.step)));
     this.observer = new ResizeObserver(() => {
       if (this.state) this.render(this.state);
     });
     this.observer.observe(container);
   }
 
-  static workLeft(frame) {
-    return frame.decision.is_commit && frame.plan.kpis.unassigned > 0 && frame.decision.edits_remaining > 0;
-  }
-
-  describe(laneKey, seq) {
+  describe(laneKey, index) {
     const lane = this.state.lanes.find((entry) => entry.key === laneKey);
-    const frame = lane.trace.frame(seq);
-    if (!frame) return null;
-    if (frame.kind === "round_open") {
-      const open = frame.round_open;
-      return Tooltip.rows(`${esc(Agents.label(laneKey))}: round ${frame.round + 1} opens`, [
-        ["gap", `${Math.round(open.gap_s / 60)} min`],
-        ["holding charged", fmtSigned(open.holding_charged, 2)],
-        ["executed", esc(Sentences.executed(open.executed))],
-        ["event", esc(Sentences.event(open.event))],
-      ]);
+    if (!lane || !lane.trace) return null;
+    const trace = lane.trace;
+    if (!trace.sequential) {
+      const summary = trace.summary;
+      return Tooltip.rows(`${esc(Agents.label(laneKey))}: one joint solve`, [["route hours", `${fmtFixed(summary.route_hours, 2)} h`], ["unassigned", summary.unassigned], ["return", fmtSigned(summary.return, 2)]]);
     }
-    const decision = frame.decision;
-    const flags = [];
-    if (decision.wasted) flags.push("wasted edit");
-    if (Timeline.workLeft(frame)) flags.push("commit with unassigned jobs and edits remaining");
-    return Tooltip.rows(`${esc(Agents.label(laneKey))}: ${esc(Sentences.action(decision.action))}`, [
-      ["round, edit", `${frame.round + 1}, ${frame.edit + 1}`],
-      ...TERMS.map((term) => [term.label.toLowerCase(), fmtSigned(decision.rewards[term.key], 2)]),
-      ["step reward", fmtSigned(decision.reward, 2)],
-      ["cumulative", fmtSigned(decision.cumulative, 2)],
-      flags.length ? ["flag", esc(flags.join("; "))] : null,
+    const frame = trace.frame(index);
+    const step = frame.step;
+    const chosen = isNum(step.probabilities && step.probabilities[step.vehicle]) ? step.probabilities[step.vehicle] : null;
+    return Tooltip.rows(`${esc(Agents.label(laneKey))}: job ${step.job_id} ${step.fitted ? "to" : "does not fit"} vehicle ${step.vehicle}`, [
+      ["added travel", step.fitted ? `${fmtMin(step.cost_increase, 1)} min` : "none, unassigned"],
+      ["step reward", fmtSigned(step.reward, 3)],
+      ["one-step regret", fmtFixed(step.regret, 3)],
+      ["greedy pick", step.best === null ? "no vehicle fits" : `vehicle ${step.best}`],
+      chosen === null ? null : ["policy probability", fmtPct(chosen, 1)],
+      ["route hours so far", `${fmtFixed(frame.routeHours, 2)} h`],
+      ["unassigned so far", step.unassigned],
     ]);
   }
 
-  layout(lanes, width) {
-    const slots = [];
+  static columns(lanes, jobs) {
+    return Math.max(jobs, ...lanes.map((lane) => (lane.trace && lane.trace.sequential ? lane.trace.length : 0)), 1);
+  }
+
+  scales(lanes) {
+    let cost = 300;
+    let hours = 0.5;
     for (const lane of lanes) {
-      for (const round of lane.trace.rounds()) {
-        if (round) slots[round.round] = Math.max(slots[round.round] || 4, 1 + round.decisions.length);
-      }
+      if (!lane.trace) continue;
+      hours = Math.max(hours, lane.trace.summary.route_hours);
+      for (const step of lane.trace.steps) cost = Math.max(cost, step.cost_increase);
     }
-    const total = slots.reduce((sum, value) => sum + (value || 0), 0);
-    const room = width - Timeline.LABEL_W - Timeline.VALUE_W - Timeline.GAP * Math.max(0, slots.length - 1);
-    const cell = Math.max(9, Math.min(Timeline.CELL_MAX, room / Math.max(1, total)));
-    const roundX = [];
-    let x = Timeline.LABEL_W;
-    slots.forEach((count, round) => {
-      roundX[round] = x;
-      x += (count || 0) * cell + Timeline.GAP;
-    });
-    return { slots, cell, roundX, end: x - Timeline.GAP };
+    return { cost, hours };
   }
 
-  static eventMark(event) {
-    if (!event) return "";
-    const kind = event.type === "new_vehicle" || event.type === "remove_vehicle" ? "vehicle" : "job";
-    const sign = event.type === "new_job" || event.type === "new_vehicle" ? "+" : "-";
-    return `<span class="timeline__event">${icon(kind)}${sign}${event.count}</span>`;
+  laneRow(lane, index, geometry) {
+    const { laneH, cell, x0, end, scales, selected } = geometry;
+    const top = index * laneH;
+    const parts = [];
+    if (index > 0) parts.push(`<line class="tl-lane" x1="0" x2="${end + Timeline.VALUE_W}" y1="${top}" y2="${top}"></line>`);
+    const trace = lane.trace;
+    if (!trace) return parts.join("");
+    const glyph = Math.max(4, Math.min(10, cell - 4, laneH * 0.32));
+    const barTop = top + 4 + glyph + 2;
+    const barRoom = laneH - (barTop - top) - 3;
+    const hoursY = (value) => top + laneH - 3 - (value / scales.hours) * (laneH - 7);
+
+    if (!trace.sequential) {
+      const y = hoursY(trace.summary.route_hours);
+      parts.push(`<line class="tl-joint" x1="${x0}" x2="${end}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"></line>`);
+      const isSelected = selected.lane === lane.key;
+      parts.push(`<rect class="tl-hit${isSelected ? " is-selected" : ""}" x="${x0}" y="${top + 1}" width="${end - x0}" height="${laneH - 2}" data-lane="${esc(lane.key)}" data-step="0"></rect>`);
+      return parts.join("");
+    }
+
+    const points = [];
+    for (const frame of trace.frames) {
+      const step = frame.step;
+      const x = x0 + frame.index * cell;
+      const cx = x + cell / 2;
+      const slot = Vehicles.slot(step.vehicle);
+      const hollow = Vehicles.dashed(step.vehicle) || !step.fitted;
+      const flagged = step.regret > 1e-9;
+      parts.push(`<rect class="tl-veh veh-${slot}${hollow ? " is-hollow" : ""}${step.fitted ? "" : " is-unfit"}${flagged ? " is-regret" : ""}" x="${(cx - glyph / 2).toFixed(1)}" y="${top + 4}" width="${glyph}" height="${glyph}"></rect>`);
+      if (step.fitted && step.cost_increase > 0) {
+        const height = Math.max(1, (step.cost_increase / scales.cost) * barRoom);
+        const width = Math.max(2, Math.min(14, cell * 0.42));
+        parts.push(`<rect class="tl-cost" x="${(cx - width / 2).toFixed(1)}" y="${barTop}" width="${width.toFixed(1)}" height="${height.toFixed(1)}"></rect>`);
+      }
+      points.push(`${cx.toFixed(1)},${hoursY(frame.routeHours).toFixed(1)}`);
+      const isSelected = selected.lane === lane.key && selected.index === frame.index;
+      parts.push(`<rect class="tl-hit${isSelected ? " is-selected" : ""}" x="${x}" y="${top + 1}" width="${cell}" height="${laneH - 2}" data-lane="${esc(lane.key)}" data-step="${frame.index}"></rect>`);
+    }
+    if (points.length > 1) parts.unshift(`<polyline class="tl-cum tl-cum--${Agents.style(lane.key)}" points="${points.join(" ")}"></polyline>`);
+    return parts.join("");
   }
 
-  headerCell(round, lanes, divergence, selected, x, width) {
-    const open = lanes.map((lane) => lane.trace.roundOpen(round)).find((frame) => frame);
-    if (!open) return "";
-    const selectedLane = lanes.find((lane) => lane.key === selected.lane);
-    const own = (selectedLane && selectedLane.trace.roundOpen(round)) || open;
-    const info = own.round_open;
-    const full = [round > 0 ? `gap ${Math.round(info.gap_s / 60)} min` : "episode start", Sentences.event(info.event)];
-    if (round > 0) full.push(Sentences.executed(info.executed));
-    const diverges = divergence.filter((entry) => entry.round === round);
-    for (const entry of diverges) full.push(`${entry.kind === "event_ids" ? "event ids" : "pickup outcomes"} differ between ${entry.agents.map(Agents.label).join(", ")}`);
-    const mark = diverges.length ? `<span class="timeline__diverge">${icon("warning")}</span>` : "";
-    const gap = round > 0 ? `<span>+${Math.round(info.gap_s / 60)} min</span>` : "";
-    return `<div class="timeline__round" style="left:${x}px;width:${width}px" data-hint-title="Round ${round + 1}" data-hint="${esc(full.join("; "))}."><b>R${round + 1}</b>${gap}${Timeline.eventMark(info.event)}${mark}</div>`;
+  laneHead(lane, index, laneH, width) {
+    const info = lane.info;
+    let state = "";
+    if (info.status === "failed") state = statusChip("FAIL");
+    else if (info.status === "running") state = `<span class="muted">recording ${Math.round(info.elapsed_s)} s</span>`;
+    else if (info.status === "queued") state = `<span class="muted">queued</span>`;
+    else if (info.status === "cancelled") state = `<span class="muted">cancelled</span>`;
+    const total = lane.trace ? lane.trace.summary.return : null;
+    const current = this.state.selected.lane === lane.key;
+    const top = Timeline.HEAD_H + index * laneH;
+    return `
+      <button type="button" class="timeline__lane lanekey--${Agents.style(lane.key)}${current ? " is-current" : ""}" data-lanehead="${esc(lane.key)}" style="top:${top}px;height:${laneH}px" aria-pressed="${current}" title="${esc(Agents.label(lane.key))}">
+        <i class="timeline__stroke"></i><span class="timeline__name">${esc(Agents.label(lane.key))}</span>${state}
+      </button>
+      <div class="timeline__total ${signClass(total)}" style="top:${top}px;height:${laneH}px;left:${width - Timeline.VALUE_W}px;width:${Timeline.VALUE_W - 12}px" title="Episode return of the lane">${isNum(total) ? fmtSigned(total, 2) : ""}</div>`;
+  }
+
+  header(columns, x0, cell, selectedIndex) {
+    const every = cell >= 20 ? 1 : cell >= 10 ? 5 : 10;
+    const ticks = [];
+    for (let index = 0; index < columns; index += 1) {
+      if (index % every !== 0 && index !== selectedIndex) continue;
+      ticks.push(`<span class="timeline__tick${index === selectedIndex ? " is-current" : ""}" style="left:${x0 + index * cell}px;width:${cell}px">${index}</span>`);
+    }
+    return `<div class="timeline__corner">job</div>${ticks.join("")}`;
   }
 
   render(state) {
     this.state = state;
-    const { lanes, selected, divergence } = state;
-    const width = Math.max(600, Math.floor(this.container.clientWidth));
-    const { slots, cell, roundX, end } = this.layout(lanes, width);
+    const { lanes, selected, jobs } = state;
+    const width = Math.max(560, Math.floor(this.container.clientWidth));
     const laneH = window.matchMedia(Timeline.COMPACT).matches ? Timeline.LANE_H_SHORT : Timeline.LANE_H;
-    const svgH = laneH * lanes.length;
-    this.container.style.height = `${Timeline.HEAD_H + laneH * Math.max(3, lanes.length) + 2}px`;
+    const columns = Timeline.columns(lanes, jobs);
+    const x0 = Timeline.LABEL_W;
+    const cell = Math.max(6, Math.min(Timeline.CELL_MAX, (width - x0 - Timeline.VALUE_W) / columns));
+    const end = x0 + cell * columns;
+    const svgH = laneH * Math.max(1, lanes.length);
+    const selectedLane = lanes.find((lane) => lane.key === selected.lane);
+    const column = selectedLane && selectedLane.trace && selectedLane.trace.sequential ? selected.index : null;
+    const geometry = { laneH, cell, x0, end, scales: this.scales(lanes), selected };
+    this.container.style.height = `${Timeline.HEAD_H + svgH + 2}px`;
 
-    const magnitudes = [0.5];
-    const totals = [0];
-    for (const lane of lanes) {
-      for (const frame of lane.trace.frames) {
-        if (!frame) continue;
-        if (frame.decision) {
-          magnitudes.push(Math.abs(frame.decision.reward));
-          totals.push(frame.decision.cumulative);
-        } else {
-          magnitudes.push(Math.abs(frame.round_open.holding_charged));
-        }
-      }
-    }
-    const extent = Math.max(...magnitudes);
-    const cumLo = Math.min(...totals);
-    const cumHi = Math.max(...totals);
-
-    const header = slots.map((count, round) => this.headerCell(round, lanes, divergence, selected, roundX[round], count * cell)).join("");
-
-    const bands = slots.map((count, round) => `<rect class="tl-round${selected.round === round ? " is-current" : ""}" x="${roundX[round]}" y="0" width="${count * cell}" height="${svgH}"></rect>`).join("");
-
-    const rows = lanes.map((lane, index) => {
-      const top = index * laneH;
-      const mid = top + laneH * 0.62;
-      const half = Math.min(laneH * 0.34, 12);
-      const glyph = Math.min(laneH >= Timeline.LANE_H ? 10 : 9, cell - 3);
-      const parts = [`<line class="tl-zero" x1="${Timeline.LABEL_W}" x2="${end}" y1="${mid}" y2="${mid}"></line>`];
-      const cumPoints = [];
-      let previousCommitX = null;
-
-      for (const round of lane.trace.rounds()) {
-        if (!round) continue;
-        const frames = [round.open, ...round.decisions].filter((frame) => frame);
-        frames.forEach((frame) => {
-          const slot = frame.kind === "round_open" ? 0 : 1 + frame.edit;
-          const x = roundX[frame.round] + slot * cell;
-          const cx = x + cell / 2;
-          const isSelected = selected.lane === lane.key && selected.seq === frame.seq;
-
-          if (frame.kind === "round_open") {
-            const charged = frame.round_open.holding_charged;
-            if (Math.abs(charged) > 1e-9) {
-              const size = Math.max(2, (Math.abs(charged) / extent) * half);
-              parts.push(`<rect class="tl-holding" x="${cx - Math.max(2, Math.min(9, cell * 0.28))}" y="${mid}" width="${Math.max(4, Math.min(18, cell * 0.56))}" height="${size}"></rect>`);
-              if (previousCommitX !== null) parts.push(`<line class="tl-connector" x1="${previousCommitX}" x2="${cx}" y1="${mid + half + 3}" y2="${mid + half + 3}"></line><line class="tl-connector" x1="${previousCommitX}" x2="${previousCommitX}" y1="${mid + half}" y2="${mid + half + 3}"></line><line class="tl-connector" x1="${cx}" x2="${cx}" y1="${mid + size}" y2="${mid + half + 3}"></line>`);
-            }
-            parts.push(`<line class="tl-open" x1="${x + 0.5}" x2="${x + 0.5}" y1="${top + 3}" y2="${top + laneH - 3}"></line>`);
-          } else {
-            const decision = frame.decision;
-            const size = Math.max(1, (Math.abs(decision.reward) / extent) * half);
-            const barW = Math.max(3, Math.min(18, cell * 0.56));
-            const side = decision.reward >= 0 ? "gain" : "loss";
-            parts.push(`<rect class="tl-bar tl-bar--${side}" x="${cx - barW / 2}" y="${decision.reward >= 0 ? mid - size : mid}" width="${barW}" height="${size}"></rect>`);
-            const flagged = decision.wasted || Timeline.workLeft(frame);
-            parts.push(`<rect class="tl-op tl-op--op${decision.action.operator}${flagged ? " is-flagged" : ""}" x="${cx - glyph / 2}" y="${top + 3}" width="${glyph}" height="${glyph}"></rect>`);
-            cumPoints.push([cx, decision.cumulative]);
-            if (decision.ends_round || decision.is_commit) previousCommitX = cx;
-          }
-          parts.push(`<rect class="tl-hit${isSelected ? " is-selected" : ""}" x="${x}" y="${top + 1}" width="${cell}" height="${laneH - 2}" data-lane="${esc(lane.key)}" data-seq="${frame.seq}"></rect>`);
-        });
-      }
-
-      if (cumPoints.length > 1 && cumHi > cumLo) {
-        const y = (value) => top + laneH - 3 - ((value - cumLo) / (cumHi - cumLo)) * (laneH - 6);
-        parts.unshift(`<polyline class="tl-cum tl-cum--${Agents.style(lane.key)}" points="${cumPoints.map(([px, value]) => `${px.toFixed(1)},${y(value).toFixed(1)}`).join(" ")}"></polyline>`);
-      }
-      if (index > 0) parts.unshift(`<line class="tl-lane" x1="0" x2="${width}" y1="${top}" y2="${top}"></line>`);
-      return parts.join("");
-    }).join("");
-
-    const heads = lanes.map((lane, index) => {
-      const info = lane.info;
-      let state;
-      if (info.status === "failed") state = statusChip("FAIL");
-      else if (info.status === "running") state = `<span class="muted">round ${info.round + 1} of ${this.state.caps.rounds}, decision ${info.decisions}, ${Math.round(info.elapsed_s)} s</span>`;
-      else if (info.status === "queued") state = `<span class="muted">queued</span>`;
-      else if (info.status === "cancelled") state = `<span class="muted">cancelled</span>`;
-      else state = "";
-      const ended = lane.trace.summary && lane.trace.length;
-      const total = ended ? fmtFixed(lane.trace.cumulative(lane.trace.length - 1), 2) : "";
-      const sign  = ended ? signClass(lane.trace.cumulative(lane.trace.length - 1)) : "";
-      const current = selected.lane === lane.key;
-      return `
-        <button type="button" class="timeline__lane timeline__lane--${Agents.style(lane.key)}${current ? " is-current" : ""}" data-lanehead="${esc(lane.key)}" style="top:${Timeline.HEAD_H + index * laneH}px;height:${laneH}px" aria-pressed="${current}" title="${esc(Agents.label(lane.key))}">
-          <i class="timeline__stroke"></i><span class="timeline__name">${esc(Agents.label(lane.key))}</span>${state}
-        </button>
-        <div class="timeline__total ${sign}" style="top:${Timeline.HEAD_H + index * laneH}px;height:${laneH}px;left:${width - Timeline.VALUE_W}px;width:${Timeline.VALUE_W - 12}px" title="Cumulative reward at the end of the lane">${total}</div>`;
-    }).join("");
+    const band = column === null ? "" : `<rect class="tl-column" x="${x0 + column * cell}" y="0" width="${cell}" height="${svgH}"></rect>`;
+    const rows = lanes.map((lane, index) => this.laneRow(lane, index, geometry)).join("");
+    const heads = lanes.map((lane, index) => this.laneHead(lane, index, laneH, width)).join("");
 
     this.container.innerHTML = `
       <div class="timeline__inner" style="height:${Timeline.HEAD_H + svgH}px">
-        ${header}
-        <svg class="timeline__svg" width="${width}" height="${svgH}" style="top:${Timeline.HEAD_H}px" role="img" aria-label="Decisions of every recorded agent, grouped by round">${bands}${rows}</svg>
+        ${this.header(columns, x0, cell, column)}
+        <svg class="timeline__svg" width="${width}" height="${svgH}" style="top:${Timeline.HEAD_H}px" role="img" aria-label="The vehicle every agent chose for each job, with the added travel time and the route hours so far">${band}${rows}</svg>
         ${heads}
         <div class="timeline__axis" style="left:${width - Timeline.VALUE_W}px;width:${Timeline.VALUE_W - 12}px">return</div>
       </div>`;

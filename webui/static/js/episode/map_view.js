@@ -1,62 +1,21 @@
-import { el, esc, fmtClock, fmtMin, icon, Store } from "../format.js";
+import { el, esc, fmtDur, fmtMin, icon, Store } from "../format.js";
 import { tooltip, Tooltip } from "../ui/tooltip.js";
 import { BuildingsLayer } from "./buildings_layer.js";
 import { Vehicles } from "./encoding.js";
+import { Polyline } from "./trace_model.js";
 
-const PANES = { routes: 450, changes: 460, stops: 600, vehicles: 620, depot: 630, labels: 640 };
+const PANES = { reference: 440, routes: 450, stops: 600, vehicles: 620, depot: 630, labels: 640 };
 const CENTER = [-23.55, -46.63];
 
-export class Geometry {
-  static crossing(a, b, c, d) {
-    const r = [b[0] - a[0], b[1] - a[1]];
-    const s = [d[0] - c[0], d[1] - c[1]];
-    const denominator = r[0] * s[1] - r[1] * s[0];
-    if (Math.abs(denominator) < 1e-14) return null;
-    const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / denominator;
-    const u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / denominator;
-    if (t <= 1e-9 || t >= 1 - 1e-9 || u <= 1e-9 || u >= 1 - 1e-9) return null;
-    return [a[0] + t * r[0], a[1] + t * r[1]];
-  }
-
-  static legs(route, start) {
-    const points = [start, ...route.stops.map((stop) => stop.location)];
-    const out = [];
-    for (let index = 1; index < points.length; index += 1) {
-      if (points[index][0] !== points[index - 1][0] || points[index][1] !== points[index - 1][1]) out.push([points[index - 1], points[index]]);
-    }
-    return out;
-  }
-
-  static crossings(routes, starts) {
-    const out = [];
-    for (let i = 0; i < routes.length; i += 1) {
-      for (let j = i + 1; j < routes.length; j += 1) {
-        for (const [a, b] of Geometry.legs(routes[i], starts[routes[i].vehicle_id])) {
-          for (const [c, d] of Geometry.legs(routes[j], starts[routes[j].vehicle_id])) {
-            const point = Geometry.crossing(a, b, c, d);
-            if (point) out.push(point);
-          }
-        }
-      }
-    }
-    return out;
-  }
-
-  static nearestIndex(path, lonLat) {
-    let best = 0;
-    let bestDistance = Infinity;
-    for (let index = 0; index < path.length; index += 1) {
-      const distance = (path[index][0] - lonLat[1]) ** 2 + (path[index][1] - lonLat[0]) ** 2;
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        best = index;
-      }
-    }
-    return best;
-  }
-}
-
 export class MapView {
+  static CONTROLS = {
+    fit: { label: "Fit the scenario", iconName: "fit", key: "F", detail: "Zoom to the depot, the vehicles and every job." },
+    follow: { label: "Follow", iconName: "follow", detail: "Pan to the current job when it is off screen. Never zooms. Paused during playback." },
+    buildings: { label: "Buildings", iconName: "buildings", key: "B", detail: "" },
+    reference: { label: "Reference plan", iconName: "ghost", key: "G", detail: "The VROOM joint plan of the same scenario, as thin dashed lines under the routes." },
+    legend: { label: "Legend", iconName: "legend", key: "L", detail: "What each line and marker on the map stands for." },
+  };
+
   constructor(container, { onSelect, onIsolate, onMapClick, onDrag, onToggle, controls } = {}) {
     this.onSelect = onSelect || (() => {});
     this.onIsolate = onIsolate || (() => {});
@@ -68,13 +27,12 @@ export class MapView {
     this.playing = false;
     this.fitted = false;
     this.cover = 0;
-    this.animation = null;
+    this.editable = false;
     this.byVehicle = new Map();
     this.jobMarkers = new Map();
     this.vehicleMarkers = new Map();
-    this.toggles = { follow: Store.read("map.follow", true), ghost: false, crossings: false, teacher: true };
-    this.available = { ghost: false, teacher: false };
-    this.editable = false;
+    this.toggles = { follow: Store.read("map.follow", true), reference: Store.read("map.reference", false) };
+    this.available = { reference: false };
 
     this.root = el(`
       <div class="map">
@@ -85,7 +43,7 @@ export class MapView {
     container.appendChild(this.root);
     this.controlsNode = this.root.querySelector(".map__controls");
     this.legendNode = this.root.querySelector(".map__legend");
-    this.controlSet = [...(controls || ["fit", "follow", "buildings", "teacher", "ghost", "crossings"]), "legend"];
+    this.controlSet = [...(controls || ["fit", "follow", "buildings", "reference"]), "legend"];
 
     this.map = L.map(this.root.querySelector(".map__canvas"), { zoomControl: false, attributionControl: true, zoomSnap: 1, maxZoom: 19 }).setView(CENTER, 11);
     this.map.attributionControl.setPrefix(false);
@@ -96,7 +54,7 @@ export class MapView {
     this.map.getPane("labels").style.pointerEvents = "none";
 
     this.groups = {};
-    for (const name of ["ghost", "routes", "chevrons", "changes", "teacher", "crossings", "stops", "vehicles", "depot", "labels"]) this.groups[name] = L.layerGroup().addTo(this.map);
+    for (const name of ["reference", "routes", "chevrons", "stops", "vehicles", "depot", "labels"]) this.groups[name] = L.layerGroup().addTo(this.map);
 
     this.buildings = new BuildingsLayer(this.map, () => this.renderControls());
     this.legendOpen = Store.read("map.legend", false);
@@ -119,7 +77,6 @@ export class MapView {
   }
 
   destroy() {
-    this.cancelAnimation();
     this.observer.disconnect();
     this.map.remove();
   }
@@ -138,20 +95,15 @@ export class MapView {
   }
 
   renderControls() {
-    const defs = {
-      fit: { label: "Fit plan", iconName: "fit", key: "F", detail: "Zoom to the depot, the vehicles and every stop." },
-      follow: { label: "Follow", iconName: "follow", pressed: this.toggles.follow, detail: "Pan to the changed job when it is off screen. Never zooms. Paused during playback." },
-      buildings: { label: this.buildings ? this.buildings.label : "Buildings", iconName: "buildings", pressed: this.buildings ? this.buildings.enabled : false, key: "B", detail: this.buildings ? this.buildings.detail : "" },
-      teacher: { label: "Teacher alternative", iconName: "teacher", pressed: this.toggles.teacher && this.available.teacher, disabled: !this.available.teacher, detail: this.available.teacher ? "The insertion the teacher would make, as a dashed leg." : "Ask the teacher on this decision first." },
-      ghost: { label: "Ghost lane", iconName: "ghost", pressed: this.toggles.ghost && this.available.ghost, disabled: !this.available.ghost, key: "G", detail: this.available.ghost ? "Routes of another agent at the same round, as thin grey lines." : "Needs a second recorded agent." },
-      crossings: { label: "Crossings", iconName: "crossing", pressed: this.toggles.crossings, detail: "Points where straight stop-to-stop legs of different routes intersect." },
-      legend: { label: "Legend", iconName: "legend", pressed: this.legendOpen, key: "L", detail: "What each line and marker on the map stands for." },
-    };
+    if (!this.buildings) return;
     this.controlsNode.innerHTML = this.controlSet.map((name) => {
-      const def = defs[name];
-      const pressed = def.pressed === undefined ? "" : ` aria-pressed="${def.pressed}"`;
-      const hint = `${def.detail}${def.key ? ` Key ${def.key}.` : ""}`;
-      return `<button type="button" class="tbtn map__tool" data-control="${name}"${pressed}${def.disabled ? " aria-disabled=\"true\"" : ""} aria-label="${esc(def.label)}" data-hint-title="${esc(def.label)}" data-hint="${esc(hint)}">${icon(def.iconName)}</button>`;
+      const def = MapView.CONTROLS[name];
+      const label = name === "buildings" ? this.buildings.label : def.label;
+      const detail = name === "buildings" ? this.buildings.detail : name === "reference" && !this.available.reference ? "Needs a recorded VROOM joint plan of this scenario." : def.detail;
+      const pressed = name === "follow" ? this.toggles.follow : name === "reference" ? this.toggles.reference && this.available.reference : name === "buildings" ? this.buildings.enabled : name === "legend" ? this.legendOpen : undefined;
+      const disabled = name === "reference" && !this.available.reference;
+      const hint = `${detail}${def.key ? ` Key ${def.key}.` : ""}`;
+      return `<button type="button" class="tbtn map__tool" data-control="${name}"${pressed === undefined ? "" : ` aria-pressed="${pressed}"`}${disabled ? ' aria-disabled="true"' : ""} aria-label="${esc(label)}" data-hint-title="${esc(label)}" data-hint="${esc(hint)}">${icon(def.iconName)}</button>`;
     }).join("");
   }
 
@@ -162,6 +114,7 @@ export class MapView {
   }
 
   control(name) {
+    if (!this.controlSet.includes(name)) return;
     if (name === "legend") {
       this.toggleLegend();
       return;
@@ -169,11 +122,11 @@ export class MapView {
     if (name === "fit") this.fit(true);
     else if (name === "buildings") this.buildings.toggle();
     else {
-      if (name in this.available && !this.available[name]) return;
+      if (name === "reference" && !this.available.reference) return;
       this.toggles[name] = !this.toggles[name];
-      if (name === "follow") Store.write("map.follow", this.toggles.follow);
+      Store.write(`map.${name}`, this.toggles[name]);
+      if (name === "reference") this.drawReference();
       this.onToggle(name, this.toggles[name]);
-      if (name === "crossings") this.drawCrossings();
     }
     this.renderControls();
   }
@@ -186,19 +139,18 @@ export class MapView {
   }
 
   renderLegend() {
-    const stop = (shape, size, extra) => `<span class="mk-stop mk-stop--${shape} sz-${size} veh-1 ${extra || ""}">1</span>`;
+    const stop = (classes, text) => `<span class="mk-stop ${classes}">${text}</span>`;
     const rows = [
       [`<span class="lg-line veh-1"></span>`, "route on roads, colour by vehicle"],
       [`<span class="lg-line lg-line--dashed veh-1"></span>`, "vehicles 4 to 7, same hues, dashed"],
-      [`<span class="mk-vehicle veh-1"><svg viewBox="0 0 26 26"><path d="M13 2l10 7.5-3.8 12H6.800L3 9.5z"/><text x="13" y="17.500" text-anchor="middle">0</text></svg></span>`, "vehicle position, numbered by id"],
-      [`<span class="mk-depot"></span>`, "depot"],
-      [stop("circle", 2), "support job, numbered by visit order"],
-      [stop("square", 2), "repossession pickup"],
-      [`<span class="mk-drop veh-1"></span>`, "depot drops of a route"],
-      [`${stop("circle", 1)}${stop("circle", 2)}${stop("circle", 3)}`, "priority 1 to 2, 3, 4 to 5"],
-      [`<span class="mk-stop mk-stop--circle sz-2 is-unassigned">14</span>`, "unassigned job, numbered by job id"],
-      [`<span class="lg-line lg-line--ghost"></span>`, "removed leg or ghost lane"],
-      [`<span class="lg-line lg-line--teacher"></span>`, "teacher alternative"],
+      [`<span class="mk-vehicle veh-1"><svg viewBox="0 0 26 26"><path d="M13 2l10 7.5-3.8 12H6.8L3 9.5z"/><text x="13" y="17.5" text-anchor="middle">0</text></svg></span>`, "vehicle start, numbered by id"],
+      [`<span class="mk-depot"></span>`, "depot, where every route ends"],
+      [`<span class="mk-drop veh-1"></span>`, "bikes a route delivers to the depot"],
+      [stop("veh-1", "3"), "assigned job, numbered by job id"],
+      [stop("is-current veh-1", "4"), "current job of the step"],
+      [stop("is-pending", "5"), "job not yet presented"],
+      [stop("is-unassigned", "6"), "job that did not fit"],
+      [`<span class="lg-line lg-line--reference"></span>`, "reference plan, VROOM joint"],
     ];
     this.legendNode.hidden = !this.legendOpen;
     this.legendNode.innerHTML = this.legendOpen ? rows.map(([mark, text]) => `<div class="lg-row"><span class="lg-mark">${mark}</span><span>${text}</span></div>`).join("") : "";
@@ -238,16 +190,11 @@ export class MapView {
   }
 
   track(vehicleId) {
-    if (!this.byVehicle.has(vehicleId)) this.byVehicle.set(vehicleId, { lines: [], markers: [] });
+    if (!this.byVehicle.has(vehicleId)) this.byVehicle.set(vehicleId, { lines: [], markers: [], chevrons: [], line: null });
     return this.byVehicle.get(vehicleId);
   }
 
-  sizeStep(priority) {
-    return priority >= 4 ? 3 : priority === 3 ? 2 : 1;
-  }
-
   setScene(scene) {
-    this.cancelAnimation();
     this.scene = scene;
     for (const group of Object.values(this.groups)) group.clearLayers();
     this.byVehicle.clear();
@@ -257,24 +204,23 @@ export class MapView {
     if (!scene) return;
 
     this.drawRoutes();
-    this.drawStops();
+    this.drawJobs();
     this.drawVehicles();
     this.drawDepot();
     this.drawChevrons();
-    this.drawCrossings();
+    this.drawReference();
+    this.drawCurrent();
     this.applyIsolation();
     if (!this.fitted) this.fit(false);
   }
 
   drawRoutes() {
-    const { plan, pathOf } = this.scene;
-    for (const route of plan.routes) {
+    for (const route of this.scene.routes) {
       const id = route.vehicle_id;
-      const path = pathOf(route);
+      const path = Polyline.path(route);
       if (path.length < 2) continue;
-      const slot = Vehicles.slot(id);
       const casing = L.polyline(path, { pane: "routes", className: "route-casing", weight: 7, interactive: true, bubblingMouseEvents: false });
-      const line = L.polyline(path, { pane: "routes", className: `route-line veh-${slot}${Vehicles.dashed(id) ? " is-dashed" : ""}`, weight: 3, interactive: false });
+      const line = L.polyline(path, { pane: "routes", className: `route-line veh-${Vehicles.slot(id)}${Vehicles.dashed(id) ? " is-dashed" : ""}`, weight: 3, interactive: false });
       casing.on("click", () => this.onIsolate(id));
       casing.addTo(this.groups.routes);
       line.addTo(this.groups.routes);
@@ -283,78 +229,70 @@ export class MapView {
     }
   }
 
-  drawStops() {
-    const { plan, jobs, onboardOnly } = this.scene;
-    for (const route of plan.routes) {
-      const id = route.vehicle_id;
-      const slot = Vehicles.slot(id);
+  visits() {
+    const visits = new Map();
+    for (const route of this.scene.routes) {
       let order = 0;
-      let drops = 0;
       for (const stop of route.stops) {
-        if (stop.kind === "delivery") {
-          drops += 1;
-          continue;
-        }
+        if (stop.kind !== "pickup") continue;
         order += 1;
-        const job = jobs[stop.job_id];
-        const shape = stop.kind === "pickup" ? "square" : "circle";
-        const html = `<span class="mk-stop mk-stop--${shape} sz-${this.sizeStep(job.priority)} veh-${slot}${Vehicles.dashed(id) ? " is-hollow" : ""}" data-job="${job.id}">${order}</span>`;
-        const marker = this.marker(stop.location, html, 26, "stops", { draggable: this.editable, z: job.priority * 10 });
-        const visit = order;
-        this.bindTip(marker, () => Tooltip.rows(`Job ${job.id}`, [
-          ["kind", job.kind], ["priority", job.priority], ["vehicle", id], ["visit order", visit],
-          ["arrival", fmtClock(stop.arrival)], ["service", `${fmtMin(job.service)} min`], ["load after stop", stop.load],
-        ]));
-        marker.on("click", () => this.onSelect({ kind: "job", id: job.id, vehicleId: id }));
-        if (this.editable) this.bindDrag(marker, "job", job.id);
-        marker.addTo(this.groups.stops);
-        this.track(id).markers.push(marker);
-        this.jobMarkers.set(job.id, marker);
+        visits.set(stop.job_id, { route, stop, order });
       }
-      if (drops && !onboardOnly) this.drawDrops(route, drops);
     }
-
-    for (const entry of plan.unassigned) {
-      const job = jobs[entry.job_id];
-      const shape = job.kind === "repossession" ? "square" : "circle";
-      const html = `<span class="mk-stop mk-stop--${shape} sz-${this.sizeStep(job.priority)} is-unassigned" data-job="${job.id}">${job.id}</span>`;
-      const marker = this.marker(job.location, html, 26, "stops", { draggable: this.editable, z: 100 + job.priority * 10 });
-      this.bindTip(marker, () => Tooltip.rows(`Job ${job.id}`, [["state", "unassigned"], ["kind", job.kind], ["priority", job.priority], ["waiting", `${fmtMin(entry.waiting_s)} min`], ["service", `${fmtMin(job.service)} min`]]));
-      marker.on("click", () => this.onSelect({ kind: "job", id: job.id, vehicleId: null }));
-      if (this.editable) this.bindDrag(marker, "job", job.id);
-      marker.addTo(this.groups.stops);
-      this.jobMarkers.set(job.id, marker);
-    }
+    return visits;
   }
 
-  drawDrops(route, drops) {
-    const depotPoint = this.map.latLngToLayerPoint(this.latLng(this.scene.depot));
+  drawJobs() {
+    const visits = this.visits();
+    for (const job of this.scene.jobs) {
+      const visit = visits.get(job.id) || null;
+      const status = this.scene.status(job.id);
+      const classes = visit ? `veh-${Vehicles.slot(visit.route.vehicle_id)}${Vehicles.dashed(visit.route.vehicle_id) ? " is-hollow" : ""}` : status === "unassigned" ? "is-unassigned" : "is-pending";
+      const html = `<span class="mk-stop ${classes}" data-job="${job.id}">${job.id}</span>`;
+      const marker = this.marker(job.location, html, 26, "stops", { draggable: this.editable, z: visit ? 0 : 100 });
+      this.bindTip(marker, () => this.jobTip(job, visit, status));
+      marker.on("click", () => this.onSelect({ kind: "job", id: job.id }));
+      if (this.editable) this.bindDrag(marker, "job", job.id);
+      marker.addTo(this.groups.stops);
+      if (visit) this.track(visit.route.vehicle_id).markers.push(marker);
+      this.jobMarkers.set(job.id, marker);
+    }
+    for (const route of this.scene.routes) this.drawDrops(route);
+  }
+
+  jobTip(job, visit, status) {
+    const rows = [["state", visit ? "assigned" : status], ["service", `${fmtMin(job.service)} min`]];
+    if (visit) rows.push(["vehicle", visit.route.vehicle_id], ["visit order", visit.order], ["arrival", `${fmtDur(visit.stop.arrival)} h:mm`], ["load after pickup", `${visit.stop.load} bikes`]);
+    return Tooltip.rows(`Job ${job.id}`, rows);
+  }
+
+  drawDrops(route) {
+    const deliveries = route.stops.filter((stop) => stop.kind === "delivery").length;
+    if (!deliveries) return;
     const angle = (route.vehicle_id % 8) * (Math.PI / 4) - Math.PI / 2;
     const marker = L.marker(this.latLng(this.scene.depot), {
       icon: L.divIcon({ className: "mk", html: `<span class="mk-drop veh-${Vehicles.slot(route.vehicle_id)}"></span>`, iconSize: [10, 10], iconAnchor: [5 - Math.cos(angle) * 15, 5 - Math.sin(angle) * 15] }),
       pane: "stops",
       keyboard: false,
     });
-    this.bindTip(marker, () => Tooltip.rows(`Vehicle ${route.vehicle_id}`, [["depot drops on this route", drops]]));
+    this.bindTip(marker, () => Tooltip.rows(`Vehicle ${route.vehicle_id}`, [["bikes delivered to the depot", deliveries]]));
     marker.addTo(this.groups.stops);
     this.track(route.vehicle_id).markers.push(marker);
-    return depotPoint;
   }
 
   drawVehicles() {
-    const { plan, vehicles } = this.scene;
-    const idle = new Set(plan.idle_vehicle_ids);
-    for (const [key, vehicle] of Object.entries(vehicles)) {
-      const id = Number(key);
-      const classes = `mk-vehicle veh-${Vehicles.slot(id)}${idle.has(id) ? " is-idle" : ""}${Vehicles.dashed(id) ? " is-hollow" : ""}`;
-      const html = `<span class="${classes}" data-vehicle="${id}"><svg viewBox="0 0 26 26"><path d="M13 2l10 7.5-3.8 12H6.800L3 9.5z"/><text x="13" y="17.500" text-anchor="middle">${id}</text></svg></span>`;
+    for (const vehicle of this.scene.vehicles) {
+      const id = vehicle.id;
+      const route = this.scene.routes.find((entry) => entry.vehicle_id === id) || null;
+      const idle = this.scene.routes.length > 0 && !route;
+      const classes = `mk-vehicle veh-${Vehicles.slot(id)}${idle ? " is-idle" : ""}${Vehicles.dashed(id) ? " is-hollow" : ""}`;
+      const html = `<span class="${classes}" data-vehicle="${id}"><svg viewBox="0 0 26 26"><path d="M13 2l10 7.5-3.8 12H6.8L3 9.5z"/><text x="13" y="17.5" text-anchor="middle">${id}</text></svg></span>`;
       const marker = this.marker(vehicle.start, html, 26, "vehicles", { draggable: this.editable });
-      const route = plan.routes.find((entry) => entry.vehicle_id === id);
       this.bindTip(marker, () => Tooltip.rows(`Vehicle ${id}`, [
-        ["state", idle.has(id) ? "IDLE" : route ? route.kpis.state : "ACTIVE"],
-        ["onboard", `${vehicle.onboard} bikes`],
-        route ? ["stops", route.kpis.stops] : null,
-        route ? ["drive time", `${fmtMin(route.drive_s)} min`] : null,
+        ["capacity", `${vehicle.capacity} bikes`],
+        ["jobs", route ? route.stops.filter((stop) => stop.kind === "pickup").length : 0],
+        route ? ["travel", `${fmtDur(route.cost)} h:mm`] : null,
+        route ? ["back at the depot", `${fmtDur(route.finish)} h:mm`] : null,
       ]));
       marker.on("click", () => {
         this.onSelect({ kind: "vehicle", id });
@@ -369,17 +307,18 @@ export class MapView {
 
   drawDepot() {
     const marker = this.marker(this.scene.depot, `<span class="mk-depot"></span>`, 16, "depot", { draggable: this.editable });
-    this.bindTip(marker, () => Tooltip.rows("Depot", [["role", "repossessed bikes are dropped here"]]));
+    this.bindTip(marker, () => Tooltip.rows("Depot", [["role", "every bike is delivered here and every route ends here"]]));
     if (this.editable) this.bindDrag(marker, "depot", null);
     marker.addTo(this.groups.depot);
   }
 
   drawChevrons() {
     this.groups.chevrons.clearLayers();
+    for (const track of this.byVehicle.values()) track.chevrons = [];
     if (!this.scene) return;
     const spacing = 120;
-    for (const route of this.scene.plan.routes) {
-      const path = this.scene.pathOf(route);
+    for (const route of this.scene.routes) {
+      const path = Polyline.path(route);
       if (path.length < 2) continue;
       const slot = Vehicles.slot(route.vehicle_id);
       let travelled = spacing / 2;
@@ -393,13 +332,12 @@ export class MapView {
           const at = this.map.layerPointToLatLng([previous.x + (point.x - previous.x) * share, previous.y + (point.y - previous.y) * share]);
           const angle = (Math.atan2(point.y - previous.y, point.x - previous.x) * 180) / Math.PI;
           const chevron = L.marker(at, {
-            icon: L.divIcon({ className: "mk", html: `<svg class="mk-chevron veh-${slot}" viewBox="0 0 12 12" style="transform:rotate(${angle.toFixed(0)}deg)"><path d="M2.500 1.500L10 6l-7.500 4.500z"/></svg>`, iconSize: [12, 12], iconAnchor: [6, 6] }),
+            icon: L.divIcon({ className: "mk", html: `<svg class="mk-chevron veh-${slot}" viewBox="0 0 12 12" style="transform:rotate(${angle.toFixed(0)}deg)"><path d="M2.5 1.5L10 6l-7.5 4.5z"/></svg>`, iconSize: [12, 12], iconAnchor: [6, 6] }),
             pane: "routes",
             interactive: false,
             keyboard: false,
           });
           chevron.addTo(this.groups.chevrons);
-          this.track(route.vehicle_id).chevrons = this.track(route.vehicle_id).chevrons || [];
           this.track(route.vehicle_id).chevrons.push(chevron);
           travelled += spacing;
           placed += 1;
@@ -411,93 +349,42 @@ export class MapView {
     this.applyIsolation();
   }
 
-  drawCrossings() {
-    this.groups.crossings.clearLayers();
-    if (!this.scene || !this.toggles.crossings) return;
-    const starts = {};
-    for (const [id, vehicle] of Object.entries(this.scene.vehicles)) starts[id] = vehicle.start;
-    for (const point of Geometry.crossings(this.scene.plan.routes, starts)) {
-      this.marker(point, `<span class="mk-crossing"></span>`, 14, "changes", { interactive: false }).addTo(this.groups.crossings);
+  drawReference() {
+    this.groups.reference.clearLayers();
+    if (!this.scene || !this.scene.reference || !this.toggles.reference || !this.available.reference) return;
+    for (const route of this.scene.reference) {
+      const path = Polyline.path(route);
+      if (path.length > 1) L.polyline(path, { pane: "reference", className: "route-reference", weight: 3, interactive: false }).addTo(this.groups.reference);
     }
   }
 
-  setGhost(routes, pathOf) {
-    this.groups.ghost.clearLayers();
-    if (!routes || !this.toggles.ghost) return;
-    for (const route of routes) {
-      const path = pathOf(route);
-      if (path.length > 1) L.polyline(path, { pane: "routes", className: "route-ghost", weight: 3, interactive: false }).addTo(this.groups.ghost);
-    }
-  }
-
-  setTeacherAlternative(alternative) {
-    this.groups.teacher.clearLayers();
-    if (!alternative || !this.toggles.teacher || !this.scene) return;
-    const job = this.scene.jobs[alternative.job_id];
-    const vehicle = this.scene.vehicles[alternative.vehicle_id];
-    if (!job || !vehicle) return;
-    const route = this.scene.plan.routes.find((entry) => entry.vehicle_id === alternative.vehicle_id);
-    const anchors = [vehicle.start, ...(route ? route.stops.map((stop) => stop.location) : [])];
-    let nearest = anchors[0];
-    for (const anchor of anchors) {
-      if ((anchor[0] - job.location[0]) ** 2 + (anchor[1] - job.location[1]) ** 2 < (nearest[0] - job.location[0]) ** 2 + (nearest[1] - job.location[1]) ** 2) nearest = anchor;
-    }
-    L.polyline([this.latLng(nearest), this.latLng(job.location)], { pane: "changes", className: "route-teacher", weight: 3, interactive: false }).addTo(this.groups.teacher);
-    this.label(job.location, `teacher: job ${alternative.job_id} into vehicle ${alternative.vehicle_id}`, this.groups.teacher, "below", "teacher");
-  }
-
-  label(lonLat, text, group, placement, tone) {
+  label(lonLat, text, tone) {
     L.marker(this.latLng(lonLat), {
-      icon: L.divIcon({ className: "mk", html: `<span class="mk-label mk-label--${placement || "above"}${tone ? ` mk-label--${tone}` : ""}">${esc(text)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }),
+      icon: L.divIcon({ className: "mk", html: `<span class="mk-label${tone ? ` mk-label--${tone}` : ""}">${esc(text)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }),
       pane: "labels",
       interactive: false,
       keyboard: false,
-    }).addTo(group || this.groups.changes);
+    }).addTo(this.groups.labels);
   }
 
-  showChange(change) {
-    this.groups.changes.clearLayers();
-    this.drawCrossings();
-    if (!change || !this.scene) return;
-
-    if (change.inserted) {
-      const marker = this.jobMarkers.get(change.inserted.jobId);
-      const track = this.byVehicle.get(change.inserted.vehicleId);
+  drawCurrent() {
+    const current = this.scene.current;
+    if (!current) return;
+    const marker = this.jobMarkers.get(current.jobId);
+    const job = this.scene.jobs[current.jobId];
+    if (!marker || !job) return;
+    const node = marker.getElement();
+    if (node) node.firstElementChild.classList.add("is-current");
+    marker.setZIndexOffset(400);
+    this.label(job.location, current.fitted ? `job ${current.jobId} to vehicle ${current.vehicleId}` : `job ${current.jobId} does not fit vehicle ${current.vehicleId}`, current.fitted ? null : "unfit");
+    if (current.track) {
+      const track = this.byVehicle.get(current.vehicleId);
       if (track && track.line) track.line.setStyle({ weight: 5 });
-      if (marker) {
-        this.pulse(marker);
-        this.label(this.scene.jobs[change.inserted.jobId].location, change.inserted.wasted ? `job ${change.inserted.jobId}: no feasible insertion` : `job ${change.inserted.jobId} inserted`);
-        this.follow(marker.getLatLng());
-      }
     }
-
-    if (change.removed) {
-      if (change.removed.oldPath && change.removed.oldPath.length > 1) {
-        L.polyline(change.removed.oldPath, { pane: "changes", className: `route-removed veh-${Vehicles.slot(change.removed.vehicleId)}`, weight: 3, interactive: false }).addTo(this.groups.changes);
-      }
-      const marker = this.jobMarkers.get(change.removed.jobId);
-      if (marker) {
-        this.pulse(marker);
-        this.label(this.scene.jobs[change.removed.jobId].location, `job ${change.removed.jobId} removed`);
-        this.follow(marker.getLatLng());
-      }
+    if (current.animate) {
+      this.pulse(marker);
+      this.follow(marker.getLatLng());
     }
-
-    for (const outcome of change.outcomes || []) {
-      const job = this.scene.jobs[outcome.jobId];
-      this.marker(job.location, `<span class="mk-outcome mk-outcome--${outcome.word}"></span>`, 12, "changes", { interactive: false }).addTo(this.groups.changes);
-      this.label(job.location, `job ${outcome.jobId} ${outcome.word}`, undefined, undefined, outcome.word);
-    }
-
-    for (const jobId of change.arrived || []) {
-      const marker = this.jobMarkers.get(jobId);
-      if (marker) {
-        this.pulse(marker);
-        this.label(this.scene.jobs[jobId].location, `new job ${jobId}`, undefined, undefined, "new");
-      }
-    }
-
-    if (change.moves && change.moves.length) this.animate(change.moves);
   }
 
   pulse(marker) {
@@ -510,42 +397,10 @@ export class MapView {
   }
 
   follow(latLng) {
-    if (!this.toggles.follow || this.playing) return;
+    if (!this.toggles.follow || this.playing || !this.controlSet.includes("follow")) return;
     if (this.map.getBounds().pad(-0.08).contains(latLng)) return;
     this.buildings.suspend();
     this.map.panTo(latLng, { animate: true, duration: 0.3 });
-  }
-
-  animate(moves) {
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const usable = moves.filter((move) => this.vehicleMarkers.has(move.vehicleId) && move.path.length > 1);
-    if (reduced || !usable.length) return;
-    const started = performance.now();
-    const duration = 1200;
-    HairlineFigureBase.busy(true);
-    const tick = (now) => {
-      const share = Math.min(1, (now - started) / duration);
-      const eased = share < 0.5 ? 2 * share * share : 1 - (-2 * share + 2) ** 2 / 2;
-      for (const move of usable) {
-        const position = eased * (move.path.length - 1);
-        const index = Math.min(move.path.length - 2, Math.floor(position));
-        const rest = position - index;
-        const a = move.path[index];
-        const b = move.path[index + 1];
-        this.vehicleMarkers.get(move.vehicleId).setLatLng([a[0] + (b[0] - a[0]) * rest, a[1] + (b[1] - a[1]) * rest]);
-      }
-      this.animation = share < 1 ? requestAnimationFrame(tick) : null;
-      if (!this.animation) HairlineFigureBase.busy(false);
-    };
-    this.animation = requestAnimationFrame(tick);
-  }
-
-  cancelAnimation() {
-    if (this.animation) {
-      cancelAnimationFrame(this.animation);
-      HairlineFigureBase.busy(false);
-    }
-    this.animation = null;
   }
 
   isolate(vehicleId) {
@@ -560,7 +415,7 @@ export class MapView {
         const node = line.getElement();
         if (node) node.classList.toggle("is-dim", dim);
       }
-      for (const marker of [...track.markers, ...(track.chevrons || [])]) {
+      for (const marker of [...track.markers, ...track.chevrons]) {
         const node = marker.getElement();
         if (node) node.classList.toggle("is-dim", dim);
       }
@@ -585,11 +440,10 @@ export class MapView {
   bounds() {
     if (!this.scene) return null;
     const points = [this.latLng(this.scene.depot)];
-    for (const vehicle of Object.values(this.scene.vehicles)) points.push(this.latLng(vehicle.start));
-    for (const route of this.scene.plan.routes) for (const stop of route.stops) points.push(this.latLng(stop.location));
-    for (const entry of this.scene.plan.unassigned) points.push(this.latLng(this.scene.jobs[entry.job_id].location));
-    for (const route of this.scene.plan.routes) {
-      const path = this.scene.pathOf(route);
+    for (const vehicle of this.scene.vehicles) points.push(this.latLng(vehicle.start));
+    for (const job of this.scene.jobs) points.push(this.latLng(job.location));
+    for (const route of this.scene.routes) {
+      const path = Polyline.path(route);
       const stride = Math.max(1, Math.floor(path.length / 60));
       for (let index = 0; index < path.length; index += stride) points.push(path[index]);
     }
@@ -618,7 +472,12 @@ export class MapView {
     this.fitted = false;
   }
 
-  restyle() {
-    this.buildings.restyle();
+  view() {
+    return { center: this.map.getCenter(), zoom: this.map.getZoom() };
+  }
+
+  setView(view) {
+    this.fitted = true;
+    this.map.setView(view.center, view.zoom, { animate: false });
   }
 }

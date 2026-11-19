@@ -75,6 +75,10 @@
   --lane-teacher: #f0abfc;
   --lane-insertion: #90a9c8;
   --lane-nothing: #8a98a3;
+  --lane-random: #8a98a3;
+  --lane-nearest: #d8b4a0;
+  --lane-greedy: #90a9c8;
+  --lane-joint: #f0abfc;
 
   --ramp-0: #1c2731;
   --ramp-1: #3d5f80;

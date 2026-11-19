@@ -59,46 +59,8 @@ export class FigureStates {
     return { operator, reference: share(report && report.agents.teacher), masked: [false, false, false], vehicle: null, job: null, chosen: [chosen, null, null] };
   }
 
-  static decisionHeads(decision) {
-    const policy = decision.policy;
-    const clamp = (value) => Math.max(0, Math.min(1, isNum(value) ? value : 0));
-    const operator = policy.operator.masked.map((masked, k) => (masked ? 0 : clamp(policy.operator.probs[k])));
-    const o = decision.action.operator;
-    let vehicle = null;
-    let job = null;
-    let v = null;
-    let j = null;
-    if (o < 2 && policy.vehicle_probs && policy.vehicle_probs[o]) {
-      const at = policy.vehicle_ids.indexOf(decision.action.vehicle_id);
-      vehicle = policy.vehicle_probs[o].slice(0, 4).map(clamp);
-      if (at >= 0 && at < 4) v = at;
-      const row = at >= 0 && policy.job_probs && policy.job_probs[o] ? policy.job_probs[o][at] : null;
-      if (row) {
-        const entries = row.map((p, k) => ({ p, id: policy.job_ids[k] })).filter((entry) => isNum(entry.p)).sort((a, b) => b.p - a.p);
-        let top = entries.slice(0, 8);
-        const taken = entries.find((entry) => entry.id === decision.action.job_id);
-        if (taken && !top.includes(taken)) top = [...top.slice(0, 7), taken];
-        if (top.length) {
-          job = top.map((entry) => clamp(entry.p));
-          const k = top.indexOf(taken);
-          j = k < 0 ? null : k;
-        }
-      }
-    }
-    return { operator, reference: policy.operator.raw_probs.map(clamp), masked: policy.operator.masked.map(Boolean), vehicle: vehicle && vehicle.length ? vehicle : null, job, chosen: [o, vehicle && vehicle.length ? v : null, job ? j : null] };
-  }
-
-  static insert(frame) {
-    const decision = frame.decision;
-    const action = decision.action;
-    const route = frame.plan.routes.find((entry) => entry.vehicle_id === action.vehicle_id);
-    return { operator: action.operator, stops: Math.min(40, route ? route.stops.length : 0), unassigned: frame.plan.kpis.unassigned, wasted: Boolean(decision.wasted), commit: Boolean(decision.is_commit) };
-  }
-
-  static disruption(frame) {
-    const open = frame.round_open;
-    const event = open.event;
-    return { type: event ? event.type : null, count: event ? Math.max(0, Math.min(6, event.count)) : 0, gap: Math.max(0, open.gap_s || 0), served: open.executed.served.length, failed: open.executed.failed.length, dropped: open.executed.dropped.length };
+  static insert(stops, unassigned, unfit) {
+    return { operator: 0, stops: Math.min(40, stops), unassigned, wasted: Boolean(unfit), commit: false };
   }
 
   static terms(index, termKeys) {
@@ -117,17 +79,10 @@ export class FigureStates {
     return { ranks: ranks.map((value) => (value !== null && value > 0 ? value : null)), rho: isNum(rho) ? Math.max(-1, Math.min(1, rho)) : null };
   }
 
-  static recordingFromEpisode(episode) {
+  static recording(episode) {
     if (!episode) return { lanes: [], rounds: null };
-    const keys = Object.keys(episode.agents).sort((a, b) => Agents.order(a) - Agents.order(b)).slice(0, 4);
-    return { lanes: keys.map((key) => FigureStates.lane(episode.agents[key].status, episode.agents[key].status === "finished" ? 12 : 0, null)), rounds: null };
-  }
-
-  static recordingFromStatus(status) {
-    const keys = Object.keys(status.lanes).sort((a, b) => Agents.order(a) - Agents.order(b)).slice(0, 4);
-    const total = status.caps && status.caps.rounds ? status.caps.rounds * ((status.caps.edits || 0) + 1) : null;
-    const rounds = status.caps && status.caps.rounds ? Math.max(1, Math.min(10, status.caps.rounds)) : null;
-    return { lanes: keys.map((key) => FigureStates.lane(status.lanes[key].status, Math.max(0, status.lanes[key].frames || 0), total)), rounds };
+    const keys = Agents.sort(Object.keys(episode.lanes)).filter((key) => Agents.sequential(key)).slice(0, 4);
+    return { lanes: keys.map((key) => FigureStates.lane(episode.lanes[key].status, episode.lanes[key].status === "finished" ? episode.jobs : 0, episode.jobs)), rounds: null };
   }
 
   static lane(status, frames, total) {
@@ -158,11 +113,10 @@ export class FigureStates {
     return { values: scaled, best, live: Boolean(live) };
   }
 
-  static fleet(plan, scenario, solving) {
-    if (plan) {
-      return { routes: plan.routes.slice(0, 4).map((route) => ({ stops: route.stops.length, drive: Math.max(0, Math.min(1, route.kpis && isNum(route.kpis.drive_share) ? route.kpis.drive_share : 0)) })), unassigned: plan.unassigned.length, idle: Math.min(4, plan.idle_vehicle_ids.length), solving };
-    }
-    const vehicles = scenario ? scenario.vehicles : [];
-    return { routes: vehicles.slice(0, 4).map(() => ({ stops: 0, drive: 0 })), unassigned: scenario ? scenario.jobs.length : 0, idle: 0, solving };
+  static fleet(vehicles, routes, unassigned, solving) {
+    if (!routes) return { routes: vehicles.slice(0, 4).map(() => ({ stops: 0, drive: 0 })), unassigned, idle: 0, solving: Boolean(solving) };
+    const total = routes.reduce((sum, route) => sum + route.cost, 0);
+    const shown = routes.slice(0, 4).map((route) => ({ stops: route.stops.filter((stop) => stop.kind === "pickup").length, drive: total > 0 ? Math.max(0, Math.min(1, route.cost / total)) : 0 }));
+    return { routes: shown, unassigned, idle: Math.min(4, Math.max(0, vehicles.length - routes.length)), solving: Boolean(solving) };
   }
 }
