@@ -2,7 +2,7 @@
 
 from typing import List, Optional, Tuple
 
-from torch_geometric.data import HeteroData # type: ignore
+from torch_geometric.data import HeteroData
 
 from tools.logger import NullLogger
 from .graph       import GraphBuilder

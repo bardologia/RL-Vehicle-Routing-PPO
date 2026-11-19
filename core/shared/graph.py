@@ -4,7 +4,7 @@ from typing import List
 
 import numpy as np
 import torch
-from torch_geometric.data import HeteroData # type: ignore
+from torch_geometric.data import HeteroData
 
 from tools.auxiliary import LocalProjection
 from .state          import RoutingState, Scenario

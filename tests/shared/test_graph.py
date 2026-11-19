@@ -1,6 +1,6 @@
 import pytest
 import torch
-from torch_geometric.data import Batch # type: ignore
+from torch_geometric.data import Batch
 
 from core.shared import GraphBuilder, RoutingState
 from tests.conftest import FAKE_DEPOT, make_route, make_scenario
