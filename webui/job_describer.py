@@ -1,7 +1,7 @@
 """One-line human summaries of queued and running web UI jobs.
 
 Combines a script's resolved configuration with the launch overrides to produce
-a compact description ("remake_ppo · 16 updates · init remake_pretrain") shown
+a compact description ("from scratch · simp_ppo · updates 80") shown
 in the console's job list and the server's job card.
 """
 
@@ -34,11 +34,6 @@ class JobDescriber:
     }
 
     SPECS = {
-        "pretrain": [
-            ("",          "io.run_name",       "opt"),
-            ("episodes",  "pretrain.episodes",  "text"),
-            ("BC epochs", "pretrain.bc_epochs", "text"),
-        ],
         "train": [
             ("",                "io.run_name",                  "opt"),
             ("updates",         "training.num_updates",         "text"),
@@ -54,13 +49,6 @@ class JobDescriber:
             ("run",     "io.run_name",      "opt"),
             ("seed",    "inference.seed",   "text"),
             ("sampled", "inference.greedy", "unflag"),
-        ],
-        "diagnose": [
-            ("run",      "io.run_name",                 "opt"),
-            ("seed",     "diagnostics.seed",            "text"),
-            ("episodes", "diagnostics.episodes",        "text"),
-            ("agents",   "diagnostics.agents",          "list"),
-            ("verdict",  "diagnostics.teacher_verdict", "text"),
         ],
     }
 
@@ -97,7 +85,7 @@ class JobDescriber:
         return values
 
     def _lead_train(self, values: dict, used: set) -> list[str]:
-        """Returns where a PPO run starts: resumed from a run, initialised from one, or from scratch.
+        """Returns where a PPO run starts: resumed from a run or from scratch.
 
         Args:
             values : Effective config values keyed by dotted path.
@@ -106,15 +94,12 @@ class JobDescriber:
         Returns:
             One lead phrase.
         """
-        used.update(("io.resume_from_run", "io.init_from_run"))
+        used.add("io.resume_from_run")
 
         resume = values.get("io.resume_from_run", "")
-        init   = values.get("io.init_from_run", "")
 
         if self._is_set(resume):
             return [f"resume {self._compact(resume)}"]
-        if self._is_set(init):
-            return [f"init {self._compact(init)}"]
         return ["from scratch"]
 
     def _lead(self, key: str, values: dict, used: set) -> list[str]:

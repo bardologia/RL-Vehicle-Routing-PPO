@@ -28,145 +28,83 @@ class LaunchLayout:
         LAYOUTS : Declared layout per script key: essentials, sections of panels of field groups, and hidden configuration sections.
     """
 
-    NUM_UPDATES   = {"kind": "number", "int": True, "min": 1, "max": 10000, "presets": [4, 8, 16, 32, 64]}
-    NUM_EPISODES  = {"kind": "number", "int": True, "min": 1, "max": 1000000, "presets": [256, 512, 1024, 2048]}
-    NUM_BATCH     = {"kind": "number", "int": True, "min": 1, "max": 4096, "presets": [64, 128, 256, 512]}
-    NUM_EPOCHS    = {"kind": "number", "int": True, "min": 1, "max": 100, "presets": [1, 2, 4, 5, 8]}
-    NUM_BC        = {"kind": "number", "int": True, "min": 1, "max": 1000000, "presets": [200, 1000, 2000, 5000]}
-    NUM_EVAL      = {"kind": "number", "int": True, "min": 1, "max": 100000, "presets": [10, 50, 200, 1000]}
-    NUM_DIAG      = {"kind": "number", "int": True, "min": 1, "max": 1000, "presets": [2, 5, 10, 20]}
-    NUM_SEED      = {"kind": "number", "int": True, "min": 0, "max": 2147483647, "presets": [0, 42, 1000000, 2000000]}
-    NUM_WORKERS   = {"kind": "number", "int": True, "min": 0, "max": 64, "presets": [0, 2, 4, 8]}
-    NUM_ROUNDS    = {"kind": "number", "int": True, "min": 1, "max": 20, "presets": [1, 3, 5, 8]}
-    NUM_EDITS     = {"kind": "number", "int": True, "min": 1, "max": 64, "presets": [4, 8, 16]}
-    NUM_LR        = {"kind": "number", "log": True, "min": 1e-7, "max": 1e-1, "presets": [1e-4, 3e-4, 5e-4, 1e-3]}
-    NUM_FRACTION  = {"kind": "number", "min": 0, "max": 1, "step": 0.05, "presets": [0, 0.05, 0.25, 0.5, 1]}
+    NUM_UPDATES  = {"kind": "number", "int": True, "min": 1, "max": 10000, "presets": [10, 30, 80, 160]}
+    NUM_EPISODES = {"kind": "number", "int": True, "min": 1, "max": 100000, "presets": [16, 32, 64, 128]}
+    NUM_BATCH    = {"kind": "number", "int": True, "min": 1, "max": 4096, "presets": [32, 64, 128, 256]}
+    NUM_EPOCHS   = {"kind": "number", "int": True, "min": 1, "max": 100, "presets": [1, 4, 10, 20]}
+    NUM_EVAL     = {"kind": "number", "int": True, "min": 2, "max": 100000, "presets": [30, 100, 200, 1000]}
+    NUM_SEED     = {"kind": "number", "int": True, "min": 0, "max": 2147483647, "presets": [0, 42, 1000000, 2000000]}
+    NUM_WORKERS  = {"kind": "number", "int": True, "min": 1, "max": 64, "presets": [1, 4, 8, 12]}
+    NUM_LR       = {"kind": "number", "log": True, "min": 1e-7, "max": 1e-1, "presets": [1e-4, 3e-4, 6e-4, 1e-3]}
 
-    CH_DEVICE     = {"kind": "choice", "options": ["cuda", "cpu"]}
-    CH_VERDICT    = {"kind": "choice", "options": ["none", "insertions", "full"]}
-    MULTI_AGENTS  = {"kind": "multi", "empty": "select at least one agent", "choices": [["model", "model"], ["teacher", "teacher"], ["insertion_only", "insertion only"], ["do_nothing", "do nothing"]]}
-    PICK_RUN      = {"kind": "run"}
-    NEED_RUN      = {"kind": "run", "required": True}
+    CH_DEVICE = {"kind": "choice", "options": ["cuda", "cpu"]}
+    PICK_RUN  = {"kind": "run"}
+    NEED_RUN  = {"kind": "run", "required": True}
 
-    GROUP_RUN       = {"title": "Run", "fields": ["io.runs_dir", "io.logdir", "io.checkpoint_filename"]}
-    GROUP_SERVICES  = {"title": "Services", "fields": ["service.vroom_url", "service.osrm_url", "service.solve_cache_limit", "service.options"]}
-    GROUP_CAPS      = {"title": "Episode", "fields": [{"path": "training.max_disruptions_per_episode", "widget": NUM_ROUNDS}, {"path": "training.max_edits_per_round", "widget": NUM_EDITS}]}
-    GROUP_GAPS      = {"title": "Disruption gaps", "fields": ["env.disruption_gap_mean", "env.disruption_gap_min", "env.disruption_gap_max"]}
-    GROUP_EVENTS    = {"title": "Disruption events", "fields": ["env.job_insert_min", "env.job_insert_max", "env.job_remove_min", "env.job_remove_max", "env.vehicle_insert_min", "env.vehicle_insert_max", "env.vehicle_remove_min", "env.vehicle_remove_max"]}
-    GROUP_AREA      = {"title": "Area", "fields": ["env.center", "env.radius", "env.depot_radius", "env.depot_service"]}
-    GROUP_JOBS      = {"title": "Jobs", "fields": ["env.min_jobs", "env.mean_jobs", "env.std_jobs", "env.outlier_frequency", "env.outlier_multiplier", "env.job_setup_min", "env.job_setup_max"]}
-    GROUP_SERVICE_T = {"title": "Service times", "fields": ["env.support_service_min", "env.support_service_max", "env.repossession_fraction", "env.repossession_success_probability", "env.repossession_service_min", "env.repossession_service_max"]}
-    GROUP_FLEET     = {"title": "Fleet", "fields": ["env.min_vehicles", "env.mean_vehicles", "env.std_vehicles"]}
-    GROUP_SAMPLER   = {"title": "Sampler", "fields": [{"path": "env.scenario_seed", "widget": NUM_SEED}, "env.reset_max_attempts"]}
-    GROUP_REWARD    = {"title": "Reward", "fields": ["reward.distance_weight", "reward.unassigned_penalty_weight", "reward.idle_penalty_weight", "reward.priority_penalty_weight", "reward.add_job_cost", "reward.remove_job_cost", "reward.no_action_cost", "reward.disruption_cost", "reward.holding_reference_seconds"]}
-    GROUP_ARCH      = {"title": "Architecture", "fields": ["model.gnn_num_layers", "model.policy_gnn_hidden_channels", "model.policy_embedding_dim", "model.operator_embedding_dim", "model.context_embedding_dim", "model.policy_actor_hidden_1", "model.policy_actor_hidden_2", "model.value_critic_hidden_1", "model.value_critic_hidden_2"]}
-    GROUP_MONITOR   = {"title": "Resource monitor", "fields": ["monitor.enabled", "monitor.poll_interval_sec", "monitor.log_to_tensorboard", "monitor.warn_ram_pct", "monitor.warn_vram_pct", "monitor.warn_swap_pct", "monitor.warn_shm_pct", "monitor.warn_cooldown_sec"]}
-    GROUP_TELEMETRY = {"title": "Telemetry", "fields": ["telemetry.step_every", "telemetry.episode_every", "telemetry.sample_every", "telemetry.layer_gradients_every"]}
-    GROUP_LR        = {"title": "Learning rates", "fields": [
-        {"path": "lr.lr_operator_actor",     "widget": NUM_LR},
-        {"path": "lr.lr_vehicle_actor",      "widget": NUM_LR},
-        {"path": "lr.lr_job_actor",          "widget": NUM_LR},
-        {"path": "lr.lr_critic",             "widget": NUM_LR},
-        {"path": "lr.lr_embedding",          "widget": NUM_LR},
-        {"path": "lr.lr_operator_embedding", "widget": NUM_LR},
-        {"path": "lr.lr_min",                "widget": NUM_LR},
-        "lr.lr_warmup_fraction",
-        "lr.lr_decay_fraction",
-    ]}
-    GROUP_ENTROPY   = {"title": "Entropy", "fields": ["entropy.entropy_start", "entropy.entropy_end", "entropy.entropy_anneal_fraction"]}
-    GROUP_PPO       = {"title": "PPO", "fields": ["ppo.gamma", "ppo.gae_lambda", "ppo.clip_ratio", "ppo.value_loss_coef", "ppo.gradient_clip_max_norm", "ppo.kl_divergence_threshold", "ppo.anchor_kl_start", "ppo.anchor_kl_end", "ppo.anchor_anneal_fraction"]}
+    GROUP_RUN      = {"title": "Run", "fields": ["io.runs_dir", "io.logdir", "io.checkpoint_filename"]}
+    GROUP_SERVICES = {"title": "Services", "fields": ["service.vroom_url", "service.osrm_url", "service.solve_cache_limit"]}
+    GROUP_AREA     = {"title": "Area and shift", "fields": ["env.center", "env.radius", "env.depot_radius", "env.depot_service", "env.shift_seconds"]}
+    GROUP_FLEET    = {"title": "Fleet", "fields": ["env.vehicles_min", "env.vehicles_max", "env.capacity_min", "env.capacity_max"]}
+    GROUP_JOBS     = {"title": "Jobs", "fields": ["env.jobs_min", "env.jobs_max", "env.service_min", "env.service_max"]}
+    GROUP_SAMPLER  = {"title": "Sampler", "fields": [{"path": "env.scenario_seed", "widget": NUM_SEED}]}
+    GROUP_REWARD   = {"title": "Reward", "fields": ["reward.cost_scale_seconds", "reward.unassigned_penalty"]}
+    GROUP_ARCH     = {"title": "Architecture", "fields": ["model.gnn_num_layers", "model.policy_gnn_hidden_channels", "model.policy_embedding_dim", "model.context_embedding_dim", "model.policy_actor_hidden_1", "model.policy_actor_hidden_2", "model.value_critic_hidden_1", "model.value_critic_hidden_2"]}
+    GROUP_MONITOR  = {"title": "Resource monitor", "fields": ["monitor.enabled", "monitor.poll_interval_sec", "monitor.log_to_tensorboard", "monitor.warn_ram_pct", "monitor.warn_vram_pct", "monitor.warn_swap_pct", "monitor.warn_shm_pct", "monitor.warn_cooldown_sec"]}
+    GROUP_LR       = {"title": "Learning rates", "fields": [{"path": "lr.lr_vehicle_actor", "widget": NUM_LR}, {"path": "lr.lr_critic", "widget": NUM_LR}, {"path": "lr.lr_embedding", "widget": NUM_LR}, {"path": "lr.lr_min", "widget": NUM_LR}, "lr.lr_warmup_fraction"]}
+    GROUP_ENTROPY  = {"title": "Entropy", "fields": ["entropy.entropy_start", "entropy.entropy_end", "entropy.entropy_anneal_fraction"]}
+    GROUP_PPO      = {"title": "PPO", "fields": ["ppo.gamma", "ppo.gae_lambda", "ppo.clip_ratio", "ppo.value_loss_coef", "ppo.gradient_clip_max_norm", "ppo.kl_divergence_threshold"]}
 
-    MODEL_FIXED    = ["model.job_input_dim", "model.vehicle_input_dim", "model.edge_attr_dim", "model.context_input_dim", "model.num_operators"]
-    TRAINING_LOOP  = ["training.num_updates", "training.episodes_per_update", "training.minibatch_size", "training.num_epochs", "training.expected_edits_per_round", "training.use_mixed_precision"]
-    TRAINING_FIXED = ["training.large_negative_value"]
-    PPO_UNUSED     = ["ppo.gae_lambda", "ppo.clip_ratio", "ppo.value_loss_coef", "ppo.gradient_clip_max_norm", "ppo.kl_divergence_threshold", "ppo.anchor_kl_start", "ppo.anchor_kl_end", "ppo.anchor_anneal_fraction"]
+    PPO_UNUSED      = ["ppo.gae_lambda", "ppo.clip_ratio", "ppo.value_loss_coef", "ppo.gradient_clip_max_norm", "ppo.kl_divergence_threshold"]
+    TRAINING_UNUSED = ["training.device", "training.minibatch_size", "training.num_epochs", "training.workers"]
 
-    EPISODE_SECTION   = {"key": "episode", "title": "Episode", "panels": [{"kind": "fields", "groups": [GROUP_CAPS, GROUP_GAPS, GROUP_EVENTS]}]}
-    SCENARIO_SECTION  = {"key": "scenarios", "title": "Scenarios", "panels": [{"kind": "fields", "groups": [GROUP_AREA, GROUP_JOBS, GROUP_SERVICE_T, GROUP_FLEET, GROUP_SAMPLER]}]}
-    REWARD_SECTION    = {"key": "reward", "title": "Reward", "panels": [{"kind": "fields", "groups": [GROUP_REWARD]}]}
-    SERVICES_SECTION  = {"key": "services", "title": "Services", "panels": [{"kind": "fields", "groups": [GROUP_SERVICES]}]}
-    MODEL_SECTION     = {"key": "model", "title": "Model", "panels": [{"kind": "fields", "groups": [GROUP_ARCH]}, {"kind": "hidden", "fields": MODEL_FIXED}]}
-    COMPUTE_SECTION   = {"key": "compute", "title": "Compute", "panels": [{"kind": "fields", "groups": [{"title": "Device", "fields": [{"path": "training.device", "widget": CH_DEVICE}]}]}, {"kind": "hidden", "fields": TRAINING_LOOP + TRAINING_FIXED}]}
-    MONITORING_GROUPS = [GROUP_MONITOR, GROUP_TELEMETRY]
+    SCENARIO_SECTION = {"key": "scenarios", "title": "Scenarios", "panels": [{"kind": "fields", "groups": [GROUP_AREA, GROUP_FLEET, GROUP_JOBS, GROUP_SAMPLER]}]}
+    REWARD_SECTION   = {"key": "reward", "title": "Reward", "panels": [{"kind": "fields", "groups": [GROUP_REWARD]}]}
+    SERVICES_SECTION = {"key": "services", "title": "Services", "panels": [{"kind": "fields", "groups": [GROUP_SERVICES]}]}
+    LOADED_RUN       = {"key": "run", "title": "Run", "panels": [{"kind": "fields", "groups": [GROUP_RUN]}, {"kind": "hidden", "fields": ["io.resume_from_run"]}]}
 
     LAYOUTS = {
-        "pretrain": {
-            "essentials": ["io.run_name", {"path": "pretrain.episodes", "widget": NUM_BC}, {"path": "pretrain.bc_epochs", "widget": NUM_EPOCHS}],
-            "sections": [
-                {"key": "run", "title": "Run", "panels": [{"kind": "fields", "groups": [GROUP_RUN]}, {"kind": "hidden", "fields": ["io.resume_from_run", "io.init_from_run"]}]},
-                {"key": "pretraining", "title": "Pretraining", "panels": [{"kind": "fields", "groups": [
-                    {"title": "Cloning", "fields": [{"path": "pretrain.minibatch_size", "widget": NUM_BATCH}, {"path": "pretrain.lr", "widget": NUM_LR}, "pretrain.value_loss_coef", "pretrain.gradient_clip_max_norm", "pretrain.plan_horizon"]},
-                    {"title": "Teacher rollouts", "fields": [{"path": "pretrain.collect_workers", "widget": NUM_WORKERS}, "pretrain.collect_batch_size"]},
-                    {"title": "Returns", "fields": ["ppo.gamma"]},
-                ]}, {"kind": "hidden", "fields": PPO_UNUSED}]},
-                EPISODE_SECTION,
-                SCENARIO_SECTION,
-                REWARD_SECTION,
-                MODEL_SECTION,
-                {"key": "compute", "title": "Compute", "panels": [{"kind": "fields", "groups": [{"title": "Device", "fields": [{"path": "training.device", "widget": CH_DEVICE}]}] + MONITORING_GROUPS}, {"kind": "hidden", "fields": TRAINING_LOOP + TRAINING_FIXED}]},
-                SERVICES_SECTION,
-            ],
-            "hidden_sections": ["lr", "entropy", "evaluation", "inference", "diagnostics"],
-        },
         "train": {
-            "essentials": ["io.run_name", {"path": "training.num_updates", "widget": NUM_UPDATES}, {"path": "io.init_from_run", "widget": PICK_RUN}],
+            "essentials": ["io.run_name", {"path": "training.num_updates", "widget": NUM_UPDATES}, {"path": "io.resume_from_run", "widget": PICK_RUN}],
             "sections": [
-                {"key": "run", "title": "Run", "panels": [{"kind": "fields", "groups": [GROUP_RUN, {"title": "Start from", "fields": [{"path": "io.resume_from_run", "widget": PICK_RUN}]}]}]},
+                {"key": "run", "title": "Run", "panels": [{"kind": "fields", "groups": [GROUP_RUN]}]},
                 {"key": "training", "title": "Training", "panels": [{"kind": "fields", "groups": [
-                    {"title": "Loop", "fields": [{"path": "training.episodes_per_update", "widget": NUM_EPISODES}, {"path": "training.minibatch_size", "widget": NUM_BATCH}, {"path": "training.num_epochs", "widget": NUM_EPOCHS}, "training.expected_edits_per_round"]},
-                    {"title": "Compute", "fields": [{"path": "training.device", "widget": CH_DEVICE}, "training.use_mixed_precision"]},
-                ]}, {"kind": "hidden", "fields": TRAINING_FIXED}]},
+                    {"title": "Loop", "fields": [{"path": "training.episodes_per_update", "widget": NUM_EPISODES}, {"path": "training.minibatch_size", "widget": NUM_BATCH}, {"path": "training.num_epochs", "widget": NUM_EPOCHS}]},
+                    {"title": "Compute", "fields": [{"path": "training.device", "widget": CH_DEVICE}, {"path": "training.workers", "widget": NUM_WORKERS}]},
+                ]}]},
                 {"key": "optimisation", "title": "Optimisation", "panels": [{"kind": "fields", "groups": [GROUP_LR, GROUP_ENTROPY, GROUP_PPO]}]},
-                EPISODE_SECTION,
                 SCENARIO_SECTION,
                 REWARD_SECTION,
-                MODEL_SECTION,
-                {"key": "monitoring", "title": "Monitoring", "panels": [{"kind": "fields", "groups": MONITORING_GROUPS}]},
+                {"key": "model", "title": "Model", "panels": [{"kind": "fields", "groups": [GROUP_ARCH]}]},
+                {"key": "monitoring", "title": "Monitoring", "panels": [{"kind": "fields", "groups": [GROUP_MONITOR]}]},
                 SERVICES_SECTION,
             ],
-            "hidden_sections": ["pretrain", "evaluation", "inference", "diagnostics"],
+            "hidden_sections": ["evaluation", "inference"],
         },
         "evaluate": {
             "essentials": [{"path": "io.run_name", "widget": NEED_RUN}, {"path": "evaluation.episodes", "widget": NUM_EVAL}],
             "sections": [
-                {"key": "run", "title": "Run", "panels": [{"kind": "fields", "groups": [GROUP_RUN]}, {"kind": "hidden", "fields": ["io.resume_from_run", "io.init_from_run"]}]},
-                {"key": "evaluation", "title": "Evaluation", "panels": [{"kind": "fields", "groups": [{"title": "Held-out set", "fields": [{"path": "evaluation.seed", "widget": NUM_SEED}, "evaluation.greedy"]}]}]},
-                EPISODE_SECTION,
+                LOADED_RUN,
+                {"key": "evaluation", "title": "Evaluation", "panels": [{"kind": "fields", "groups": [
+                    {"title": "Held-out set", "fields": [{"path": "evaluation.seed", "widget": NUM_SEED}, "evaluation.greedy", {"path": "evaluation.workers", "widget": NUM_WORKERS}]},
+                    {"title": "Training band", "fields": [{"path": "training.num_updates", "widget": NUM_UPDATES}, {"path": "training.episodes_per_update", "widget": NUM_EPISODES}]},
+                    {"title": "Critic", "fields": ["ppo.gamma"]},
+                ]}, {"kind": "hidden", "fields": TRAINING_UNUSED + PPO_UNUSED}]},
                 SCENARIO_SECTION,
                 REWARD_SECTION,
-                COMPUTE_SECTION,
                 SERVICES_SECTION,
             ],
-            "hidden_sections": ["lr", "entropy", "model", "ppo", "pretrain", "telemetry", "inference", "monitor", "diagnostics"],
+            "hidden_sections": ["lr", "entropy", "model", "inference", "monitor"],
         },
         "infer": {
             "essentials": [{"path": "io.run_name", "widget": NEED_RUN}, {"path": "inference.seed", "widget": NUM_SEED}],
             "sections": [
-                {"key": "run", "title": "Run", "panels": [{"kind": "fields", "groups": [GROUP_RUN]}, {"kind": "hidden", "fields": ["io.resume_from_run", "io.init_from_run"]}]},
+                LOADED_RUN,
                 {"key": "inference", "title": "Inference", "panels": [{"kind": "fields", "groups": [{"title": "Policy", "fields": ["inference.greedy"]}]}]},
-                EPISODE_SECTION,
-                SCENARIO_SECTION,
+                {"key": "scenarios", "title": "Scenarios", "panels": [{"kind": "fields", "groups": [GROUP_AREA, GROUP_FLEET, GROUP_JOBS]}, {"kind": "hidden", "fields": ["env.scenario_seed"]}]},
                 REWARD_SECTION,
-                COMPUTE_SECTION,
                 SERVICES_SECTION,
             ],
-            "hidden_sections": ["lr", "entropy", "model", "ppo", "pretrain", "evaluation", "telemetry", "monitor", "diagnostics"],
-        },
-        "diagnose": {
-            "essentials": [{"path": "io.run_name", "widget": NEED_RUN}, {"path": "diagnostics.seed", "widget": NUM_SEED}, {"path": "diagnostics.episodes", "widget": NUM_DIAG}],
-            "sections": [
-                {"key": "run", "title": "Run", "panels": [{"kind": "fields", "groups": [GROUP_RUN]}, {"kind": "hidden", "fields": ["io.resume_from_run", "io.init_from_run"]}]},
-                {"key": "diagnostics", "title": "Diagnostics", "panels": [{"kind": "fields", "groups": [
-                    {"title": "Agents", "fields": [{"path": "diagnostics.agents", "widget": MULTI_AGENTS}, "diagnostics.greedy", "diagnostics.sampled_twin"]},
-                    {"title": "Teacher", "fields": [{"path": "diagnostics.teacher_verdict", "widget": CH_VERDICT}]},
-                ]}]},
-                EPISODE_SECTION,
-                SCENARIO_SECTION,
-                REWARD_SECTION,
-                COMPUTE_SECTION,
-                SERVICES_SECTION,
-            ],
-            "hidden_sections": ["lr", "entropy", "model", "ppo", "pretrain", "evaluation", "telemetry", "inference", "monitor"],
+            "hidden_sections": ["lr", "entropy", "model", "training", "ppo", "evaluation", "monitor"],
         },
     }
 

@@ -8,7 +8,7 @@ the descendants of a failed block.
 An isolated sequence gets a fresh workspace directory per execution under the
 repository's ``runs/sequences`` tree; every block's ``io.runs_dir`` is redirected
 into it when it points at the project's runs tree, so repeated executions never
-collide and a block whose ``io.run_name``, ``io.init_from_run`` or
+collide and a block whose ``io.run_name`` or
 ``io.resume_from_run`` names a predecessor's run reads exactly the run this
 execution produced. A start may instead name the workspace of an earlier
 execution to resume it. Every isolated execution mirrors its live state into a

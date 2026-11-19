@@ -46,26 +46,24 @@ def test_every_init_field_of_the_config_is_a_leaf(resolved):
 def test_values_render_in_the_form_config_cli_parses(resolved):
     """Tuples render comma-separated, booleans as True or False and an unset optional as empty, each round-tripping through ConfigCli."""
     assert _leaf(resolved, "env.center")["value"] == "-46.63, -23.55"
-    assert _leaf(resolved, "diagnostics.agents")["value"] == "model, insertion_only, do_nothing"
-    assert _leaf(resolved, "training.use_mixed_precision")["value"] == "False"
+    assert _leaf(resolved, "evaluation.greedy")["value"] == "True"
     assert _leaf(resolved, "io.run_name")["value"] == ""
 
-    config = ConfigCli(Config(), ["--env.center", _leaf(resolved, "env.center")["value"], "--diagnostics.agents", _leaf(resolved, "diagnostics.agents")["value"], "--training.use_mixed_precision", "False"]).apply()
+    config = ConfigCli(Config(), ["--env.center", _leaf(resolved, "env.center")["value"], "--evaluation.greedy", "False"]).apply()
 
     assert config.env.center == Config().env.center
-    assert config.diagnostics.agents == Config().diagnostics.agents
-    assert config.training.use_mixed_precision is False
+    assert config.evaluation.greedy is False
 
 
 def test_types_and_editability_follow_the_annotations(resolved):
-    """Scalars and tuples are editable with their form type; the solver options dictionary is not."""
+    """Scalars and tuples are editable with their form type and carry their section and dataclass."""
     assert (_leaf(resolved, "training.num_updates")["type"], _leaf(resolved, "training.num_updates")["editable"]) == ("int", True)
     assert (_leaf(resolved, "lr.lr_min")["type"], _leaf(resolved, "lr.lr_min")["editable"]) == ("float", True)
     assert (_leaf(resolved, "io.run_name")["type"], _leaf(resolved, "io.run_name")["nullable"]) == ("str", True)
-    assert _leaf(resolved, "env.center")["type"] == "tuple"
-    assert (_leaf(resolved, "service.options")["type"], _leaf(resolved, "service.options")["editable"]) == ("dict", False)
-    assert _leaf(resolved, "reward.distance_weight")["section"] == "reward"
-    assert _leaf(resolved, "reward.distance_weight")["section_class"] == "RewardConfig"
+    assert (_leaf(resolved, "env.center")["type"], _leaf(resolved, "env.center")["editable"]) == ("tuple", True)
+    assert (_leaf(resolved, "evaluation.greedy")["type"], _leaf(resolved, "evaluation.greedy")["editable"]) == ("bool", True)
+    assert _leaf(resolved, "reward.unassigned_penalty")["section"] == "reward"
+    assert _leaf(resolved, "reward.unassigned_penalty")["section_class"] == "RewardConfig"
 
 
 def test_a_second_resolution_is_served_from_the_cache(monkeypatch):

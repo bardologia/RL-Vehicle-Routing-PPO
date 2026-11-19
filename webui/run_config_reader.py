@@ -1,9 +1,9 @@
 """Reading of the settings a finished run recorded, for the launch form's copy-from-run control.
 
 Routing runs keep no resolved configuration file; what they do record is the
-``meta`` block of each evaluation report: the environment, reward and episode
-caps the run was evaluated under, plus the evaluation seed, episode count and
-action selection. RunConfigReader lists the runs holding such a report and maps
+``meta`` block of each evaluation report: the environment and reward the run
+was evaluated under, plus the evaluation seed, episode count, pick rule and
+worker count. RunConfigReader lists the runs holding such a report and maps
 the newest report's meta back onto dotted config paths with the same rendering
 the resolver uses, so a copied value compares string-equal to a default.
 """
@@ -30,8 +30,8 @@ class RunConfigReader:
     """
 
     REPORT          = re.compile(r"^evaluation_seed(\d+)\.json$")
-    SECTIONS        = {"environment": "env", "reward": "reward", "caps": "training"}
-    SCALARS         = {"run_name": "io.run_name", "checkpoint_filename": "io.checkpoint_filename", "seed": "evaluation.seed", "episodes": "evaluation.episodes", "greedy": "evaluation.greedy"}
+    SECTIONS        = {"env": "env", "reward": "reward"}
+    SCALARS         = {"run_name": "io.run_name", "checkpoint_filename": "io.checkpoint_filename", "seed": "evaluation.seed", "episodes": "evaluation.episodes", "greedy": "evaluation.greedy", "workers": "evaluation.workers"}
     IDENTITY_LEAVES = ("io.run_name",)
 
     def __init__(self, logger: WebLogger) -> None:

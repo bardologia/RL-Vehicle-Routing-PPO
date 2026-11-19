@@ -66,7 +66,7 @@ class InterpreterPaths:
 
     def has_script(self, key: str) -> bool:
         """Returns whether the key is a routing entry point."""
-        return key in ("pretrain", "train", "evaluate", "infer", "diagnose")
+        return key in ("train", "evaluate", "infer")
 
 
 @pytest.fixture

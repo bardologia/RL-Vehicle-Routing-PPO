@@ -35,15 +35,12 @@ class ConfigRegistry:
         "training"    : "Training",
         "reward"      : "Reward",
         "ppo"         : "PPO",
-        "pretraining" : "Pretraining",
         "evaluation"  : "Evaluation",
-        "telemetry"   : "Telemetry",
         "inference"   : "Inference",
         "monitor"     : "Resource Monitor",
-        "diagnostics" : "Diagnostics",
     }
 
-    SECTION_ORDER = ["service", "io", "environment", "learning", "model", "training", "reward", "ppo", "pretraining", "evaluation", "telemetry", "inference", "monitor", "diagnostics"]
+    SECTION_ORDER = ["service", "io", "environment", "learning", "model", "training", "reward", "ppo", "evaluation", "inference", "monitor"]
 
     def __init__(self, paths: ProjectPaths) -> None:
         """Loads the description file and prepares an empty parse cache.

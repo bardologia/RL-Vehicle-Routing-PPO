@@ -1,15 +1,16 @@
 """Tests for the copy-from-run reader over evaluation report meta blocks.
 
 Covers the listing of runs that hold an evaluation report, the mapping of the
-newest report's environment, reward, caps and evaluation settings onto dotted
-config paths rendered as the resolver renders defaults, the withheld run name,
-and the failures for a run without a report or with an unreadable one.
+newest report's environment, reward and evaluation settings onto dotted config
+paths rendered as the resolver renders defaults, the withheld run name, and the
+failures for a run without a report or with an unreadable one.
 """
 
 from __future__ import annotations
 
 import json
 import os
+from dataclasses import asdict
 
 import pytest
 
@@ -19,15 +20,14 @@ from run_config_reader   import RunConfigReader
 from web_logger          import WebLogger
 
 
-def _meta(run_name: str, seed: int, mean_jobs: int = 16) -> dict:
+def _meta(run_name: str, seed: int, jobs_max: int = 20) -> dict:
     """Returns an evaluation meta block shaped like the ones evaluate.py writes."""
     config = Config()
-    env    = {name: getattr(config.env, name) for name in vars(config.env)}
-    reward = {name: getattr(config.reward, name) for name in vars(config.reward)}
-    env["center"]    = list(env["center"])
-    env["mean_jobs"] = mean_jobs
+    env    = asdict(config.env)
+    env["center"]   = list(env["center"])
+    env["jobs_max"] = jobs_max
 
-    return {"run_name": run_name, "checkpoint_filename": "graph_ppo_policy.pt", "seed": seed, "episodes": 10, "greedy": True, "scenario_seed": 42, "reward": reward, "environment": env, "caps": {"max_disruptions_per_episode": 3, "max_edits_per_round": 8}}
+    return {"task": "assignment-v1", "run_name": run_name, "checkpoint_filename": "graph_ppo_policy.pt", "seed": seed, "episodes": 10, "greedy": True, "workers": 4, "env": env, "reward": asdict(config.reward)}
 
 
 def _report(run_dir, seed: int, meta: dict, mtime: float) -> None:
@@ -57,18 +57,18 @@ def test_runs_with_a_report_are_listed_with_their_newest_report(reader, tmp_path
 
 
 def test_a_read_maps_the_meta_onto_config_paths_rendered_like_defaults(reader, tmp_path):
-    """Environment, reward, caps and evaluation settings land on their dotted paths, rendered like resolved defaults."""
-    _report(tmp_path / "alpha", 1000, _meta("alpha", 1000, mean_jobs=20), 100.0)
+    """Environment, reward and evaluation settings land on their dotted paths, rendered like resolved defaults."""
+    _report(tmp_path / "alpha", 1000, _meta("alpha", 1000, jobs_max=12), 100.0)
 
     result = reader.read(str(tmp_path / "alpha"))
     config = result["config"]
 
     assert result["ok"] is True and result["source"] == "evaluation_seed1000.json"
-    assert config["env.mean_jobs"] == "20"
+    assert config["env.jobs_max"] == "12"
     assert config["env.center"] == ConfigValueRenderer.render(Config().env.center)
-    assert config["reward.distance_weight"] == ConfigValueRenderer.render(Config().reward.distance_weight)
-    assert config["training.max_disruptions_per_episode"] == "3"
-    assert (config["evaluation.seed"], config["evaluation.episodes"], config["evaluation.greedy"]) == ("1000", "10", "True")
+    assert config["reward.unassigned_penalty"] == ConfigValueRenderer.render(Config().reward.unassigned_penalty)
+    assert (config["evaluation.seed"], config["evaluation.episodes"], config["evaluation.greedy"], config["evaluation.workers"]) == ("1000", "10", "True", "4")
+    assert set(config) == {f"env.{name}" for name in asdict(Config().env)} | {f"reward.{name}" for name in asdict(Config().reward)} | {"io.checkpoint_filename", "evaluation.seed", "evaluation.episodes", "evaluation.greedy", "evaluation.workers"}
     assert config["io.checkpoint_filename"] == "graph_ppo_policy.pt"
 
 

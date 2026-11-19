@@ -153,11 +153,11 @@ def test_a_value_matching_the_entry_default_is_stamped_without_an_override(store
 
 def test_a_decision_skips_blocks_whose_entry_does_not_expose_the_path(store):
     """Only blocks whose entry point exposes the axis are stamped with it."""
-    decisions = [{"path": "training.max_disruptions_per_episode", "options": ["3", "5"], "waiting": "5", "choice": "3"}]
+    decisions = [{"path": "training.num_epochs", "options": ["3", "5"], "waiting": "5", "choice": "3"}]
     saved     = _decided(store, [_block("a1", decisions=decisions), _block("b2", "evaluate", predecessors=("a1",)), _block("c3", predecessors=("b2",))])
 
     assert (saved["b2"]["overrides"], saved["b2"]["field_notes"]) == ({}, {})
-    assert saved["c3"]["overrides"] == {"training.max_disruptions_per_episode": "3"}
+    assert saved["c3"]["overrides"] == {"training.num_epochs": "3"}
 
 
 def test_an_empty_pre_verdict_value_stamps_nothing(store):

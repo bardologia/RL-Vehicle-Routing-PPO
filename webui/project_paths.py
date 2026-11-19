@@ -3,7 +3,7 @@
 ProjectPaths resolves the directories the console reads from and writes to,
 maps every launchable script key to its file under main/, and finds the conda
 interpreters a job can be launched with. RunLayout names the files a run
-directory holds: checkpoint, evaluation reports and diagnostics traces.
+directory holds: checkpoint, evaluation reports and inference traces.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ class ProjectPaths:
     """
 
     REQUIRED_DIRS = ("main", "configuration", "core", "webui")
-    SCRIPT_KEYS   = ("pretrain", "train", "evaluate", "infer", "diagnose")
+    SCRIPT_KEYS   = ("train", "evaluate", "infer")
     CONDA_BASES   = ("miniconda3", "anaconda3", ".conda")
     PRIORITY      = ("conda:routing-ppo",)
     CONFIG_MODULE = "configuration"
@@ -174,14 +174,15 @@ class ProjectPaths:
 
 
 class RunLayout:
-    """Names the files of a run directory: checkpoint, evaluation reports and diagnostics traces."""
+    """Names the files of a run directory: the checkpoint, the evaluation reports and the inference traces."""
 
-    CHECKPOINT  = "graph_ppo_policy.pt"
-    REPORT      = re.compile(r"^evaluation_seed(\d+)\.json$")
-    DIAGNOSTICS = re.compile(r"^seed(\d+)$")
-    RUN_NAME    = re.compile(r"^[A-Za-z0-9_.\-]{1,96}$")
+    CHECKPOINT = "graph_ppo_policy.pt"
+    REPORT     = re.compile(r"^evaluation_seed(\d+)\.json$")
+    INFERENCE  = re.compile(r"^inference_seed(\d+)\.json$")
+    RUN_NAME   = re.compile(r"^[A-Za-z0-9_.\-]{1,96}$")
 
     def __init__(self, paths):
+        """Keeps the project paths that locate the runs directory."""
         self.paths = paths
 
     def run_dir(self, name):
@@ -199,14 +200,6 @@ class RunLayout:
 
         return [run_dir for run_dir in sorted(self.paths.runs_dir.iterdir()) if run_dir.is_dir()]
 
-    def kind(self, run_dir):
-        """Return "ppo", "pretrain" or "checkpoint" from the log file a run holds."""
-        if (run_dir / "training.log").exists():
-            return "ppo"
-        if (run_dir / "pretraining.log").exists():
-            return "pretrain"
-        return "checkpoint"
-
     def checkpoint(self, run_dir):
         """Return the checkpoint path of a run; the file may not exist."""
         return run_dir / self.CHECKPOINT
@@ -217,22 +210,16 @@ class RunLayout:
 
     def report_seeds(self, run_dir):
         """Return the sorted seeds of the evaluation reports a run holds."""
-        seeds = [int(match.group(1)) for match in (self.REPORT.match(path.name) for path in run_dir.iterdir()) if match]
-        return sorted(seeds)
+        return self._seeds(run_dir, self.REPORT)
 
-    def diagnostics_dir(self, run_dir, seed):
-        """Return the diagnostics directory of a run for one seed."""
-        return run_dir / "diagnostics" / f"seed{int(seed)}"
+    def inference_path(self, run_dir, seed):
+        """Return the path of the trace main/infer.py writes for one inference seed."""
+        return run_dir / f"inference_seed{int(seed)}.json"
 
-    def diagnostics_seeds(self, run_dir):
-        """Return the sorted seeds that have a diagnostics index."""
-        root = run_dir / "diagnostics"
-        if not root.is_dir():
-            return []
+    def inference_seeds(self, run_dir):
+        """Return the sorted seeds of the inference traces a run holds."""
+        return self._seeds(run_dir, self.INFERENCE)
 
-        seeds = [int(match.group(1)) for match, path in ((self.DIAGNOSTICS.match(path.name), path) for path in root.iterdir()) if match and (path / "index.json").exists()]
-        return sorted(seeds)
-
-    def trace_path(self, run_dir, seed, index, agent_key):
-        """Return the path of one diagnostics trace."""
-        return self.diagnostics_dir(run_dir, seed) / f"ep{int(index)}_{agent_key}.json.gz"
+    def _seeds(self, run_dir, pattern):
+        """Return the sorted seeds of the files of a run whose names match a seeded pattern."""
+        return sorted(int(match.group(1)) for match in (pattern.match(path.name) for path in run_dir.iterdir()) if match)

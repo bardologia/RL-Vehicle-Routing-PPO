@@ -38,15 +38,16 @@ def test_a_root_that_is_not_a_checkout_is_refused(tmp_path):
         ProjectPaths(tmp_path)
 
 
-def test_the_entry_registry_names_the_five_scripts(tmp_path):
-    """The five routing scripts map to main/<key>.py and the shared Config; anything else is unknown."""
+def test_the_entry_registry_names_the_three_scripts(tmp_path):
+    """The three routing scripts map to main/<key>.py and the shared Config; anything else is unknown."""
     paths = ProjectPaths(_root(tmp_path))
-    entry = paths.script_entry("diagnose")
+    entry = paths.script_entry("infer")
 
-    assert [key for key in ("pretrain", "train", "evaluate", "infer", "diagnose", "tune") if paths.has_script(key)] == ["pretrain", "train", "evaluate", "infer", "diagnose"]
-    assert (entry["path"], entry["rel"], entry["config_module"], entry["config_class"]) == (tmp_path / "main" / "diagnose.py", "main/diagnose.py", "configuration", "Config")
-    with pytest.raises(KeyError):
-        paths.script_entry("tune")
+    assert [key for key in ("pretrain", "train", "evaluate", "infer", "diagnose", "tune") if paths.has_script(key)] == ["train", "evaluate", "infer"]
+    assert (entry["path"], entry["rel"], entry["config_module"], entry["config_class"]) == (tmp_path / "main" / "infer.py", "main/infer.py", "configuration", "Config")
+    for key in ("pretrain", "diagnose"):
+        with pytest.raises(KeyError):
+            paths.script_entry(key)
 
 
 def test_the_routing_environment_is_preferred(tmp_path):

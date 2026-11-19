@@ -24,7 +24,7 @@ from script_config_resolver import ScriptConfigResolver
 
 from tests.webui.conftest import FakeHandler
 
-SCRIPTS = ("pretrain", "train", "evaluate", "infer", "diagnose")
+SCRIPTS = ("train", "evaluate", "infer")
 
 
 @pytest.fixture(scope="module")
@@ -66,18 +66,18 @@ def test_a_new_field_in_a_shown_section_fails_until_a_layout_claims_it(key, leav
 
 def test_a_new_field_in_a_hidden_section_is_accepted(leaves):
     """A field added to a section the entry hides needs no claim."""
-    layout = LaunchLayout().build("evaluate", _with_extra_field(leaves, "ppo", "brand_new_coef"))
+    layout = LaunchLayout().build("evaluate", _with_extra_field(leaves, "lr", "brand_new_rate"))
 
-    assert "ppo" in layout["hidden_sections"]
+    assert "lr" in layout["hidden_sections"]
 
 
 def test_claiming_a_hidden_section_field_is_refused(leaves, monkeypatch):
     """A layout that shows a field of a section it also hides is refused."""
     spec = copy.deepcopy(LaunchLayout.LAYOUTS["evaluate"])
-    spec["sections"][0]["panels"][0]["groups"].append({"title": "Stray", "fields": ["ppo.gamma"]})
+    spec["sections"][0]["panels"][0]["groups"].append({"title": "Stray", "fields": ["lr.lr_min"]})
     monkeypatch.setitem(LaunchLayout.LAYOUTS, "evaluate", spec)
 
-    with pytest.raises(LayoutError, match="claims fields of hidden sections: ppo.gamma"):
+    with pytest.raises(LayoutError, match="claims fields of hidden sections: lr.lr_min"):
         LaunchLayout().build("evaluate", leaves)
 
 
@@ -106,11 +106,11 @@ def test_a_number_widget_without_bounds_is_refused(leaves, monkeypatch):
 
 @pytest.mark.parametrize("key", SCRIPTS)
 def test_entries_that_load_a_checkpoint_require_the_run_name(key, leaves):
-    """Evaluate, infer and diagnose mark io.run_name as required; the training entries leave it optional."""
+    """Evaluate and infer mark io.run_name as required; train leaves it optional."""
     widgets  = LaunchLayout().build(key, leaves)["widgets"]
     required = "io.run_name" in widgets and widgets["io.run_name"].get("required") is True
 
-    assert required is (key in ("evaluate", "infer", "diagnose"))
+    assert required is (key in ("evaluate", "infer"))
 
 
 def test_an_unknown_script_has_no_layout(leaves):
@@ -130,14 +130,14 @@ class FixedLauncher:
 def test_the_config_route_answers_the_layout_and_the_field_descriptions(paths):
     """The catalog config route answers the leaves, the layout and one description per leaf."""
     router   = CatalogRouter(paths, None, ScriptConfigResolver(paths), LaunchLayout(), ConfigRegistry(paths), FixedLauncher())
-    handler  = FakeHandler("GET", "/api/scripts/diagnose/config")
+    handler  = FakeHandler("GET", "/api/scripts/evaluate/config")
     exchange = HttpExchange.of(handler)
 
-    router.script_config(exchange, "diagnose")
+    router.script_config(exchange, "evaluate")
     payload = handler.payload()
 
     assert handler.status == 200 and payload["ok"] is True
-    assert payload["layout"]["widgets"]["diagnostics.agents"]["kind"] == "multi"
+    assert payload["layout"]["widgets"]["evaluation.workers"]["kind"] == "number"
     assert set(payload["descriptions"]) == {leaf["path"] for leaf in payload["leaves"]}
 
 

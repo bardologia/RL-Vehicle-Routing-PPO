@@ -20,30 +20,20 @@ class ScriptCatalog:
     """
 
     META = {
-        "pretrain": {
-            "title"    : "Pretrain",
-            "category" : "Training",
-            "purpose"  : "Clone the regret-insertion teacher into the policy by behaviour cloning, as the warm start for PPO.",
-        },
         "train": {
             "title"    : "Train",
             "category" : "Training",
-            "purpose"  : "PPO over inline-sampled episodes with per-head learning rates, entropy annealing and a KL anchor to the initial policy.",
+            "purpose"  : "PPO on the assignment task: each episode presents the jobs one at a time and the policy picks the vehicle whose route VROOM re-solves; the reward is minus the added route hours, minus a penalty per job that does not fit.",
         },
         "evaluate": {
             "title"    : "Evaluate",
             "category" : "Evaluation",
-            "purpose"  : "Score a checkpoint on held-out episodes against the teacher, insertion-only and do-nothing baselines, and write the evaluation report.",
+            "purpose"  : "Play the model, random, nearest, greedy insertion and the joint VROOM plan on the same held-out scenarios, and write the evaluation report with the paired intervals against greedy insertion and the findings.",
         },
         "infer": {
             "title"    : "Infer",
             "category" : "Evaluation",
-            "purpose"  : "Run a checkpoint once on a random scenario and log the decision table of the episode.",
-        },
-        "diagnose": {
-            "title"    : "Diagnose",
-            "category" : "Analysis",
-            "purpose"  : "Record the full trace of every agent on held-out episodes, with policy distributions and teacher verdicts, and index them for the Diagnose tab.",
+            "purpose"  : "Record the model on one sampled scenario, with the probe of every vehicle at every step, and write the episode trace into the run.",
         },
     }
 

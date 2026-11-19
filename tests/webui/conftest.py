@@ -112,7 +112,7 @@ class StubDescriber:
 
 
 LEAVES = {
-    "train"    : {"io.run_name": "None", "training.num_updates": "100", "training.device": "cuda", "training.max_disruptions_per_episode": "5"},
+    "train"    : {"io.run_name": "None", "training.num_updates": "100", "training.device": "cuda", "training.num_epochs": "5"},
     "evaluate" : {"io.run_name": "None", "evaluation.episodes": "200", "training.device": "cuda"},
 }
 

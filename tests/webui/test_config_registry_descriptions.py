@@ -75,7 +75,8 @@ def test_every_resolved_leaf_gets_its_description(registry):
     descriptions = registry.leaf_descriptions(leaves)
 
     assert set(descriptions) == {leaf["path"] for leaf in leaves}
-    assert descriptions["training.max_edits_per_round"].startswith("Most edits the agent may make")
+    assert descriptions["training.workers"].startswith("Episodes played in lockstep")
+    assert descriptions["reward.unassigned_penalty"].startswith("Reward subtracted when the current job does not fit")
 
 
 def test_descriptions_are_plain_ascii_without_dashes(registry):
