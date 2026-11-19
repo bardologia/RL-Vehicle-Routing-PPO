@@ -892,7 +892,7 @@ class FxRecordingFigure extends HairlineFigureBase {
   static REST_S  = 2;
   static LIFT    = 0.6;
   static STATUS  = ["queued", "running", "finished", "failed", "cancelled"];
-  static DEFAULT = { lanes: [{ frames: 12, total: 12, status: "finished" }, { frames: 7, total: 12, status: "running" }, { frames: 12, total: 12, status: "finished" }, { frames: 0, total: null, status: "queued" }], rounds: 3 };
+  static DEFAULT = { lanes: [{ frames: 12, total: 12, status: "finished" }, { frames: 7, total: 12, status: "running" }, { frames: 12, total: 12, status: "finished" }, { frames: 0, total: null, status: "queued" }] };
 
   constructor({ stage, svg }, value) {
     super(svg, value, FxRecordingFigure.SCALE);
@@ -904,7 +904,6 @@ class FxRecordingFigure extends HairlineFigureBase {
     this.shift = new FxShift(this.P);
     const [a, b] = FxRecordingFigure.TILE;
     this.tile  = FxParts.shape(this.P, this.front, -a, -b, a, b, 0.6, 0.4);
-    this.cuts  = HL.mk("path", { class: "nf dash", d: "" }, this.g);
     this._buildLanes();
     this._buildGantry();
     this._apply(FxRecordingFigure.DEFAULT);
@@ -951,14 +950,14 @@ class FxRecordingFigure extends HairlineFigureBase {
 
   setState(state) {
     const name  = FxRecordingFigure.NAME;
-    FxCheck.object(name, "state", state, ["lanes", "rounds"]);
+    FxCheck.object(name, "state", state, ["lanes"]);
     if (!Array.isArray(state.lanes) || state.lanes.length > 4) throw new Error(`${name}: lanes must be an array of at most 4 lanes, got ${state.lanes}`);
     const lanes = state.lanes.map((lane, k) => {
       FxCheck.object(name, `lanes[${k}]`, lane, ["frames", "total", "status"]);
       if (!FxRecordingFigure.STATUS.includes(lane.status)) throw new Error(`${name}: lanes[${k}].status must be one of ${FxRecordingFigure.STATUS.join(", ")}, got ${lane.status}`);
       return { frames: FxCheck.integer(name, `lanes[${k}].frames`, lane.frames, 0, Infinity), total: lane.total === null ? null : FxCheck.integer(name, `lanes[${k}].total`, lane.total, 1, Infinity), status: lane.status };
     });
-    const next  = { lanes, rounds: state.rounds === null ? null : FxCheck.integer(name, "rounds", state.rounds, 1, 10) };
+    const next  = { lanes };
     this._apply(next);
     const now   = performance.now();
     this._retarget(now);
@@ -987,13 +986,6 @@ class FxRecordingFigure extends HairlineFigureBase {
         }
       });
     });
-    let cuts     = "";
-    const rounds = state.rounds || 1;
-    for (let j = 1; j < rounds; j++) {
-      const x = FxRecordingFigure.X0 - FxRecordingFigure.PITCH / 2 + (j / rounds) * n * FxRecordingFigure.PITCH;
-      cuts   += HL.seg(this.P(x, FxRecordingFigure.RAILS[0] - 5, 0), this.P(x, FxRecordingFigure.RAILS[3] + 5, 0));
-    }
-    this.cuts.setAttribute("d", cuts);
     FxParts.set(this.lamp, this.running >= 0 ? "dot" : "dot off");
     let rest     = 0;
     this.lanes.forEach((lane, l) => {
@@ -1070,9 +1062,8 @@ class FxInsertFigure extends HairlineFigureBase {
   static PERIOD  = 5;
   static RISE    = 8;
   static PASS_S  = 7;
-  static GATE_X  = 23;
   static VAN     = 1.4;
-  static DEFAULT = { operator: 0, stops: 4, unassigned: 3, wasted: false, commit: false };
+  static DEFAULT = { stops: 4, unassigned: 3, wasted: false };
 
   constructor({ stage, svg }, value) {
     super(svg, value, FxInsertFigure.SCALE);
@@ -1089,7 +1080,6 @@ class FxInsertFigure extends HairlineFigureBase {
     this._buildDepot();
     this._buildPosts();
     this._buildTray();
-    this._buildGate();
     this._buildMover();
     const item  = this.depth.add(0);
     this.van    = this.vanKit.make(item.group);
@@ -1103,7 +1093,7 @@ class FxInsertFigure extends HairlineFigureBase {
 
   _extent() {
     const [x0, y0, x1, y1] = FxInsertFigure.PLINTH;
-    return [[x0, y0, -3], [x1, y0, -3], [x0, y1, -3], [x1, y1, -3], [0, 0, FxInsertFigure.RISE + 4], [-28, -10, 8], [FxInsertFigure.GATE_X, -10, 10]];
+    return [[x0, y0, -3], [x1, y0, -3], [x0, y1, -3], [x1, y1, -3], [0, 0, FxInsertFigure.RISE + 4], [-28, -10, 8]];
   }
 
   _buildGround() {
@@ -1137,18 +1127,6 @@ class FxInsertFigure extends HairlineFigureBase {
     });
   }
 
-  _buildGate() {
-    const x   = FxInsertFigure.GATE_X;
-    const y   = FxInsertFigure.ROAD[2];
-    const far = this.depth.add(x + y - 4);
-    FxParts.box(this.P, this.front, far.group, x - 0.8, y - 4.6, x + 0.8, y - 3, 0, 8, 0.5, 0.3);
-    const near = this.depth.add(x + y + 4);
-    FxParts.box(this.P, this.front, near.group, x - 0.8, y + 3, x + 0.8, y + 4.6, 0, 8, 0.5, 0.3);
-    this.bar  = HL.solid(near.group);
-    this.barShape = FxParts.shape(this.P, this.front, x - 0.6, y - 3.8, x + 0.6, y + 3.8, 0.4, 0.25);
-    this.barDrawn = NaN;
-  }
-
   _buildMover() {
     this.moverItem = this.depth.add(0);
     this.mover     = HL.solid(this.moverItem.group);
@@ -1158,8 +1136,8 @@ class FxInsertFigure extends HairlineFigureBase {
 
   setState(state) {
     const name = FxInsertFigure.NAME;
-    FxCheck.object(name, "state", state, ["operator", "stops", "unassigned", "wasted", "commit"]);
-    const next = { operator: FxCheck.integer(name, "operator", state.operator, 0, 2), stops: FxCheck.integer(name, "stops", state.stops, 0, 40), unassigned: FxCheck.integer(name, "unassigned", state.unassigned, 0, Infinity), wasted: FxCheck.boolean(name, "wasted", state.wasted), commit: FxCheck.boolean(name, "commit", state.commit) };
+    FxCheck.object(name, "state", state, ["stops", "unassigned", "wasted"]);
+    const next = { stops: FxCheck.integer(name, "stops", state.stops, 0, 40), unassigned: FxCheck.integer(name, "unassigned", state.unassigned, 0, Infinity), wasted: FxCheck.boolean(name, "wasted", state.wasted) };
     const now  = performance.now();
     this._apply(next);
     this._retarget(now);
@@ -1192,12 +1170,10 @@ class FxInsertFigure extends HairlineFigureBase {
   }
 
   _phase(t) {
-    const op = this.data.operator;
-    const P  = FxInsertFigure.PERIOD;
-    if (op === 2) return { kind: "wait", t };
+    const P = FxInsertFigure.PERIOD;
     if (t < 0.6) return { kind: "rise", s: t / 0.6 };
     if (t < 1.4) return { kind: "cross", s: (t - 0.6) / 0.8 };
-    if (t < 4.5) return { kind: "land", s: (t - 1.4) / 3.1, fresh: true };
+    if (t < 4.5) return { kind: "land", s: (t - 1.4) / 3.1 };
     return { kind: "back", s: (t - 4.5) / (P - 4.5) };
   }
 
@@ -1213,61 +1189,37 @@ class FxInsertFigure extends HairlineFigureBase {
     return still ? false : true;
   }
 
-  _endpoints() {
-    const op   = this.data.operator;
-    const slot = op === 0 ? 0 : Math.min(5, this.crates);
-    const tray = [this.slots[slot].x, FxInsertFigure.TRAY[2], 0.8];
-    const post = [this.gap, FxInsertFigure.POST_Y, 0];
-    return op === 0 ? { from: tray, to: post } : { from: post, to: tray };
-  }
-
   _drawWork(phase, dt, still) {
-    const op      = this.data.operator;
-    let hidden    = -1;
-    let jog       = false;
-    let pose      = null;
-    let asPost    = false;
-    let gate      = 0;
-    if (op === 2) {
-      const t     = phase.t;
-      this.drop.t = t > 0.3 && t < 2.6 && this.crates > 0 ? 2 : 0;
+    const from   = [this.slots[0].x, FxInsertFigure.TRAY[2], 0.8];
+    const to     = [this.gap, FxInsertFigure.POST_Y, 0];
+    const R      = FxInsertFigure.RISE;
+    let hidden   = 0;
+    let jog      = false;
+    let pose     = null;
+    let asPost   = false;
+    if (phase.kind === "rise") pose = [from[0], from[1], from[2] + R * FxRank.smooth(phase.s)];
+    if (phase.kind === "cross") pose = [HL.lerp(from[0], to[0], FxRank.smooth(phase.s)), HL.lerp(from[1], to[1], FxRank.smooth(phase.s)), from[2] + R + 2 * Math.sin(Math.PI * phase.s)];
+    if (phase.kind === "land") {
+      if (this.phaseOf !== 2) {
+        this.drop.x = to[2] + R;
+        this.drop.v = 0;
+        this.drop.t = to[2];
+      }
       HL.stepS(this.drop, dt);
-      if (this.crates > 0) {
-        hidden    = 0;
-        pose      = [this.slots[0].x, FxInsertFigure.TRAY[2], 0.8 + this.drop.x];
-      }
-      gate        = this.data.commit ? (still ? 1 : HL.clamp(Math.min((t - 0.5) / 1, (4.8 - t) / 0.6), 0, 1)) : 0;
-    } else {
-      const { from, to } = this._endpoints();
-      const R     = FxInsertFigure.RISE;
-      if (op === 0) hidden = 0;
-      if (phase.kind === "rise") pose = [from[0], from[1], from[2] + R * FxRank.smooth(phase.s)];
-      if (phase.kind === "cross") pose = [HL.lerp(from[0], to[0], FxRank.smooth(phase.s)), HL.lerp(from[1], to[1], FxRank.smooth(phase.s)), from[2] + R + 2 * Math.sin(Math.PI * phase.s)];
-      if (phase.kind === "land") {
-        if (this.phaseOf !== 2) {
-          this.drop.x = to[2] + R;
-          this.drop.v = 0;
-          this.drop.t = to[2];
-        }
-        HL.stepS(this.drop, dt);
-        pose        = [to[0], to[1], still ? to[2] : this.drop.x];
-        asPost      = op === 0;
-        jog         = op === 0;
-      }
-      if (phase.kind === "back") {
-        pose        = [to[0], to[1], to[2]];
-        asPost      = op === 0;
-        jog         = op === 0 && phase.s < 0.5;
-        pose.push(1 - phase.s);
-        if (op === 0) hidden = phase.s > 0.5 ? -1 : 0;
-      }
-      if (op === 1 && phase.kind === "back") jog = phase.s > 0.5;
-      this.phaseOf = phase.kind === "land" ? 2 : phase.kind === "back" ? 3 : 1;
+      pose        = [to[0], to[1], still ? to[2] : this.drop.x];
+      asPost      = true;
+      jog         = true;
     }
+    if (phase.kind === "back") {
+      pose        = [to[0], to[1], to[2], 1 - phase.s];
+      asPost      = true;
+      jog         = phase.s < 0.5;
+      hidden      = phase.s > 0.5 ? -1 : 0;
+    }
+    this.phaseOf = phase.kind === "land" ? 2 : phase.kind === "back" ? 3 : 1;
     this._drawTray(hidden);
     this._drawMover(pose, asPost);
-    this._drawRoute(jog || (op === 1 && !pose));
-    this._drawBar(gate);
+    this._drawRoute(jog);
   }
 
   _drawTray(hidden) {
@@ -1309,13 +1261,6 @@ class FxInsertFigure extends HairlineFigureBase {
     const points    = jog ? [[a + 1, y], [g - 2.4, y], [g - 2.4, FxInsertFigure.POST_Y - 1.8], [g + 2.4, FxInsertFigure.POST_Y - 1.8], [g + 2.4, y], [b - 1, y]] : [[a + 1, y], [b - 1, y]];
     const d         = FxParts.line(this.P, points, 0.5);
     if (d !== this.route.getAttribute("d")) this.route.setAttribute("d", d);
-  }
-
-  _drawBar(gate) {
-    if (Math.abs(gate - this.barDrawn) < 0.002) return;
-    this.barDrawn = gate;
-    const z       = HL.lerp(9.5, 3.4, gate);
-    this.barShape.put(this.bar, 0, 0, z, z + 1.2);
   }
 
   _drawVan(still) {
@@ -2423,7 +2368,7 @@ class RoutingFigures {
   static LABELS = {
     fleet:      "Vehicles lapping their routes around the depot, with the unassigned jobs waiting beside it.",
     recording:  "One film strip per agent lane, filling frame by frame as the episode records.",
-    insert:     "A job moving between the unassigned tray and a vehicle route.",
+    insert:     "The current job lifting off the waiting tray and landing on the chosen vehicle's route, dashed when it does not fit.",
     diverge:    "The model and greedy insertion leaving the same depot and ending at posts as tall as their returns, with one lamp lit per eighth of the scenarios the model wins.",
     plans:      "Two depots, the model plan on the left and the greedy insertion plan on the right, each with a van lapping its route and stopping at as many jobs as its return earns.",
     checkpoint: "Checkpoints on a rack, as tall as their training got, lit when they load and carry a report.",

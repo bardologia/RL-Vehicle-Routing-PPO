@@ -51,13 +51,13 @@ export class FigureStates {
   }
 
   static insert(stops, unassigned, unfit) {
-    return { operator: 0, stops: Math.min(40, stops), unassigned, wasted: Boolean(unfit), commit: false };
+    return { stops: Math.min(40, stops), unassigned, wasted: Boolean(unfit) };
   }
 
   static recording(episode) {
-    if (!episode) return { lanes: [], rounds: null };
+    if (!episode) return { lanes: [] };
     const keys = Agents.sort(Object.keys(episode.lanes)).filter((key) => Agents.sequential(key)).slice(0, 4);
-    return { lanes: keys.map((key) => FigureStates.lane(episode.lanes[key].status, episode.lanes[key].status === "finished" ? episode.jobs : 0, episode.jobs)), rounds: null };
+    return { lanes: keys.map((key) => FigureStates.lane(episode.lanes[key].status, episode.lanes[key].status === "finished" ? episode.jobs : 0, episode.jobs)) };
   }
 
   static lane(status, frames, total) {
