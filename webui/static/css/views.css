@@ -102,7 +102,7 @@ a.findstrip__rule:hover { color: var(--ink); text-decoration: underline; text-de
 
 .timeline__inner { position: relative; min-width: 100%; }
 .timeline__svg { position: absolute; left: 0; }
-.timeline__corner { position: absolute; left: 0; top: 0; width: 208px; height: 24px; display: flex; align-items: center; padding-left: var(--sp-12); font-size: 11px; font-weight: 700; line-height: 1.25; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-hint); }
+.timeline__corner { position: absolute; left: 0; top: 0; width: 208px; height: 24px; display: flex; align-items: center; padding-left: var(--sp-12); font-size: 11px; font-weight: 700; line-height: 1.25; letter-spacing: 0.06em; text-transform: uppercase; word-spacing: 0.25em; color: var(--ink-hint); }
 .timeline__tick { position: absolute; top: 0; height: 24px; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 11px; font-weight: 600; line-height: 1.2; color: var(--ink-hint); }
 .timeline__tick.is-current { color: var(--accent); font-weight: 700; }
 .timeline__lane { position: absolute; left: 0; width: 208px; display: flex; align-items: center; gap: 7px; padding: 0 var(--sp-8) 0 var(--sp-12); border: 0; border-top: 1px solid var(--line-soft); background: var(--well); color: var(--ink-dim); cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden; font-size: 12.5px; transition: color var(--t-ctl) var(--ease); }
@@ -116,7 +116,7 @@ a.findstrip__rule:hover { color: var(--ink); text-decoration: underline; text-de
 .timeline__total { position: absolute; display: flex; align-items: center; justify-content: flex-end; min-width: 6ch; font-family: var(--mono); font-size: 12px; font-weight: 700; line-height: 1.45; color: var(--ink); }
 .timeline__total.gain { color: var(--gain); }
 .timeline__total.loss { color: var(--loss); }
-.timeline__axis { position: absolute; top: 0; height: 24px; display: flex; align-items: center; justify-content: flex-end; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-hint); }
+.timeline__axis { position: absolute; top: 0; height: 24px; display: flex; align-items: center; justify-content: flex-end; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; word-spacing: 0.25em; color: var(--ink-hint); }
 .tl-lane { stroke: var(--line-soft); stroke-width: 1; }
 .tl-column { fill: rgba(255, 255, 255, 0.035); }
 .tl-veh { fill: var(--veh); stroke: var(--halo); stroke-width: 1; }
@@ -212,7 +212,7 @@ a.findstrip__rule:hover { color: var(--ink); text-decoration: underline; text-de
 .dsec__toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .dsec__toggle .icon { align-self: center; width: 12px; height: 12px; color: var(--ink-hint); transition: transform var(--t-ctl) var(--ease); }
 .dsec.is-open .dsec__toggle .icon { transform: rotate(90deg); }
-.dsec__label { font-family: var(--sans); font-size: 11px; font-weight: 700; line-height: 1.55; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-hint); white-space: nowrap; transition: color var(--t-ctl) var(--ease); }
+.dsec__label { font-family: var(--sans); font-size: 11px; font-weight: 700; line-height: 1.55; letter-spacing: 0.08em; text-transform: uppercase; word-spacing: 0.25em; color: var(--ink-hint); white-space: nowrap; transition: color var(--t-ctl) var(--ease); }
 .dsec__toggle:hover .dsec__label { color: var(--ink); }
 .dsec__sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 13px; font-weight: 700; line-height: 1.3; text-align: right; color: var(--ink); white-space: nowrap; }
 .dsec__info { display: inline-flex; }
@@ -222,7 +222,7 @@ a.findstrip__rule:hover { color: var(--ink); text-decoration: underline; text-de
 .decision__rule { padding: 12px 16px; border-bottom: 1px solid var(--line-soft); font-size: 13px; line-height: 1.5; color: var(--ink-faint); }
 .decision__triple { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-12); margin-top: var(--sp-12); }
 .decision__triple > div { display: flex; flex-direction: column; min-width: 0; padding-top: 6px; border-top: 2px solid var(--line-card); }
-.decision__triple span { overflow: hidden; font-size: 11px; font-weight: 700; line-height: 1.25; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); white-space: nowrap; text-overflow: ellipsis; }
+.decision__triple span { overflow: hidden; font-size: 11px; font-weight: 700; line-height: 1.25; letter-spacing: 0.08em; text-transform: uppercase; word-spacing: 0.25em; color: var(--ink-faint); white-space: nowrap; text-overflow: ellipsis; }
 .decision__triple b { margin-top: 4px; font-family: var(--mono); font-size: clamp(20px, 1.5vw, 26px); font-weight: 700; line-height: 1.08; letter-spacing: -0.02em; color: var(--ink); }
 .decision__triple b.gain { color: var(--gain); }
 .decision__triple b.loss { color: var(--loss); }
