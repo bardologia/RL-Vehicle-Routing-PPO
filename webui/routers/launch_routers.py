@@ -39,8 +39,8 @@ class CatalogRouter(SubRouter):
     PROJECT = {
         "name"        : "RL-Vehicle-Routing-PPO",
         "tagline"     : "Routing policy control console",
-        "description" : "A graph policy trained with PPO edits vehicle routing plans under disruptions, warm-started by cloning a regret-insertion teacher and judged against the teacher and two baselines.",
-        "pipelines"   : ["Pretraining", "Training", "Evaluation", "Diagnostics"],
+        "description" : "A graph policy trained with PPO assigns retrieval jobs one at a time to a vehicle whose route VROOM re-solves, minimising total route hours, and is judged against random, nearest, greedy insertion and the joint VROOM plan.",
+        "pipelines"   : ["Training", "Evaluation", "Inference"],
     }
 
     def __init__(self, paths: ProjectPaths, catalog: ScriptCatalog, resolver: ScriptConfigResolver, layout: LaunchLayout, registry: ConfigRegistry, launcher: RunLauncher) -> None:
