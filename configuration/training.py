@@ -15,8 +15,8 @@ class TrainingConfig:
     """
 
     device              : str = "cuda"
-    num_updates         : int = 100
+    num_updates         : int = 80
     episodes_per_update : int = 64
-    minibatch_size      : int = 128
-    num_epochs          : int = 4
+    minibatch_size      : int = 64
+    num_epochs          : int = 10
     workers             : int = 12

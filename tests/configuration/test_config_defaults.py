@@ -39,9 +39,9 @@ def test_io_config_defaults():
 def test_learning_rate_defaults():
     config = LearningRate()
 
-    assert config.lr_vehicle_actor == 3e-4
-    assert config.lr_critic == 5e-4
-    assert config.lr_embedding == 2e-4
+    assert config.lr_vehicle_actor == 1e-3
+    assert config.lr_critic == 1.5e-3
+    assert config.lr_embedding == 6e-4
     assert config.lr_min == 1e-5
     assert config.lr_warmup_fraction == 0.05
 
@@ -118,8 +118,8 @@ def test_training_config_defaults():
     config = TrainingConfig()
 
     assert config.device == "cuda"
-    assert config.num_updates == 100
+    assert config.num_updates == 80
     assert config.episodes_per_update == 64
-    assert config.minibatch_size == 128
-    assert config.num_epochs == 4
+    assert config.minibatch_size == 64
+    assert config.num_epochs == 10
     assert config.workers == 12

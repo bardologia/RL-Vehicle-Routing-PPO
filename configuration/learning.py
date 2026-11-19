@@ -13,9 +13,9 @@ class LearningRate:
         lr_warmup_fraction : Fraction of the updates spent warming up.
     """
 
-    lr_vehicle_actor : float = 3e-4
-    lr_critic        : float = 5e-4
-    lr_embedding     : float = 2e-4
+    lr_vehicle_actor : float = 1e-3
+    lr_critic        : float = 1.5e-3
+    lr_embedding     : float = 6e-4
 
     lr_min             : float = 1e-5
     lr_warmup_fraction : float = 0.05
