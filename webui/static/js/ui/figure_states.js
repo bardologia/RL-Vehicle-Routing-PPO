@@ -11,13 +11,11 @@ export class FigureStates {
   }
 
   static plans(report) {
-    if (!report || !report.agents.model) return { mine: 0, others: 0, alarm: false };
-    const means = Object.values(report.agents).map((agent) => agent.mean_reward).filter(isNum);
-    const floor = Math.min(...means);
-    const model = report.agents.model.mean_reward;
-    const other = report.agents.teacher ? report.agents.teacher.mean_reward : Math.max(...Object.entries(report.agents).filter(([key]) => key !== "model").map(([, agent]) => agent.mean_reward));
-    const paired = report.paired.teacher;
-    return { mine: model - floor, others: isNum(other) ? other - floor : 0, alarm: Boolean(paired && paired.ci95[1] < 0) };
+    if (!report) return { mine: 0, others: 0, alarm: false };
+    const agents = report.agents;
+    const floor = Math.min(...Object.values(agents).map((agent) => agent.mean_return));
+    const paired = agents.model.paired;
+    return { mine: agents.model.mean_return - floor, others: agents.greedy_insertion.mean_return - floor, alarm: paired.high < 0 };
   }
 
   static checkpoints(runs, selected) {
@@ -25,7 +23,8 @@ export class FigureStates {
     let picked = ordered.slice(0, 8);
     const chosen = ordered.find((run) => run.name === selected);
     if (chosen && !picked.includes(chosen)) picked = [...picked.slice(0, 7), chosen];
-    const slots = picked.map((run) => ({ state: !run.has_checkpoint ? "none" : run.loadable ? "loadable" : "incompatible", report: run.reports.length > 0, kind: run.kind === "ppo" ? "ppo" : "pretrain" }));
+    const progress = (run) => (run.progress && run.progress.updates > 0 ? Math.max(0, Math.min(1, run.progress.update / run.progress.updates)) : 0);
+    const slots = picked.map((run) => ({ state: !run.has_checkpoint ? "none" : run.loadable ? "loadable" : "incompatible", report: run.reports.length > 0, progress: progress(run) }));
     const index = picked.findIndex((run) => run.name === selected);
     return { names: picked.map((run) => run.name), state: { slots, selected: index < 0 ? null : index } };
   }
@@ -35,48 +34,24 @@ export class FigureStates {
     return { running: count("running"), queued: count("queued", "pending", "scheduled"), finished: count("finished"), failed: count("failed", "stopped", "cancelled", "error") };
   }
 
-  static diverge(report, index) {
-    if (!report) return { rounds: 3, split: null, gap: 0, agree: null, teacher: false };
-    const rounds = Math.max(1, Math.min(10, index ? index.meta.caps.rounds : report.meta.caps.max_disruptions_per_episode));
-    const rows = index ? index.episodes.flatMap((episode) => episode.divergent_rounds) : [];
-    const split = rows.length ? Math.min(rounds - 1, Math.min(...rows)) : null;
-    const paired = report.paired.teacher;
-    const scale = paired ? Math.max(Math.abs(paired.ci95[0]), Math.abs(paired.ci95[1]), 1e-9) : 1;
-    const gap = paired ? Math.max(-1, Math.min(1, paired.mean_diff / scale)) : 0;
-    const agreement = index && index.aggregates.agreement ? index.aggregates.agreement.operator : null;
-    return { rounds, split, gap, agree: isNum(agreement) ? Math.max(0, Math.min(1, agreement)) : null, teacher: "teacher" in report.agents };
+  static diverge(report) {
+    if (!report) return { gap: 0, wins: null, baseline: false };
+    const paired = report.agents.model.paired;
+    const scale = Math.max(Math.abs(paired.low), Math.abs(paired.high), 1e-9);
+    return { gap: Math.max(-1, Math.min(1, paired.mean / scale)), wins: paired.n ? paired.wins / paired.n : null, baseline: true };
   }
 
-  static confusion(index) {
-    const agreement = index && index.aggregates.agreement ? index.aggregates.agreement : null;
-    return { counts: agreement ? agreement.confusion.flat().map((value) => Math.max(0, value)) : Array(9).fill(0) };
-  }
-
-  static heads(report) {
-    const share = (agent) => (agent && agent.operator_frequency ? [0, 1, 2].map((op) => Math.max(0, Math.min(1, agent.operator_frequency[`op${op}`] || 0))) : null);
-    const operator = share(report && report.agents.model) || [0, 0, 0];
-    const chosen = operator.indexOf(Math.max(...operator));
-    return { operator, reference: share(report && report.agents.teacher), masked: [false, false, false], vehicle: null, job: null, chosen: [chosen, null, null] };
+  static share(report) {
+    if (!report) return { routes: [], unassigned: 0, idle: 0, solving: false };
+    const shares = report.model.vehicle_share.slice(0, 4);
+    const jobs = report.scenarios.reduce((sum, scenario) => sum + scenario.jobs, 0) / Math.max(1, report.scenarios.length);
+    const unassigned = report.scenarios.reduce((sum, scenario) => sum + scenario.unassigned.model, 0);
+    const used = shares.filter((share) => share > 0);
+    return { routes: used.map((share) => ({ stops: Math.round(share * jobs), drive: Math.min(1, share) })), unassigned, idle: shares.length - used.length, solving: false };
   }
 
   static insert(stops, unassigned, unfit) {
     return { operator: 0, stops: Math.min(40, stops), unassigned, wasted: Boolean(unfit), commit: false };
-  }
-
-  static terms(index, termKeys) {
-    if (!index) return { values: Array(6).fill(null) };
-    const rows = index.episodes.map((episode) => episode.agents.model).filter((agent) => agent);
-    return { values: termKeys.map((key) => (rows.length ? rows.reduce((sum, agent) => sum + agent.reward_by_term[key], 0) / rows.length : null)) };
-  }
-
-  static ranking(index) {
-    if (!index) return { ranks: Array(5).fill(null), rho: null };
-    const ranks = [1, 2, 3, 4, 5].map((priority) => {
-      const values = index.decisions.map((decision) => (decision.job_rank_by_priority ? decision.job_rank_by_priority[priority] : undefined)).filter(isNum);
-      return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
-    });
-    const rho = index.aggregates.job_ranking ? index.aggregates.job_ranking.spearman : null;
-    return { ranks: ranks.map((value) => (value !== null && value > 0 ? value : null)), rho: isNum(rho) ? Math.max(-1, Math.min(1, rho)) : null };
   }
 
   static recording(episode) {

@@ -274,222 +274,11 @@ class FxLap {
 }
 
 class FxRank {
-  static terciles(values) {
-    const live = values.map((v, i) => [v, i]).filter(([v]) => v > 0).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
-    const out  = values.map(() => "dot off");
-    const n    = live.length;
-    let rank   = 0;
-    live.forEach(([v, i], k) => {
-      if (k > 0 && v < live[k - 1][0]) rank = k;
-      out[i] = rank < n / 3 ? "dot" : rank < (2 * n) / 3 ? "dot m" : "dot off";
-    });
-    return out;
-  }
-
-  static modal(shares) {
-    let best = 0;
-    for (let i = 1; i < shares.length; i++) if (shares[i] > 0 && (best === 0 || shares[i] > shares[best])) best = i;
-    return best;
-  }
-
-  static runnerUp(shares, modal) {
-    let best = -1;
-    for (let i = 1; i < shares.length; i++) if (i !== modal && shares[i] > 0 && (best < 0 || shares[i] > shares[best])) best = i;
-    return best;
-  }
-
   static smooth(s) {
     const t = HL.clamp(s, 0, 1);
     return t * t * (3 - 2 * t);
   }
 }
-
-class FxTermsFigure extends HairlineFigureBase {
-  static NAME    = "terms";
-  static RANGE   = [3, 6, 10];
-  static SCALE   = 3.6;
-  static COUNT   = 6;
-  static HEIGHTS = [30, 25.2, 20.8, 16.8, 13.2, 10];
-  static FLAT    = 1.2;
-  static WIDTH   = 11.6;
-  static GAP     = 1.4;
-  static DEPTH   = 16;
-  static REACH   = 1.6;
-  static STAGGER = 45;
-  static CAP     = 1.4;
-  static PUCK    = [2.5, 1.9];
-  static STEP_S  = 2.5;
-  static LEAD_S  = 4;
-  static HOP_S   = 0.7;
-  static ARC     = 6;
-  static REST    = 0.35;
-  static DEFAULT = { values: [-3.1, 1.2, -0.4, 2.6, -1.8, -4.7] };
-
-  constructor({ stage, svg }, value) {
-    super(svg, value, FxTermsFigure.SCALE);
-    this.parked = true;
-    this.light = new FxLight();
-    this.clock = 0;
-    this.tour  = { at: 0, since: 0, hop: null };
-    this.span  = FxTermsFigure.COUNT * (FxTermsFigure.WIDTH + FxTermsFigure.GAP) - FxTermsFigure.GAP;
-    this._camera(this._extent(), 170);
-    this._buildBase();
-    this._buildSteps();
-    this._buildPuck();
-    this._apply(FxTermsFigure.DEFAULT, performance.now());
-    this._start(stage, svg);
-    this._retarget(performance.now());
-  }
-
-  _extent() {
-    const half = this.span / 2 + 6;
-    const top  = FxTermsFigure.HEIGHTS[0] + FxTermsFigure.RANGE[2] + FxTermsFigure.PUCK[1];
-    return [[...this._onScreen(-half, -6), -4], [...this._onScreen(half, -6), -4], [...this._onScreen(-half, FxTermsFigure.DEPTH + 6), -4], [...this._onScreen(half, FxTermsFigure.DEPTH + 6), -4], [...this._onScreen(0, 0), top]];
-  }
-
-  _buildBase() {
-    const half  = this.span / 2 + 6;
-    const ring  = this._screenBox(-half, -6, half, FxTermsFigure.DEPTH + 6, 6);
-    const inner = this._screenBox(-half + 2.2, -3.8, half - 2.2, FxTermsFigure.DEPTH + 3.8, 4);
-    HL.put(HL.solid(this.g), HL.prism(this.P, this.front, ring, inner, -4, 0));
-  }
-
-  _buildSteps() {
-    const pitch = FxTermsFigure.WIDTH + FxTermsFigure.GAP;
-    const d     = FxTermsFigure.DEPTH;
-    this.steps  = Array.from({ length: FxTermsFigure.COUNT }, (_, k) => {
-      const r0    = -this.span / 2 + k * pitch;
-      const r1    = r0 + FxTermsFigure.WIDTH;
-      const group = HL.mk("g", {}, this.g);
-      const el    = HL.solid(group);
-      const cap   = HL.solid(group);
-      cap.sil.classList.add("dash");
-      const dot   = HL.flatDot(group, this.C, 0.9, "dot m");
-      const step  = { k, el, cap, dot, centre: this._onScreen((r0 + r1) / 2, d / 2), front: this._onScreen((r0 + r1) / 2, d - 3), shape: new FxPrism(this.P, this.front, this._screenBox(r0, 0, r1, d, 2), this._screenBox(r0 + 1, 1, r1 - 1, d - 1, 1.2)), capShape: new FxPrism(this.P, this.front, this._screenBox(r0 + 0.9, 0.9, r1 - 0.9, d - 0.9, 1.6), null), hw: HL.tween(FxTermsFigure.FLAT), tw: HL.tween(0), value: null, drawn: "", restX: this.P(...this._onScreen((r0 + r1) / 2, d / 2), 0)[0] };
-      return step;
-    });
-  }
-
-  _buildPuck() {
-    const [r] = FxTermsFigure.PUCK;
-    this.puck = { el: HL.solid(this.g), shape: new FxPrism(this.P, this.front, HL.circ(r, 24), HL.circ(r - 0.5, 24)), drawn: "" };
-  }
-
-  setState(state) {
-    const name   = FxTermsFigure.NAME;
-    FxCheck.object(name, "state", state, ["values"]);
-    FxCheck.list(name, "values", state.values, FxTermsFigure.COUNT);
-    const values = Array.from(state.values, (v, k) => (v === null ? null : FxCheck.number(name, `values[${k}]`, v)));
-    const now    = performance.now();
-    this._apply({ values }, now);
-    this._retarget(now);
-    this._tick(0, now);
-  }
-
-  _apply(state, now) {
-    const ranked = state.values.map((v, k) => [v, k]).filter(([v]) => v !== null).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
-    const rank   = new Map();
-    ranked.forEach(([v, k], n) => rank.set(k, n > 0 && v === ranked[n - 1][0] ? rank.get(ranked[n - 1][1]) : n));
-    this.order   = ranked.map(([, k]) => k);
-    this.leader  = this.order.length ? this.order[0] : 0;
-    for (const step of this.steps) {
-      const v    = state.values[step.k];
-      step.value = v;
-      const height = v === null ? FxTermsFigure.FLAT : FxTermsFigure.HEIGHTS[rank.get(step.k)];
-      if (this.parked) step.hw = HL.tween(height);
-      else HL.tset(step.hw, height, now, step.k * 30);
-      step.el.sil.classList.toggle("dash", v === null);
-      step.dot.setAttribute("class", v === null ? "dot off" : v > 0 ? "dot" : v < 0 ? "dot off" : "dot m");
-      step.dot.setAttribute("visibility", v === null ? "hidden" : "visible");
-      step.drawn = "";
-    }
-    if (this.order.length && !this.order.includes(this.tour.at)) this.tour = { at: this.leader, since: this.clock, hop: null };
-  }
-
-  _top(k, now) {
-    const step = this.steps[k];
-    return HL.tval(step.hw, now) + HL.tval(step.tw, now) + (step.value !== null && step.value < 0 ? FxTermsFigure.CAP : 0);
-  }
-
-  _tick(dt, now) {
-    const still = HL.reducedMotion();
-    if (!still) this.clock += dt;
-    let moving  = false;
-    for (const step of this.steps) moving = this._drawStep(step, now) || moving;
-    if (!still) this._runTour();
-    this._drawPuck(now);
-    return still ? moving : true;
-  }
-
-  _drawStep(step, now) {
-    const h    = HL.tval(step.hw, now);
-    const lift = HL.tval(step.tw, now);
-    const busy = !HL.tdone(step.hw, now) || !HL.tdone(step.tw, now);
-    const key  = `${h}|${lift}`;
-    if (key === step.drawn) return busy;
-    step.drawn = key;
-    const top  = h + lift;
-    step.shape.put(step.el, 0, 0, 0, top);
-    const cap  = step.value !== null && step.value < 0;
-    HL.put(step.cap, cap ? step.capShape.path(0, 0, top, top + FxTermsFigure.CAP) : FxPrism.EMPTY);
-    HL.place(step.dot, this.P(step.front[0], step.front[1], top + (cap ? FxTermsFigure.CAP : 0)));
-    return busy;
-  }
-
-  _runTour() {
-    const n    = this.order.length;
-    const tour = this.tour;
-    if (n < 2) return;
-    if (tour.hop) {
-      if (this.clock - tour.hop.t0 < FxTermsFigure.HOP_S) return;
-      tour.at    = tour.hop.to;
-      tour.since = tour.hop.t0;
-      tour.hop   = null;
-      return;
-    }
-    const stay = tour.at === this.leader ? FxTermsFigure.LEAD_S : FxTermsFigure.STEP_S;
-    if (this.clock - tour.since < stay) return;
-    tour.hop   = { from: tour.at, to: this.order[(this.order.indexOf(tour.at) + 1) % n], t0: this.clock };
-  }
-
-  _drawPuck(now) {
-    const tour = this.tour;
-    if (!this.order.length) return HL.put(this.puck.el, FxPrism.EMPTY);
-    const pose = tour.hop ? this._hopPose(tour.hop, now) : [...this.steps[tour.at].centre, this._top(tour.at, now)];
-    const key  = pose.join("|");
-    if (key === this.puck.drawn) return;
-    this.puck.drawn = key;
-    this.puck.shape.put(this.puck.el, pose[0], pose[1], pose[2], pose[2] + FxTermsFigure.PUCK[1]);
-  }
-
-  _hopPose(hop, now) {
-    const s    = FxRank.smooth((this.clock - hop.t0) / FxTermsFigure.HOP_S);
-    const a    = this.steps[hop.from].centre;
-    const b    = this.steps[hop.to].centre;
-    const za   = this._top(hop.from, now);
-    const zb   = this._top(hop.to, now);
-    let peak   = 0;
-    for (let k = Math.min(hop.from, hop.to); k <= Math.max(hop.from, hop.to); k++) peak = Math.max(peak, this._top(k, now));
-    const lift = Math.max(FxTermsFigure.ARC, peak + 3 - (za + zb) / 2);
-    return [HL.lerp(a[0], b[0], s), HL.lerp(a[1], b[1], s), HL.lerp(za, zb, s) + lift * Math.sin(Math.PI * s)];
-  }
-
-  _move(p) {
-    this._choose(HairlineFigureBase.nearest(this.steps.map((step) => step.restX), p[0]));
-  }
-
-  _retarget(now) {
-    const anchor = this.chosen === null ? this.leader : this.chosen;
-    for (const step of this.steps) {
-      const distance = Math.abs(step.k - anchor);
-      const reach    = this.chosen === null ? (step.k === anchor ? FxTermsFigure.REST : 0) : Math.max(0, 1 - distance / FxTermsFigure.REACH) ** 2;
-      HL.tset(step.tw, this.amount * reach, now, distance * FxTermsFigure.STAGGER);
-    }
-    this.light.set(this.steps[anchor].el.sil);
-    this.loop.wake();
-  }
-}
-
 
 class FxParts {
   static led(parent, P, x, y, z, cls) {
@@ -1270,187 +1059,6 @@ class FxRecordingFigure extends HairlineFigureBase {
   }
 }
 
-class FxHeadsFigure extends HairlineFigureBase {
-  static NAME     = "heads";
-  static RANGE    = [1.5, 3, 5];
-  static SCALE    = 4.4;
-  static PLINTH   = [-30, -22, 30, 22];
-  static ROWS     = [{ y: 12, top: 1, xs: [-14, 0, 14] }, { y: 0, top: 3, xs: [-18, -6, 6, 18] }, { y: -12, top: 5, xs: [-21, -15, -9, -3, 3, 9, 15, 21] }];
-  static HALF     = 1.8;
-  static H        = 15;
-  static FLOOR    = 0.8;
-  static PUCK     = [1.7, 1.2];
-  static STEP_S   = 0.9;
-  static REST_S   = 1.5;
-  static BREATH   = 0.03;
-  static BREATH_S = 4;
-  static REST     = 0.5;
-  static DEFAULT  = { operator: [0.62, 0.08, 0.3], reference: [0.45, 0.25, 0.3], masked: [false, false, false], vehicle: [0.55, 0.25, 0.15, 0.05], job: [0.4, 0.2, 0.12, 0.1, 0.08, 0.05, 0.03, 0.02], chosen: [0, 0, 0] };
-
-  constructor({ stage, svg }, value) {
-    super(svg, value, FxHeadsFigure.SCALE);
-    this.light = new FxLight();
-    this.clock = 0;
-    const [x0, y0, x1, y1] = FxHeadsFigure.PLINTH;
-    this._camera(this._extent(), 172);
-    this._plinth(x0, y0, x1, y1, 6, 3);
-    const h    = FxHeadsFigure.HALF;
-    this.col   = FxParts.shape(this.P, this.front, -h, -h, h, h, 0.6, 0.4);
-    this.puckShape = new FxPrism(this.P, this.front, HL.circ(FxHeadsFigure.PUCK[0], 24), HL.circ(FxHeadsFigure.PUCK[0] - 0.5, 24));
-    this._buildRows();
-    this.puck  = { el: HL.solid(this.g), drawn: "" };
-    this._apply(FxHeadsFigure.DEFAULT, performance.now());
-    this._start(stage, svg);
-    this._retarget(performance.now());
-  }
-
-  _extent() {
-    const [x0, y0, x1, y1] = FxHeadsFigure.PLINTH;
-    return [[x0, y0, -3], [x1, y0, -3], [x0, y1, -3], [x1, y1, -3], [x0 + 6, y0 + 6, FxHeadsFigure.ROWS[2].top + FxHeadsFigure.H + 1 + FxHeadsFigure.RANGE[1]], [x1 - 6, y0 + 6, FxHeadsFigure.ROWS[2].top + FxHeadsFigure.H + 1]];
-  }
-
-  _buildRows() {
-    const rows = FxHeadsFigure.ROWS.map((row, r) => ({ ...row, r })).reverse();
-    this.cols  = [];
-    this.rows  = [];
-    for (const row of rows) {
-      FxParts.box(this.P, this.front, this.g, -26, row.y - 5.5, 26, row.y + 5.5, 0, row.top, 1.2, 0.8);
-      const group = HL.mk("g", {}, this.g);
-      const items = row.xs.map((x, k) => {
-        const socket = HL.mk("path", { class: "nf lo", d: FxParts.flat(this.P, [[x - 2.4, row.y - 2.4], [x + 2.4, row.y - 2.4], [x + 2.4, row.y + 2.4], [x - 2.4, row.y + 2.4]], row.top) }, group);
-        const led    = FxParts.led(group, this.P, x, row.y + 4, row.top, "dot off");
-        const g      = HL.mk("g", {}, group);
-        const solid  = HL.solid(g);
-        const ref    = row.r === 0 ? HL.mk("path", { class: "nf lo dash", d: "" }, g) : null;
-        const item   = { r: row.r, k, x, y: row.y, base: row.top, socket, led, solid, ref, share: 0, masked: false, used: false, hw: HL.tween(FxHeadsFigure.FLOOR), lw: HL.tween(0), phase: (row.r * 8 + k) * 0.7, drawn: NaN, restX: this.P(x, row.y, row.top)[0], restY: this.P(x, row.y, row.top)[1] };
-        this.cols.push(item);
-        return item;
-      });
-      this.rows[row.r] = items;
-    }
-  }
-
-  setState(state) {
-    const name   = FxHeadsFigure.NAME;
-    FxCheck.object(name, "state", state, ["operator", "reference", "masked", "vehicle", "job", "chosen"]);
-    const shares = (key, value, lo, hi) => {
-      if (!Array.isArray(value) || value.length < lo || value.length > hi) throw new Error(`${name}: ${key} must be an array of ${lo} to ${hi} shares, got ${value}`);
-      return value.map((v, k) => FxCheck.number(name, `${key}[${k}]`, v, 0, 1));
-    };
-    FxCheck.list(name, "masked", state.masked, 3);
-    FxCheck.list(name, "chosen", state.chosen, 3);
-    const next   = {
-      operator:  shares("operator", state.operator, 3, 3),
-      reference: state.reference === null ? null : shares("reference", state.reference, 3, 3),
-      masked:    state.masked.map((v, k) => FxCheck.boolean(name, `masked[${k}]`, v)),
-      vehicle:   state.vehicle === null ? null : shares("vehicle", state.vehicle, 1, 4),
-      job:       state.job === null ? null : shares("job", state.job, 1, 8),
-      chosen:    [FxCheck.integer(name, "chosen[0]", state.chosen[0], 0, 2), state.chosen[1] === null ? null : FxCheck.integer(name, "chosen[1]", state.chosen[1], 0, 3), state.chosen[2] === null ? null : FxCheck.integer(name, "chosen[2]", state.chosen[2], 0, 7)],
-    };
-    const now    = performance.now();
-    this._apply(next, now);
-    this._retarget(now);
-    this._tick(0, now);
-  }
-
-  _apply(state, now) {
-    this.data   = state;
-    const lists = [state.operator, state.vehicle || [], state.job || []];
-    const quiet = state.chosen[0] === 2;
-    this.rows.forEach((items, r) => {
-      const values = lists[r];
-      const ranks  = FxRank.terciles(items.map((item, k) => (k < values.length && !(r === 0 && state.masked[k]) ? values[k] : 0)));
-      items.forEach((item) => {
-        item.used   = item.k < values.length;
-        item.masked = r === 0 && state.masked[item.k];
-        item.share  = item.used && !item.masked ? values[item.k] : 0;
-        const dim   = r > 0 && quiet;
-        FxParts.set(item.socket, item.masked ? "nf dash" : dim || !item.used ? "nf lo dash" : "nf lo");
-        FxParts.set(item.led, item.used && !dim ? ranks[item.k] : "dot off");
-        FxParts.show(item.solid.g, item.used && !item.masked);
-        item.solid.sil.classList.toggle("lo", dim);
-        HL.tset(item.hw, FxHeadsFigure.FLOOR + FxHeadsFigure.H * item.share, now, item.k * 30);
-        item.drawn  = NaN;
-        if (item.ref) {
-          const ref = state.reference ? state.reference[item.k] : null;
-          const z   = item.base + FxHeadsFigure.FLOOR + FxHeadsFigure.H * (ref || 0);
-          const h   = FxHeadsFigure.HALF + 1.2;
-          item.ref.setAttribute("d", ref === null || item.masked ? "" : FxParts.flat(this.P, [[item.x - h, item.y - h], [item.x + h, item.y - h], [item.x + h, item.y + h], [item.x - h, item.y + h]], z));
-        }
-      });
-    });
-    const [o, v, j] = state.chosen;
-    this.path   = [this.rows[0][o]];
-    if (!quiet && v !== null && v < this.rows[1].length && this.rows[1][v].used) this.path.push(this.rows[1][v]);
-    if (!quiet && j !== null && j < this.rows[2].length && this.rows[2][j].used) this.path.push(this.rows[2][j]);
-    this.rest   = this.rows[0][o];
-  }
-
-  _top(item, now) {
-    const breath = HL.reducedMotion() ? 1 : 1 + FxHeadsFigure.BREATH * Math.sin((2 * Math.PI * this.clock) / FxHeadsFigure.BREATH_S + item.phase);
-    return item.base + (item.used && !item.masked ? HL.tval(item.hw, now) * breath : 0) + HL.tval(item.lw, now);
-  }
-
-  _tick(dt, now) {
-    const still = HL.reducedMotion();
-    if (!still) this.clock += dt;
-    let moving  = false;
-    for (const item of this.cols) moving = this._drawCol(item, now) || moving;
-    this._drawPuck(now, still);
-    return still ? moving : true;
-  }
-
-  _drawCol(item, now) {
-    const busy = !HL.tdone(item.hw, now) || !HL.tdone(item.lw, now);
-    if (!item.used || item.masked) return busy;
-    const top  = this._top(item, now);
-    if (Math.abs(top - item.drawn) < 0.004) return busy;
-    item.drawn = top;
-    this.col.put(item.solid, item.x, item.y, item.base, top);
-    return busy;
-  }
-
-  _drawPuck(now, still) {
-    const steps  = this.path.length;
-    const period = FxHeadsFigure.STEP_S * steps + FxHeadsFigure.REST_S;
-    const t      = still ? period - 0.01 : this.clock % period;
-    const hop    = Math.min(steps - 1, Math.floor(t / FxHeadsFigure.STEP_S));
-    const s      = still || t >= FxHeadsFigure.STEP_S * steps ? 1 : FxRank.smooth((t - hop * FxHeadsFigure.STEP_S) / (FxHeadsFigure.STEP_S * 0.55));
-    const from   = this.path[Math.max(0, hop - 1)];
-    const to     = this.path[hop];
-    const a      = hop === 0 ? to : from;
-    const za     = this._top(a, now);
-    const zb     = this._top(to, now);
-    const arc    = hop === 0 ? 0 : 4 * Math.sin(Math.PI * s);
-    const fade   = !still && t > period - 0.35 ? (period - t) / 0.35 : !still && t < 0.25 ? t / 0.25 : 1;
-    const pose   = [HL.lerp(a.x, to.x, s), HL.lerp(a.y, to.y, s), HL.lerp(za, zb, s) + arc, fade];
-    const key    = pose.map((v) => Math.round(v * 100)).join("|");
-    if (key === this.puck.drawn) return;
-    this.puck.drawn = key;
-    HL.put(this.puck.el, fade < 0.05 ? FxPrism.EMPTY : this.puckShape.path(pose[0], pose[1], pose[2], pose[2] + FxHeadsFigure.PUCK[1] * fade));
-  }
-
-  _move(p) {
-    let best = this.rest;
-    let gap  = Infinity;
-    for (const item of this.cols) {
-      if (!item.used || item.masked) continue;
-      const d = Math.hypot(item.restX - p[0], item.restY - p[1]);
-      if (d >= gap) continue;
-      gap  = d;
-      best = item;
-    }
-    this._choose(best);
-  }
-
-  _retarget(now) {
-    const lit = this.chosen === null ? this.rest : this.chosen;
-    for (const item of this.cols) HL.tset(item.lw, item !== lit ? 0 : this.chosen === null ? this.amount * FxHeadsFigure.REST : this.amount, now, 0);
-    this.light.set(lit.used && !lit.masked ? lit.solid.sil : lit.socket);
-    this.loop.wake();
-  }
-}
-
 class FxInsertFigure extends HairlineFigureBase {
   static NAME    = "insert";
   static RANGE   = [1.5, 3, 5];
@@ -1750,264 +1358,6 @@ class FxInsertFigure extends HairlineFigureBase {
   }
 }
 
-class FxDisruptionFigure extends HairlineFigureBase {
-  static NAME    = "disruption";
-  static RANGE   = [1.5, 3, 5];
-  static SCALE   = 4.55;
-  static PLINTH  = [-31, -17, 31, 17];
-  static DEPOT   = [-28, -13, -15, 2, 9];
-  static ROAD    = [-15, 28, -5.5];
-  static POSTS   = [-2, 8, 18];
-  static POST_Y  = 0.8;
-  static CLOCK   = [6, -12.5];
-  static DROPS   = [[-3, 7.2], [3, 7.2], [9, 7.2], [15, 7.2], [21, 7.2], [26, 1]];
-  static TALLY   = [[-22, 9], [-15.5, 12], [-9, 15]];
-  static TYPES   = ["new_job", "remove_job", "new_vehicle", "remove_vehicle"];
-  static PERIOD  = 5;
-  static GAP_MAX = 5400;
-  static VAN     = 1.4;
-  static DEFAULT = { type: "new_job", count: 2, gap: 1800, served: 3, failed: 1, dropped: 0 };
-
-  constructor({ stage, svg }, value) {
-    super(svg, value, FxDisruptionFigure.SCALE);
-    this.light = new FxLight();
-    this.clock = 0;
-    this.hand  = 0;
-    const [x0, y0, x1, y1] = FxDisruptionFigure.PLINTH;
-    this._camera(this._extent(), 166);
-    this._plinth(x0, y0, x1, y1, 6, 3);
-    this.crate  = FxParts.shape(this.P, this.front, -2, -2, 2, 2, 0.6, 0.45);
-    this.postShape = FxParts.shape(this.P, this.front, -1.2, -1.2, 1.2, 1.2, 0.6, 0.4);
-    this.coin   = new FxPrism(this.P, this.front, HL.circ(2.6, 28), HL.circ(2.1, 28));
-    this.vanKit = new FxVan(this.P, this.front, FxDisruptionFigure.VAN);
-    const [a, b, y] = FxDisruptionFigure.ROAD;
-    FxParts.box(this.P, this.front, this.g, a, y - 3.6, b, y + 3.6, 0, 0.5, 1.2, 0.7);
-    this.lines  = HL.mk("path", { class: "nf dash", d: "" }, this.g);
-    this.depth  = new FxDepth(this.g);
-    this._buildDepot();
-    this._buildClock();
-    this._buildPosts();
-    this._buildDrops();
-    this._buildTally();
-    const item  = this.depth.add(0);
-    this.vanItem = item;
-    this.van    = this.vanKit.make(item.group);
-    this.landing = Array.from({ length: 6 }, () => HL.spring(0, { k: 18, c: 3.2, eps: 0.002 }));
-    this._apply(FxDisruptionFigure.DEFAULT);
-    this._start(stage, svg);
-    this._retarget(performance.now());
-  }
-
-  _extent() {
-    const [x0, y0, x1, y1] = FxDisruptionFigure.PLINTH;
-    return [[x0, y0, -3], [x1, y0, -3], [x0, y1, -3], [x1, y1, -3], [-21, -5, 11], [FxDisruptionFigure.CLOCK[0], FxDisruptionFigure.CLOCK[1], 14], [9, 7.2, 16]];
-  }
-
-  _buildDepot() {
-    const [x0, y0, x1, y1, h] = FxDisruptionFigure.DEPOT;
-    const item = this.depth.add(-40);
-    this.depot = FxParts.depot(this.P, this.front, item.group, x0, y0, x1, y1, h);
-    this.door  = new FxDoor(this.P, this.front, item.group, "x", x1, FxDisruptionFigure.ROAD[2], 2.8, 0, 5.6);
-  }
-
-  _buildClock() {
-    const [x, y] = FxDisruptionFigure.CLOCK;
-    const item   = this.depth.add(x + y);
-    FxParts.box(this.P, this.front, item.group, x - 0.7, y - 0.7, x + 0.7, y + 0.7, 0, 10, 0.4, 0.25);
-    this.dial    = HL.solid(item.group);
-    HL.put(this.dial, HL.prism(this._shifted(x, y, 0), this.front, HL.circ(4, 36), HL.circ(3.4, 36), 10, 10.7));
-    this.handEl  = HL.mk("path", { class: "nf", d: "" }, item.group);
-    this.handDrawn = NaN;
-  }
-
-  _buildPosts() {
-    this.posts = FxDisruptionFigure.POSTS.map((x) => {
-      const item = this.depth.add(x + FxDisruptionFigure.POST_Y);
-      return { x, item, solid: HL.solid(item.group), led: HL.mk("circle", { r: 1.2, class: "dot m" }, item.group), drawn: NaN, dash: false };
-    });
-  }
-
-  _buildDrops() {
-    this.drops = FxDisruptionFigure.DROPS.map(([x, y]) => {
-      const item = this.depth.add(x + y);
-      return { x, y, item, solid: HL.solid(item.group), led: HL.mk("circle", { r: 1.2, class: "dot", display: "none" }, item.group), drawn: "" };
-    });
-  }
-
-  _buildTally() {
-    this.tally = FxDisruptionFigure.TALLY.map(([x, y], k) => {
-      const item  = this.depth.add(x + y);
-      const coins = Array.from({ length: 5 }, () => HL.solid(item.group));
-      const cls   = ["sil", "sil dash", "lo"][k];
-      for (const coin of coins) coin.sil.setAttribute("class", cls);
-      return { k, x, y, coins, count: -1 };
-    });
-  }
-
-  setState(state) {
-    const name = FxDisruptionFigure.NAME;
-    FxCheck.object(name, "state", state, ["type", "count", "gap", "served", "failed", "dropped"]);
-    if (state.type !== null && !FxDisruptionFigure.TYPES.includes(state.type)) throw new Error(`${name}: type must be one of ${FxDisruptionFigure.TYPES.join(", ")} or null, got ${state.type}`);
-    const next = { type: state.type, count: FxCheck.integer(name, "count", state.count, 0, 6), gap: FxCheck.number(name, "gap", state.gap, 0), served: FxCheck.integer(name, "served", state.served, 0, Infinity), failed: FxCheck.integer(name, "failed", state.failed, 0, Infinity), dropped: FxCheck.integer(name, "dropped", state.dropped, 0, Infinity) };
-    const now  = performance.now();
-    this._apply(next);
-    this._retarget(now);
-    this._tick(0, now);
-  }
-
-  _apply(state) {
-    this.data = state;
-    const counts = [state.served, state.failed, state.dropped];
-    for (const stack of this.tally) {
-      const count = Math.min(5, counts[stack.k]);
-      if (count === stack.count) continue;
-      stack.count = count;
-      stack.coins.forEach((coin, i) => HL.put(coin, i < count ? this.coin.path(stack.x, stack.y, i * 1.3, i * 1.3 + 1) : FxPrism.EMPTY));
-    }
-    this.clock = 0;
-  }
-
-  _tick(dt, now) {
-    const still  = HL.reducedMotion();
-    if (!still) this.clock += dt;
-    const t      = still ? 2.5 : this.clock % FxDisruptionFigure.PERIOD;
-    const type   = this.data.type;
-    const back   = t >= 4 ? (t - 4) / 1 : 0;
-    this._drawDrops(type === "new_job" ? this.data.count : 0, t, back, dt, still);
-    this._drawPosts(type === "remove_job" ? Math.min(3, this.data.count) : 0, t, back);
-    this._drawVehicle(type, t, back);
-    this._drawClock(dt, still);
-    this.light.set(this._hiTarget());
-    this.depth.sort();
-    return still ? false : true;
-  }
-
-  _drawDrops(count, t, back, dt, still) {
-    let lines = "";
-    this.drops.forEach((drop, k) => {
-      const spring = this.landing[k];
-      const start  = 0.15 * k;
-      if (k >= count) {
-        if (drop.drawn) {
-          drop.drawn = "";
-          HL.put(drop.solid, FxPrism.EMPTY);
-          FxParts.show(drop.led, false);
-        }
-        return;
-      }
-      let z        = 0;
-      if (still) z = 0;
-      else if (t < start) z = 16;
-      else if (t < start + 0.7) z = 16 * (1 - FxRank.smooth((t - start) / 0.7)) + 1.5;
-      else {
-        if (spring.t !== 0 || spring.x === 0) {
-          spring.x = 1.5;
-          spring.v = -14;
-          spring.t = 0;
-        }
-        HL.stepS(spring, dt);
-        z = spring.x;
-      }
-      if (t < start + 0.05) {
-        spring.x = 0;
-        spring.t = 1;
-      }
-      const grow   = 1 - back;
-      if (!still && t < start + 0.7) lines += HL.seg(this.P(drop.x, drop.y, 16), this.P(drop.x, drop.y, z + 3.4));
-      const key    = `${Math.round(z * 100)}|${Math.round(grow * 100)}`;
-      if (key === drop.drawn) return;
-      drop.drawn   = key;
-      HL.put(drop.solid, grow < 0.05 ? FxPrism.EMPTY : this.crate.path(drop.x, drop.y, z, z + 3.4 * grow));
-      FxParts.show(drop.led, grow > 0.5 && (still || t >= start + 0.7));
-      HL.place(drop.led, this.P(drop.x, drop.y, z + 3.4 * grow));
-    });
-    if (lines !== this.lines.getAttribute("d")) this.lines.setAttribute("d", lines);
-  }
-
-  _drawPosts(count, t, back) {
-    this.posts.forEach((post, k) => {
-      const leaving = k < count;
-      const sink    = leaving ? HL.clamp(t / 1.5, 0, 1) * (1 - back) : 0;
-      const h       = HL.lerp(4.6, 0.6, FxRank.smooth(sink));
-      if (leaving !== post.dash) {
-        post.dash = leaving;
-        post.solid.sil.classList.toggle("dash", leaving);
-      }
-      if (Math.abs(h - post.drawn) < 0.002) return;
-      post.drawn    = h;
-      this.postShape.put(post.solid, post.x, FxDisruptionFigure.POST_Y, 0, h);
-      HL.place(post.led, this.P(post.x, FxDisruptionFigure.POST_Y, h));
-      FxParts.set(post.led, leaving && sink > 0.5 ? "dot off" : "dot m");
-    });
-  }
-
-  _drawVehicle(type, t, back) {
-    const y      = FxDisruptionFigure.ROAD[2];
-    const parked = 19;
-    let x        = parked;
-    let heading  = "x+";
-    let grow     = 1;
-    let dash     = false;
-    let open     = 0.1;
-    if (type === "new_vehicle") {
-      open       = HL.clamp(t / 0.6, 0, 1) * (1 - back) * 0.9 + 0.1;
-      const s    = FxRank.smooth(HL.clamp((t - 0.6) / 1.4, 0, 1));
-      x          = HL.lerp(-19, -5, s);
-      heading    = "x-";
-      grow       = t < 0.6 ? 0 : 1 - back;
-    } else if (type === "remove_vehicle") {
-      dash       = true;
-      grow       = 1 - FxRank.smooth(HL.clamp((t - 0.5) / 1, 0, 1)) + back;
-    } else if (type === null) {
-      open       = 0.9;
-    }
-    this.door.draw(open);
-    this.vanKit.dash(this.van, dash);
-    this.vanKit.pose(this.van, heading, x, y, 0.5, Math.min(1, grow));
-    this.depth.move(this.vanItem, x + y);
-  }
-
-  _drawClock(dt, still) {
-    const gap  = this.data.gap;
-    const turn = 2 + 6 * Math.min(1, gap / FxDisruptionFigure.GAP_MAX);
-    if (!still && gap > 0) this.hand = (this.hand + dt / turn) % 1;
-    if (Math.abs(this.hand - this.handDrawn) < 0.0005) return;
-    this.handDrawn = this.hand;
-    const [x, y]   = FxDisruptionFigure.CLOCK;
-    const a        = 2 * Math.PI * this.hand;
-    this.handEl.setAttribute("d", HL.seg(this.P(x, y, 10.75), this.P(x + 3 * Math.sin(a), y - 3 * Math.cos(a), 10.75)));
-  }
-
-  _hiTarget() {
-    if (this.chosen !== null) return this.chosen;
-    const type = this.data.type;
-    if (type === "new_job" && this.data.count > 0) return this.drops[0].solid.sil;
-    if (type === "remove_job" && this.data.count > 0) return this.posts[0].solid.sil;
-    if (type === "new_vehicle" || type === "remove_vehicle") return this.van.body.sil;
-    return this.depot.sil;
-  }
-
-  _move(p) {
-    const items = [{ el: this.depot.sil, at: this.P(-21, -5, 5) }, { el: this.dial.sil, at: this.P(...FxDisruptionFigure.CLOCK, 10) }, { el: this.van.body.sil, at: this.P(19, FxDisruptionFigure.ROAD[2], 2) }];
-    for (const post of this.posts) items.push({ el: post.solid.sil, at: this.P(post.x, FxDisruptionFigure.POST_Y, 2) });
-    for (const stack of this.tally) if (stack.count > 0) items.push({ el: stack.coins[stack.count - 1].sil, at: this.P(stack.x, stack.y, 2) });
-    let best = null;
-    let gap  = Infinity;
-    for (const item of items) {
-      const d = Math.hypot(item.at[0] - p[0], item.at[1] - p[1]);
-      if (d >= gap) continue;
-      gap  = d;
-      best = item.el;
-    }
-    this._choose(gap < 70 ? best : null);
-  }
-
-  _retarget() {
-    this.light.set(this._hiTarget());
-    this.loop.wake();
-  }
-}
-
 class FxDivergeFigure extends HairlineFigureBase {
   static NAME    = "diverge";
   static RANGE   = [1.5, 3, 5];
@@ -2023,7 +1373,8 @@ class FxDivergeFigure extends HairlineFigureBase {
   static FADE_S  = 0.5;
   static LEDS    = 8;
   static VAN     = 1.15;
-  static DEFAULT = { rounds: 3, split: 1, gap: 0.45, agree: 0.75, teacher: true };
+  static FORK    = 0.3;
+  static DEFAULT = { gap: 0.45, wins: 0.7, baseline: true };
 
   constructor({ stage, svg }, value) {
     super(svg, value, FxDivergeFigure.SCALE);
@@ -2035,14 +1386,13 @@ class FxDivergeFigure extends HairlineFigureBase {
     this.vanKit = new FxVan(this.P, this.front, FxDivergeFigure.VAN);
     FxParts.depot(this.P, this.front, this.g, -39, -6, -35.5, 6, 6);
     this.road   = HL.mk("g", {}, this.g);
-    this.cuts   = HL.mk("path", { class: "nf dash", d: "" }, this.g);
     this.leds   = Array.from({ length: FxDivergeFigure.LEDS }, (_, k) => FxParts.led(this.g, this.P, HL.lerp(-30, 30, k / (FxDivergeFigure.LEDS - 1)), 14.5, 0, "dot off"));
     this.depth  = new FxDepth(this.g);
-    this.lanes  = ["teacher", "model"].map((key, k) => {
+    this.lanes  = ["baseline", "model"].map((key, k) => {
       const postItem = this.depth.add(0);
       const vanItem  = this.depth.add(0);
       const lane     = { key, side: k === 0 ? -1 : 1, postItem, vanItem, post: HL.solid(postItem.group), led: HL.mk("circle", { r: 1.3, class: "dot off", display: "none" }, postItem.group), van: this.vanKit.make(vanItem.group), lift: HL.tween(0), path: null };
-      if (key === "teacher") {
+      if (key === "baseline") {
         lane.post.sil.classList.add("dash");
         this.vanKit.dash(lane.van, true);
       }
@@ -2068,10 +1418,9 @@ class FxDivergeFigure extends HairlineFigureBase {
 
   setState(state) {
     const name = FxDivergeFigure.NAME;
-    FxCheck.object(name, "state", state, ["rounds", "split", "gap", "agree", "teacher"]);
-    const rounds = FxCheck.integer(name, "rounds", state.rounds, 1, 10);
-    const next   = { rounds, split: state.split === null ? null : FxCheck.integer(name, "split", state.split, 0, rounds - 1), gap: FxCheck.number(name, "gap", state.gap, -1, 1), agree: state.agree === null ? null : FxCheck.number(name, "agree", state.agree, 0, 1), teacher: FxCheck.boolean(name, "teacher", state.teacher) };
-    const now    = performance.now();
+    FxCheck.object(name, "state", state, ["gap", "wins", "baseline"]);
+    const next = { gap: FxCheck.number(name, "gap", state.gap, -1, 1), wins: state.wins === null ? null : FxCheck.number(name, "wins", state.wins, 0, 1), baseline: FxCheck.boolean(name, "baseline", state.baseline) };
+    const now  = performance.now();
     this._apply(next);
     this._retarget(now);
     this._tick(0, now);
@@ -2081,9 +1430,8 @@ class FxDivergeFigure extends HairlineFigureBase {
     this.data  = state;
     const X0   = FxDivergeFigure.X0;
     const X1   = FxDivergeFigure.X1;
-    const seg  = (X1 - X0) / state.rounds;
-    const xs   = state.split === null ? X0 : X0 + state.split * seg;
-    const w    = state.split === null ? 3 : 4 + 8 * Math.abs(state.gap);
+    const xs   = state.baseline ? X0 + FxDivergeFigure.FORK * (X1 - X0) : X0;
+    const w    = state.baseline ? 4 + 8 * Math.abs(state.gap) : 0;
     const bend = Math.min(FxDivergeFigure.BEND, (X1 - xs) * 0.4);
     const L    = FxDivergeFigure.LANE;
     this.road.replaceChildren();
@@ -2091,35 +1439,24 @@ class FxDivergeFigure extends HairlineFigureBase {
       const [ring, inner] = HL.rings(X0, -FxDivergeFigure.HALF, xs + 0.5, FxDivergeFigure.HALF, 1.2, 0.7);
       HL.put(HL.solid(this.road), HL.prism(this.P, this.front, ring, inner, 0, 0.5));
     }
-    const shown = state.teacher ? this.lanes : this.lanes.filter((lane) => lane.key === "model");
+    const shown = state.baseline ? this.lanes : this.lanes.filter((lane) => lane.key === "model");
     for (const lane of this.lanes) {
       const on  = shown.includes(lane);
-      const y   = state.teacher ? lane.side * w : 0;
+      const y   = lane.side * w;
       const y0  = xs > X0 + 0.5 ? 0 : y;
       lane.on   = on;
       lane.y    = y;
       lane.path = new FxPolyline([[X0 + 2, y0], [xs, y0], [xs + bend, y], [X1 - 5, y]]);
       if (!on) continue;
-      const cls = lane.key === "teacher" ? "dash" : "";
-      if (bend > 0.5) this._slab([[xs, y0 - L], [xs + bend, y - L], [xs + bend, y + L], [xs, y0 + L]], cls);
-      const [ring, inner] = HL.rings(xs + bend - 0.4, y - L, X1, y + L, 0.8, 0.5);
-      const solid = HL.solid(this.road);
+      const cls = lane.key === "baseline" ? "dash" : "";
+      if (bend > 0.5 && xs > X0 + 0.5) this._slab([[xs, y0 - L], [xs + bend, y - L], [xs + bend, y + L], [xs, y0 + L]], cls);
+      const from          = xs > X0 + 0.5 ? xs + bend - 0.4 : X0;
+      const [ring, inner] = HL.rings(from, y - L, X1, y + L, 0.8, 0.5);
+      const solid         = HL.solid(this.road);
       HL.put(solid, HL.prism(this.P, this.front, ring, inner, 0, 0.5));
       if (cls) solid.sil.classList.add(cls);
-      if (xs <= X0 + 0.5) {
-        const [r2, i2] = HL.rings(X0, y - L, xs + bend, y + L, 0.8, 0.5);
-        const s2       = HL.solid(this.road);
-        HL.put(s2, HL.prism(this.P, this.front, r2, i2, 0, 0.5));
-        if (cls) s2.sil.classList.add(cls);
-      }
     }
-    let cuts   = "";
-    for (let j = 1; j < state.rounds; j++) {
-      const x = X0 + j * seg;
-      cuts   += HL.seg(this.P(x, -15, 0.55), this.P(x, 15, 0.55));
-    }
-    this.cuts.setAttribute("d", cuts);
-    const better = state.gap >= 0 ? "model" : "teacher";
+    const better = state.gap >= 0 ? "model" : "baseline";
     for (const lane of this.lanes) {
       const share = lane.key === "model" ? 0.5 + 0.5 * state.gap : 0.5 - 0.5 * state.gap;
       lane.h      = 2 + 10 * share;
@@ -2129,10 +1466,10 @@ class FxDivergeFigure extends HairlineFigureBase {
       if (!lane.on) continue;
       this.postShape.put(lane.post, X1 - 2, lane.y, 0.5, 0.5 + lane.h);
       HL.place(lane.led, this.P(X1 - 2, lane.y, 0.5 + lane.h));
-      FxParts.set(lane.led, lane.key === better || !state.teacher ? "dot" : "dot m");
+      FxParts.set(lane.led, lane.key === better || !state.baseline ? "dot" : "dot m");
       this.depth.move(lane.postItem, X1 - 2 + lane.y);
     }
-    const lit  = state.agree === null ? 0 : Math.round(FxDivergeFigure.LEDS * state.agree);
+    const lit  = state.wins === null ? 0 : Math.round(FxDivergeFigure.LEDS * state.wins);
     this.leds.forEach((led, k) => FxParts.set(led, k < lit ? "dot" : "dot off"));
   }
 
@@ -2173,313 +1510,6 @@ class FxDivergeFigure extends HairlineFigureBase {
   }
 }
 
-class FxConfusionFigure extends HairlineFigureBase {
-  static NAME     = "confusion";
-  static RANGE    = [3, 6, 10];
-  static SCALE    = 4.1;
-  static N        = 3;
-  static CELL     = 15;
-  static FOOT     = 12.4;
-  static H_MIN    = 1.2;
-  static H_MAX    = 20;
-  static BREATH   = 0.03;
-  static BREATH_S = 4;
-  static STAGGER  = 40;
-  static REST     = 0.4;
-  static DEFAULT  = { counts: [40, 6, 12, 3, 20, 4, 10, 2, 30] };
-
-  constructor({ stage, svg }, value) {
-    super(svg, value, FxConfusionFigure.SCALE);
-    this.light = new FxLight();
-    this.clock = 0;
-    this.width = FxConfusionFigure.N * FxConfusionFigure.CELL;
-    this._camera(this._extent(), 170);
-    this._plinth(-3, -3, this.width + 3, this.width + 3, 6, 4);
-    this._buildTiles();
-    this._apply(FxConfusionFigure.DEFAULT, performance.now());
-    this._start(stage, svg);
-    this._retarget(performance.now());
-  }
-
-  _extent() {
-    const w   = this.width;
-    const top = FxConfusionFigure.H_MAX * (1 + FxConfusionFigure.BREATH) + FxConfusionFigure.RANGE[2];
-    return [[-3, -3, -4], [w + 3, w + 3, -4], [w + 3, -3, -4], [-3, w + 3, -4], [0, 0, top], [w, 0, top], [0, w, top]];
-  }
-
-  _buildTiles() {
-    const N     = FxConfusionFigure.N;
-    const C     = FxConfusionFigure.CELL;
-    const F     = FxConfusionFigure.FOOT;
-    const inset = (C - F) / 2;
-    const cells = [];
-    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) cells.push([i, j]);
-    cells.sort((a, b) => a[0] + a[1] - (b[0] + b[1]));
-    this.tiles = cells.map(([i, j]) => {
-      const x0   = i * C + inset;
-      const y0   = j * C + inset;
-      const ring = HL.rrect(x0, y0, x0 + F, y0 + F, 2, 2);
-      const el   = HL.solid(this.g);
-      return { i, j, idx: i * N + j, ring, el, shape: new FxPrism(this.P, this.front, ring, HL.rrect(x0 + 0.9, y0 + 0.9, x0 + F - 0.9, y0 + F - 0.9, 1.2, 2)), hw: HL.tween(FxConfusionFigure.H_MIN), tw: HL.tween(0), phase: ((i * N + j) * 2 * Math.PI) / 7, drawn: NaN, centre: [x0 + F / 2, y0 + F / 2], cls: "" };
-    });
-    this.byIndex = new Map(this.tiles.map((tile) => [tile.idx, tile]));
-    this.dot     = HL.flatDot(this.g, this.C, 1.1, "dot");
-  }
-
-  setState(state) {
-    const name   = FxConfusionFigure.NAME;
-    FxCheck.object(name, "state", state, ["counts"]);
-    FxCheck.list(name, "counts", state.counts, FxConfusionFigure.N * FxConfusionFigure.N);
-    const counts = Array.from(state.counts, (v, k) => FxCheck.number(name, `counts[${k}]`, v, 0));
-    const now    = performance.now();
-    this._apply({ counts }, now);
-    this._retarget(now);
-    this._tick(0, now);
-  }
-
-  _apply(state, now) {
-    const N   = FxConfusionFigure.N;
-    let max   = 0;
-    let best  = -1;
-    let top   = 0;
-    state.counts.forEach((v, idx) => {
-      if (v > max) max = v;
-      if (v > state.counts[top]) top = idx;
-      const i = Math.floor(idx / N);
-      if (i !== idx % N && v > 0 && (best < 0 || v > state.counts[best])) best = idx;
-    });
-    for (const tile of this.tiles) {
-      const h   = max > 0 ? FxConfusionFigure.H_MIN + (FxConfusionFigure.H_MAX - FxConfusionFigure.H_MIN) * Math.sqrt(state.counts[tile.idx] / max) : FxConfusionFigure.H_MIN;
-      HL.tset(tile.hw, h, now, (tile.i + tile.j) * 40);
-      tile.hull = HL.hull(HL.ringAt(this.P, tile.ring, 0).concat(HL.ringAt(this.P, tile.ring, h)));
-      const cls = max === 0 ? "lo dash" : tile.i === tile.j ? "lo" : "sil";
-      if (cls !== tile.cls) {
-        tile.cls = cls;
-        tile.el.sil.setAttribute("class", cls);
-      }
-    }
-    this.rest = best < 0 ? top : best;
-    this.best = best;
-    if (best >= 0) this.byIndex.get(best).drawn = NaN;
-    this.dot.setAttribute("visibility", best < 0 ? "hidden" : "visible");
-    if (best >= 0) this.byIndex.get(best).el.g.appendChild(this.dot);
-  }
-
-  _tick(dt, now) {
-    const still = HL.reducedMotion();
-    if (!still) this.clock += dt;
-    const wave  = (2 * Math.PI * this.clock) / FxConfusionFigure.BREATH_S;
-    let moving  = false;
-    for (const tile of this.tiles) {
-      const settled = HL.tdone(tile.tw, now) && HL.tdone(tile.hw, now);
-      if (!settled) moving = true;
-      const h       = HL.tval(tile.hw, now) * (still ? 1 : 1 + FxConfusionFigure.BREATH * Math.sin(wave + tile.phase)) + HL.tval(tile.tw, now);
-      if (Math.abs(h - tile.drawn) < 0.004) continue;
-      tile.drawn    = h;
-      tile.shape.put(tile.el, 0, 0, 0, h);
-      if (tile.idx === this.best) HL.place(this.dot, this.P(tile.centre[0], tile.centre[1], h));
-    }
-    return still ? moving : true;
-  }
-
-  _move(p) {
-    for (let k = this.tiles.length - 1; k >= 0; k--) {
-      if (HairlineGeometry.inside(this.tiles[k].hull, p)) return this._choose(this.tiles[k].idx);
-    }
-    const [x, y] = HL.unproj(this.C, p[0], p[1], 0);
-    const i      = Math.floor(x / FxConfusionFigure.CELL);
-    const j      = Math.floor(y / FxConfusionFigure.CELL);
-    if (i < 0 || j < 0 || i >= FxConfusionFigure.N || j >= FxConfusionFigure.N) return;
-    this._choose(i * FxConfusionFigure.N + j);
-  }
-
-  _retarget(now) {
-    const centre = this.byIndex.get(this.chosen === null ? this.rest : this.chosen);
-    const amount = this.chosen === null ? this.amount * FxConfusionFigure.REST : this.amount;
-    for (const tile of this.tiles) {
-      const ring = Math.max(Math.abs(tile.i - centre.i), Math.abs(tile.j - centre.j));
-      HL.tset(tile.tw, ring === 0 ? amount : 0, now, ring * FxConfusionFigure.STAGGER);
-    }
-    this.light.set(centre.el.sil);
-    this.loop.wake();
-  }
-}
-
-class FxRankingFigure extends HairlineFigureBase {
-  static NAME    = "ranking";
-  static RANGE   = [1.5, 3, 5];
-  static SCALE   = 4.6;
-  static PLINTH  = [-30, -12, 30, 12];
-  static STEPS   = 5;
-  static TREAD   = 10;
-  static DEPTH   = 5.5;
-  static RISE    = 2.2;
-  static CRATE   = 2.4;
-  static H       = [1.5, 8.5];
-  static TILT    = 8;
-  static SWAY    = 0.6;
-  static SWAY_S  = 4.2;
-  static CLIMB_S = 1.2;
-  static TOP_S   = 2;
-  static PUCK    = [1.6, 1.1];
-  static DEFAULT = { ranks: [3.4, 3.1, 2.8, 2.2, 1.6], rho: -0.4 };
-
-  constructor({ stage, svg }, value) {
-    super(svg, value, FxRankingFigure.SCALE);
-    this.light = new FxLight();
-    this.clock = 0;
-    const [x0, y0, x1, y1] = FxRankingFigure.PLINTH;
-    this._camera(this._extent(), 176);
-    this._plinth(x0, y0, x1, y1, 6, 3);
-    const c    = FxRankingFigure.CRATE;
-    this.crateShape = FxParts.shape(this.P, this.front, -c, -c, c, c, 0.7, 0.5);
-    this.puckShape  = new FxPrism(this.P, this.front, HL.circ(FxRankingFigure.PUCK[0], 24), HL.circ(FxRankingFigure.PUCK[0] - 0.5, 24));
-    this._buildStairs();
-    this.ghost = HL.mk("path", { class: "nf lo dash", d: "" }, this.g);
-    this.bar   = HL.solid(this.g);
-    this.barRing  = HL.rrect(-24, -1.1, 24, 1.1, 0.8, 4);
-    this.barInner = HL.rrect(-23.4, -0.6, 23.4, 0.6, 0.5, 4);
-    this.puck  = { el: HL.solid(this.g), drawn: "" };
-    this.sway  = HL.spring(0, { k: 60, c: 9 });
-    this.barDrawn = NaN;
-    this._apply(FxRankingFigure.DEFAULT, performance.now());
-    this._start(stage, svg);
-    this._retarget(performance.now());
-  }
-
-  _extent() {
-    const [x0, y0, x1, y1] = FxRankingFigure.PLINTH;
-    const top = FxRankingFigure.STEPS * FxRankingFigure.RISE + FxRankingFigure.H[1] + 6;
-    return [[x0, y0, -3], [x1, y0, -3], [x0, y1, -3], [x1, y1, -3], [x0 + 4, 0, top], [x1 - 4, 0, top]];
-  }
-
-  _x(k) {
-    return -((FxRankingFigure.STEPS - 1) / 2) * FxRankingFigure.TREAD + k * FxRankingFigure.TREAD;
-  }
-
-  _buildStairs() {
-    const t  = FxRankingFigure.TREAD / 2;
-    const d  = FxRankingFigure.DEPTH;
-    this.treads = Array.from({ length: FxRankingFigure.STEPS }, (_, k) => {
-      const x    = this._x(k);
-      const top  = FxRankingFigure.RISE * (k + 1);
-      const tread = FxParts.box(this.P, this.front, this.g, x - t, -d, x + t, d, 0, top, 0.8, 0.5);
-      const g    = HL.mk("g", {}, this.g);
-      const crate = HL.solid(g);
-      const led  = HL.mk("circle", { r: 1.2, class: "dot", display: "none" }, g);
-      return { k, x, top, tread, crate, led, hw: HL.tween(FxRankingFigure.H[0]), lw: HL.tween(0), drawn: NaN, value: null, rest: this.P(x, 0, top) };
-    });
-  }
-
-  setState(state) {
-    const name  = FxRankingFigure.NAME;
-    FxCheck.object(name, "state", state, ["ranks", "rho"]);
-    FxCheck.list(name, "ranks", state.ranks, FxRankingFigure.STEPS);
-    const ranks = Array.from(state.ranks, (v, k) => (v === null ? null : FxCheck.positive(name, `ranks[${k}]`, v)));
-    const now   = performance.now();
-    this._apply({ ranks, rho: state.rho === null ? null : FxCheck.number(name, "rho", state.rho, -1, 1) }, now);
-    this._retarget(now);
-    this._tick(0, now);
-  }
-
-  _apply(state, now) {
-    this.data   = state;
-    const live  = state.ranks.filter((v) => v !== null);
-    const lo    = live.length ? Math.min(...live) : 0;
-    const hi    = live.length ? Math.max(...live) : 0;
-    const [h0, h1] = FxRankingFigure.H;
-    let best    = -1;
-    for (const tread of this.treads) {
-      const v    = state.ranks[tread.k];
-      tread.value = v;
-      const h    = v === null ? 0.6 : hi > lo ? h0 + (h1 - h0) * (1 - (v - lo) / (hi - lo)) : (h0 + h1) / 2;
-      HL.tset(tread.hw, h, now, tread.k * 40);
-      tread.crate.sil.classList.toggle("dash", v === null);
-      if (v !== null && (best < 0 || v < state.ranks[best])) best = tread.k;
-      tread.drawn = NaN;
-    }
-    this.best   = best;
-    this.treads.forEach((tread) => FxParts.show(tread.led, tread.k === best));
-    this.rest   = best < 0 ? FxRankingFigure.STEPS - 1 : best;
-    const first = this.treads[0];
-    const last  = this.treads[FxRankingFigure.STEPS - 1];
-    this.ghost.setAttribute("d", HL.seg(this.P(first.x, 0, first.top + h0), this.P(last.x, 0, last.top + h1)));
-  }
-
-  _crateTop(tread, now) {
-    return tread.top + HL.tval(tread.hw, now) + HL.tval(tread.lw, now);
-  }
-
-  _tick(dt, now) {
-    const still = HL.reducedMotion();
-    if (!still) this.clock += dt;
-    let moving  = false;
-    for (const tread of this.treads) {
-      const busy = !HL.tdone(tread.hw, now) || !HL.tdone(tread.lw, now);
-      if (busy) moving = true;
-      const top  = this._crateTop(tread, now);
-      if (Math.abs(top - tread.drawn) < 0.004) continue;
-      tread.drawn = top;
-      this.crateShape.put(tread.crate, tread.x, 0, tread.top, top);
-      HL.place(tread.led, this.P(tread.x, 0, top));
-    }
-    const rho   = this.data.rho === null ? 0 : this.data.rho;
-    const sway  = still ? 0 : HL.rad(FxRankingFigure.SWAY) * Math.sin((2 * Math.PI * this.clock) / FxRankingFigure.SWAY_S);
-    this.sway.t = -HL.rad(FxRankingFigure.TILT) * rho + sway;
-    moving      = HL.stepS(this.sway, dt) || moving;
-    this._drawBar(now);
-    this._drawPuck(now, still);
-    return still ? moving : true;
-  }
-
-  _drawBar(now) {
-    const theta = this.sway.x;
-    let peak    = 0;
-    for (const tread of this.treads) peak = Math.max(peak, this._crateTop(tread, now));
-    const zc    = peak + 1.6;
-    const key   = `${Math.round(theta * 1e4)}|${Math.round(zc * 100)}`;
-    if (key === this.barDrawn) return;
-    this.barDrawn = key;
-    const c     = Math.cos(theta);
-    const s     = Math.sin(theta);
-    const at    = (u, v, w) => this.P(u * c - w * s, v, zc + u * s + w * c);
-    const top   = this.barRing.map((q) => at(q.u, q.v, 0.6));
-    const bot   = this.barRing.map((q) => at(q.u, q.v, -0.6));
-    HL.put(this.bar, { sil: HL.poly(HL.hull(top.concat(bot))), crease: HL.open(HL.run(this.barInner, this.front).map((q) => at(q.u, q.v, 0.6))) });
-  }
-
-  _drawPuck(now, still) {
-    const n      = FxRankingFigure.STEPS;
-    const period = n * FxRankingFigure.CLIMB_S + FxRankingFigure.TOP_S;
-    const t      = still ? period - 0.01 : this.clock % period;
-    const k      = Math.min(n - 1, Math.floor(t / FxRankingFigure.CLIMB_S));
-    const s      = t >= n * FxRankingFigure.CLIMB_S ? 1 : FxRank.smooth(((t - k * FxRankingFigure.CLIMB_S) / FxRankingFigure.CLIMB_S) * 1.6);
-    const a      = this.treads[Math.max(0, k - 1)];
-    const b      = this.treads[k];
-    const za     = this._crateTop(a, now);
-    const zb     = this._crateTop(b, now);
-    const arc    = k === 0 ? 0 : 3 * Math.sin(Math.PI * s);
-    const from   = k === 0 ? b : a;
-    const pose   = [HL.lerp(from.x, b.x, s), 0, HL.lerp(k === 0 ? zb : za, zb, s) + arc];
-    const key    = pose.map((v) => Math.round(v * 100)).join("|");
-    this.at      = s > 0.5 ? b : from;
-    if (key === this.puck.drawn) return;
-    this.puck.drawn = key;
-    this.puckShape.put(this.puck.el, pose[0], pose[1], pose[2], pose[2] + FxRankingFigure.PUCK[1]);
-  }
-
-  _move(p) {
-    this._choose(HairlineFigureBase.nearest(this.treads.map((tread) => tread.rest[0]), p[0]));
-  }
-
-  _retarget(now) {
-    const lit = this.chosen === null ? this.rest : this.chosen;
-    for (const tread of this.treads) HL.tset(tread.lw, tread.k !== lit ? 0 : this.chosen === null ? this.amount * 0.4 : this.amount, now, 0);
-    this.light.set(this.treads[lit].crate.sil);
-    this.loop.wake();
-  }
-}
-
 class FxCheckpointFigure extends HairlineFigureBase {
   static NAME    = "checkpoint";
   static RANGE   = [2, 4, 7];
@@ -2491,15 +1521,14 @@ class FxCheckpointFigure extends HairlineFigureBase {
   static SHELF   = 0.9;
   static DEPTH   = 6.2;
   static CART    = [3.6, 4.6];
-  static HEIGHT  = { ppo: 7, pretrain: 4.8 };
+  static HEIGHT  = [3.6, 7];
   static SCAN_S  = 1.1;
   static REST_S  = 4.6;
   static BUMP    = 0.6;
   static BREATH  = 0.45;
   static BREATH_S = 2.4;
   static STATES  = ["loadable", "incompatible", "none"];
-  static KINDS   = ["ppo", "pretrain"];
-  static DEFAULT = { slots: [{ state: "loadable", report: true, kind: "ppo" }, { state: "loadable", report: true, kind: "pretrain" }, { state: "loadable", report: false, kind: "ppo" }, { state: "incompatible", report: false, kind: "pretrain" }, { state: "none", report: false, kind: "pretrain" }, { state: "incompatible", report: false, kind: "ppo" }], selected: 0 };
+  static DEFAULT = { slots: [{ state: "loadable", report: true, progress: 1 }, { state: "loadable", report: true, progress: 1 }, { state: "loadable", report: false, progress: 0.4 }, { state: "incompatible", report: false, progress: 1 }, { state: "none", report: false, progress: 0 }, { state: "loadable", report: false, progress: 0.1 }], selected: 0 };
 
   constructor({ stage, svg }, value) {
     super(svg, value, FxCheckpointFigure.SCALE);
@@ -2519,7 +1548,7 @@ class FxCheckpointFigure extends HairlineFigureBase {
 
   _extent() {
     const [x0, y0, x1, y1] = FxCheckpointFigure.PLINTH;
-    const top = FxCheckpointFigure.LEVELS[1] + FxCheckpointFigure.SHELF + FxCheckpointFigure.HEIGHT.ppo + 2;
+    const top = FxCheckpointFigure.LEVELS[1] + FxCheckpointFigure.SHELF + FxCheckpointFigure.HEIGHT[1] + 2;
     return [[x0, y0, -3], [x1, y0, -3], [x0, y1, -3], [x1, y1, -3], [x0 + 3, -FxCheckpointFigure.DEPTH, top], [x1 - 3, -FxCheckpointFigure.DEPTH, top]];
   }
 
@@ -2534,7 +1563,7 @@ class FxCheckpointFigure extends HairlineFigureBase {
     const s     = FxCheckpointFigure.SHELF;
     FxParts.box(this.P, this.front, this.g, -half - 1.6, -d, -half, d, 0, hi + s + 9, 0.6, 0.4);
     const [cx, cy] = FxCheckpointFigure.CART;
-    this.cart   = { ppo: FxParts.shape(this.P, this.front, -cx, -cy, cx, cy, 0.8, 0.5), pretrain: FxParts.shape(this.P, this.front, -cx, -cy, cx, cy, 0.8, 0.5) };
+    this.cart   = FxParts.shape(this.P, this.front, -cx, -cy, cx, cy, 0.8, 0.5);
     this.slots  = [];
     for (const [level, z] of [[0, lo], [1, hi]]) {
       FxParts.box(this.P, this.front, this.g, -half, -d, half, d, z - s, z, 0.6, 0.4);
@@ -2544,7 +1573,7 @@ class FxCheckpointFigure extends HairlineFigureBase {
         const g      = HL.mk("g", {}, this.g);
         const solid  = HL.solid(g);
         const led    = HL.mk("circle", { r: 1.25, class: "dot off" }, g);
-        this.slots.push({ index: level * FxCheckpointFigure.BAYS + b, level, b, x, z, socket, g, solid, led, lw: HL.tween(0), at: "", state: "none", kind: "ppo", rest: this.P(x, 0, z + 3) });
+        this.slots.push({ index: level * FxCheckpointFigure.BAYS + b, level, b, x, z, socket, g, solid, led, lw: HL.tween(0), at: "", state: "none", rest: this.P(x, 0, z + 3) });
       }
     }
     FxParts.box(this.P, this.front, this.g, half, -d, half + 1.6, d, 0, hi + s + 9, 0.6, 0.4);
@@ -2556,10 +1585,9 @@ class FxCheckpointFigure extends HairlineFigureBase {
     FxCheck.object(name, "state", state, ["slots", "selected"]);
     if (!Array.isArray(state.slots) || state.slots.length > 8) throw new Error(`${name}: slots must be an array of at most 8 slots, got ${state.slots}`);
     const slots = state.slots.map((slot, k) => {
-      FxCheck.object(name, `slots[${k}]`, slot, ["state", "report", "kind"]);
+      FxCheck.object(name, `slots[${k}]`, slot, ["state", "report", "progress"]);
       if (!FxCheckpointFigure.STATES.includes(slot.state)) throw new Error(`${name}: slots[${k}].state must be one of ${FxCheckpointFigure.STATES.join(", ")}, got ${slot.state}`);
-      if (!FxCheckpointFigure.KINDS.includes(slot.kind)) throw new Error(`${name}: slots[${k}].kind must be ppo or pretrain, got ${slot.kind}`);
-      return { state: slot.state, report: FxCheck.boolean(name, `slots[${k}].report`, slot.report), kind: slot.kind };
+      return { state: slot.state, report: FxCheck.boolean(name, `slots[${k}].report`, slot.report), progress: FxCheck.number(name, `slots[${k}].progress`, slot.progress, 0, 1) };
     });
     const next  = { slots, selected: state.selected === null ? null : FxCheck.integer(name, "selected", state.selected, 0, Math.max(0, slots.length - 1)) };
     const now   = performance.now();
@@ -2573,13 +1601,13 @@ class FxCheckpointFigure extends HairlineFigureBase {
     for (const slot of this.slots) {
       const src   = state.slots[slot.index] || null;
       slot.state  = src ? src.state : "none";
-      slot.kind   = src ? src.kind : "ppo";
       const full  = slot.state !== "none";
       FxParts.show(slot.g, full);
       FxParts.set(slot.socket, src ? "nf lo" : "nf lo dash");
       if (!full) continue;
-      const h     = FxCheckpointFigure.HEIGHT[slot.kind];
-      this.cart[slot.kind].put(slot.solid, slot.x, 0, slot.z, slot.z + h);
+      const [lo, hi] = FxCheckpointFigure.HEIGHT;
+      const h        = lo + (hi - lo) * src.progress;
+      this.cart.put(slot.solid, slot.x, 0, slot.z, slot.z + h);
       slot.solid.sil.classList.toggle("dash", slot.state === "incompatible");
       HL.place(slot.led, this.P(slot.x, FxCheckpointFigure.CART[1], slot.z + h - 1.4));
       FxParts.set(slot.led, slot.state === "incompatible" ? "dot off" : src.report ? "dot" : "dot m");
@@ -3381,13 +2409,8 @@ class RoutingFigures {
   static CATALOG = {
     fleet:      RoutingFigures.entry(FxFleetFigure),
     recording:  RoutingFigures.entry(FxRecordingFigure),
-    heads:      RoutingFigures.entry(FxHeadsFigure),
     insert:     RoutingFigures.entry(FxInsertFigure),
-    disruption: RoutingFigures.entry(FxDisruptionFigure),
     diverge:    RoutingFigures.entry(FxDivergeFigure),
-    confusion:  RoutingFigures.entry(FxConfusionFigure),
-    terms:      RoutingFigures.entry(FxTermsFigure),
-    ranking:    RoutingFigures.entry(FxRankingFigure),
     plans:      RoutingFigures.entry(FxPlansFigure),
     checkpoint: RoutingFigures.entry(FxCheckpointFigure),
     training:   RoutingFigures.entry(FxTrainingFigure),
@@ -3400,15 +2423,10 @@ class RoutingFigures {
   static LABELS = {
     fleet:      "Vehicles lapping their routes around the depot, with the unassigned jobs waiting beside it.",
     recording:  "One film strip per agent lane, filling frame by frame as the episode records.",
-    heads:      "The three policy heads as columns of probability, with the chosen operator, vehicle and job.",
     insert:     "A job moving between the unassigned tray and a vehicle route.",
-    disruption: "A disruption arriving at the depot while the clock advances.",
-    diverge:    "The model and the teacher leaving the same road and ending at different rewards.",
-    confusion:  "Model operators against teacher operators as a three by three block of columns.",
-    terms:      "Reward terms ranked on a podium.",
-    ranking:    "Mean job rank on a staircase of priorities.",
-    plans:      "Two depots, the model plan on the left and the teacher plan on the right, each with a van lapping its route and stopping at the jobs it serves.",
-    checkpoint: "Checkpoints on a rack, lit when they load and carry a report.",
+    diverge:    "The model and greedy insertion leaving the same depot and ending at posts as tall as their returns, with one lamp lit per eighth of the scenarios the model wins.",
+    plans:      "Two depots, the model plan on the left and the greedy insertion plan on the right, each with a van lapping its route and stopping at as many jobs as its return earns.",
+    checkpoint: "Checkpoints on a rack, as tall as their training got, lit when they load and carry a report.",
     training:   "A training curve as a row of slats.",
     queue:      "Jobs on a belt through the running gate to the finished stack.",
     services:   "The console wired to the OSRM and VROOM towers.",

@@ -54,11 +54,10 @@ export class FigureState {
 
 export const EMPTY_FIGURES = {
   checkpoints: { name: "checkpoint", state: { slots: [], selected: null } },
-  report:      { name: "diverge", state: { rounds: 3, split: null, gap: 0, agree: null, teacher: false } },
+  report:      { name: "diverge", state: { gap: 0, wins: null, baseline: false } },
   events:      { name: "training", state: { values: Array(24).fill(null), best: null, live: false } },
   jobs:        { name: "queue", state: { running: 0, queued: 0, finished: 0, failed: 0 } },
   log:         { name: "terminal", state: null },
-  images:      { name: "riffle", state: null },
   files:       { name: "cabinet", state: null },
 };
 
