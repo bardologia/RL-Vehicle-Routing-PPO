@@ -1,0 +1,381 @@
+{
+ "scenario": {
+  "schema": "assignment-scenario-v1",
+  "depot": [
+   -46.63,
+   -23.55
+  ],
+  "vehicles": [
+   {
+    "id": 0,
+    "start": [
+     -46.66,
+     -23.57
+    ],
+    "capacity": 2
+   },
+   {
+    "id": 1,
+    "start": [
+     -46.6,
+     -23.5
+    ],
+    "capacity": 3
+   }
+  ],
+  "jobs": [
+   {
+    "id": 0,
+    "location": [
+     -46.64,
+     -23.56
+    ],
+    "service": 300
+   },
+   {
+    "id": 1,
+    "location": [
+     -46.65,
+     -23.58
+    ],
+    "service": 300
+   },
+   {
+    "id": 2,
+    "location": [
+     -46.67,
+     -23.59
+    ],
+    "service": 600
+   },
+   {
+    "id": 3,
+    "location": [
+     -46.9,
+     -23.9
+    ],
+    "service": 300
+   },
+   {
+    "id": 4,
+    "location": [
+     -46.61,
+     -23.52
+    ],
+    "service": 450
+   }
+  ],
+  "shift_seconds": 5400,
+  "depot_service": 120
+ },
+ "solution": {
+  "code": 0,
+  "summary": {
+   "cost": 2680,
+   "routes": 2,
+   "unassigned": 2,
+   "delivery": [
+    4
+   ],
+   "amount": [
+    4
+   ],
+   "pickup": [
+    4
+   ],
+   "setup": 0,
+   "service": 2130,
+   "duration": 2680,
+   "waiting_time": 0,
+   "priority": 0,
+   "distance": 26257,
+   "violations": []
+  },
+  "unassigned": [
+   {
+    "id": 3,
+    "location": [
+     -46.63,
+     -23.55
+    ],
+    "type": "delivery"
+   },
+   {
+    "id": 3,
+    "location": [
+     -46.9,
+     -23.9
+    ],
+    "type": "pickup"
+   }
+  ],
+  "routes": [
+   {
+    "vehicle": 0,
+    "cost": 1306,
+    "delivery": [
+     2
+    ],
+    "amount": [
+     2
+    ],
+    "pickup": [
+     2
+    ],
+    "setup": 0,
+    "service": 1140,
+    "duration": 1306,
+    "waiting_time": 0,
+    "priority": 0,
+    "distance": 12198,
+    "steps": [
+     {
+      "type": "start",
+      "location": [
+       -46.66,
+       -23.57
+      ],
+      "setup": 0,
+      "service": 0,
+      "waiting_time": 0,
+      "load": [
+       0
+      ],
+      "arrival": 0,
+      "duration": 0,
+      "violations": [],
+      "distance": 0
+     },
+     {
+      "type": "pickup",
+      "location": [
+       -46.67,
+       -23.59
+      ],
+      "id": 2,
+      "setup": 0,
+      "service": 600,
+      "waiting_time": 0,
+      "job": 2,
+      "load": [
+       1
+      ],
+      "arrival": 393,
+      "duration": 393,
+      "violations": [],
+      "distance": 3521
+     },
+     {
+      "type": "pickup",
+      "location": [
+       -46.65,
+       -23.58
+      ],
+      "id": 1,
+      "setup": 0,
+      "service": 300,
+      "waiting_time": 0,
+      "job": 1,
+      "load": [
+       2
+      ],
+      "arrival": 1409,
+      "duration": 809,
+      "violations": [],
+      "distance": 7084
+     },
+     {
+      "type": "delivery",
+      "location": [
+       -46.63,
+       -23.55
+      ],
+      "id": 2,
+      "setup": 0,
+      "service": 120,
+      "waiting_time": 0,
+      "job": 2,
+      "load": [
+       1
+      ],
+      "arrival": 2206,
+      "duration": 1306,
+      "violations": [],
+      "distance": 12198
+     },
+     {
+      "type": "delivery",
+      "location": [
+       -46.63,
+       -23.55
+      ],
+      "id": 1,
+      "setup": 0,
+      "service": 120,
+      "waiting_time": 0,
+      "job": 1,
+      "load": [
+       0
+      ],
+      "arrival": 2326,
+      "duration": 1306,
+      "violations": [],
+      "distance": 12198
+     },
+     {
+      "type": "end",
+      "location": [
+       -46.63,
+       -23.55
+      ],
+      "setup": 0,
+      "service": 0,
+      "waiting_time": 0,
+      "load": [
+       0
+      ],
+      "arrival": 2446,
+      "duration": 1306,
+      "violations": [],
+      "distance": 12198
+     }
+    ],
+    "violations": [],
+    "geometry": "|oznCngx{GjBfBNNHHFFNNl@h@BBDD@@DDDDtArANJNPtBrBTDVDNDHHpAzAhBtB@@DFJJ|AdBLPLJ|AjBHFJL|AhBLNRRJM~CkDvA{A`@e@HIHKxB_C\\_@~@aAbAeAPQZ]l@s@HGRMPKXQ^Q`@TZPPPPZJP|@`Br@bAz@dAJLNLB@p@LR@L@bAF|AJH?bBLpAHxBPB@bCNrBN`AHhCRlAFdCPl@F`@BRBrDXv@Dt@DvAH~Fb@tBNx@Fp@FyB|GAACAA@C@A@AB?B@BBBsAfE}@pCSj@q@lBYx@CAE?CBCB?B?D@DB@?BCDw@|Ba@lAA?C?C@A@CB?B?B@B?B@FcAfDo@vBEJSCgCi@u@O[GMEi@KaB[[IOCwEuAOGQQMKOOSKQGYGOEUG_Bc@u@SYa@GKOUKOa@m@Sg@KSw@}AISGKCEm@mAUg@]q@[q@MWGKMYKQGMEKOY_@w@CGOYEIMWm@mACEIQEKCCoAiCa@{@MW]u@MS[s@MWKUe@_A{A_DWi@a@{@Q]MW]q@OYIQMQq@aAACg@o@HKpAuANODEJIy@yAGKCKHEFEFIrAmD`AkC`CqGJWO[GMq@}Aw@iBaDiHi@oAe@cAEMw@cBqAwCa@o@a@m@XFTBp@Dh@BJ?tBJJ@d@Bn@BH@V?\\CLCPEZMNIZU@ALMJI`@a@BCY_@Ya@SYGIFHRXX`@X^CBa@`@KHMLA@[TOH[LQDMB]BW?IAo@Ce@CKAuBKK?i@Cq@EUCYGWk@kAsBKQMQoByC_AqAKQKQGUOk@iA}DCKg@_BW_AGQEMEMe@_BgAuDSq@CMEKCKGQSs@Oe@CIMc@CKIU}@{CGOEKCMGOEQUu@CEKIHS@ELe@bA_E?AFEFKDGDEDEDCPIf@HJFBBDDBDBDBJ@NAFCFEFIFMB{AGI?_@AkCM}@EoGQ]AYAM@C?KBQFgAEyHWkBIoAC{A@uCFmABk@@YAm@Ao@Eg@Gc@GsAWm@Kw@KwAQaAKoBQi@Cg@A}AMw@IeASm@QgA_@gAi@gAo@_Ak@_Ag@KE{C}@cDcAyDiAoBk@ME[Mk@g@cAy@aAo@e@SaAW_AK{BE_BEQ?u@@[AMAKEGEAAMYMCQaAI_@Km@K_@AUj@gBFSDMRo@FUHULc@\\kAFe@BU_@OuAi@WKGCGCWKe@SmAe@{@]KEi@SGGGIEGEGQa@o@sBc@wAm@kBb@UZO????"
+   },
+   {
+    "vehicle": 1,
+    "cost": 1374,
+    "delivery": [
+     2
+    ],
+    "amount": [
+     2
+    ],
+    "pickup": [
+     2
+    ],
+    "setup": 0,
+    "service": 990,
+    "duration": 1374,
+    "waiting_time": 0,
+    "priority": 0,
+    "distance": 14059,
+    "steps": [
+     {
+      "type": "start",
+      "location": [
+       -46.6,
+       -23.5
+      ],
+      "setup": 0,
+      "service": 0,
+      "waiting_time": 0,
+      "load": [
+       0
+      ],
+      "arrival": 0,
+      "duration": 0,
+      "violations": [],
+      "distance": 0
+     },
+     {
+      "type": "pickup",
+      "location": [
+       -46.61,
+       -23.52
+      ],
+      "id": 4,
+      "setup": 0,
+      "service": 450,
+      "waiting_time": 0,
+      "job": 4,
+      "load": [
+       1
+      ],
+      "arrival": 358,
+      "duration": 358,
+      "violations": [],
+      "distance": 3307
+     },
+     {
+      "type": "pickup",
+      "location": [
+       -46.64,
+       -23.56
+      ],
+      "id": 0,
+      "setup": 0,
+      "service": 300,
+      "waiting_time": 0,
+      "job": 0,
+      "load": [
+       2
+      ],
+      "arrival": 1541,
+      "duration": 1091,
+      "violations": [],
+      "distance": 11644
+     },
+     {
+      "type": "delivery",
+      "location": [
+       -46.63,
+       -23.55
+      ],
+      "id": 0,
+      "setup": 0,
+      "service": 120,
+      "waiting_time": 0,
+      "job": 0,
+      "load": [
+       1
+      ],
+      "arrival": 2124,
+      "duration": 1374,
+      "violations": [],
+      "distance": 14059
+     },
+     {
+      "type": "delivery",
+      "location": [
+       -46.63,
+       -23.55
+      ],
+      "id": 4,
+      "setup": 0,
+      "service": 120,
+      "waiting_time": 0,
+      "job": 4,
+      "load": [
+       0
+      ],
+      "arrival": 2244,
+      "duration": 1374,
+      "violations": [],
+      "distance": 14059
+     },
+     {
+      "type": "end",
+      "location": [
+       -46.63,
+       -23.55
+      ],
+      "setup": 0,
+      "service": 0,
+      "waiting_time": 0,
+      "load": [
+       0
+      ],
+      "arrival": 2364,
+      "duration": 1374,
+      "violations": [],
+      "distance": 14059
+     }
+    ],
+    "violations": [],
+    "geometry": "zylnCtpl{GPIHNLVLTFLDJVf@@BBDBDPCDAtC[NC^EtAQHAZENCPETK^O|@]|@]p@UBAD?D?D@n@XRJl@XLDJFfEfBt@Zz@ZJDXLjBv@F@JFND@@\\JREFCjAq@LINIJGFGDEFMh@cBZaA??@GDOPH`Ad@B@JDNH@@z@b@RJx@`@TJPHVJ^PHDjAj@tCrAbAh@zBhAr@\\XNFBLHt@\\dAh@RJJDDBVLpAn@xDfBj@V|BfAJFPHPH`ClANHNH@?x@`@fCnALH|@`@dD`B~BjATJnB~@`Ad@LFb@NNNPF`@J`ATXHRF^HNDHBJDHFHFHLJx@Fh@Bd@BXBfA?x@]`@EBIF[He@TeAh@i@Zi@V_@JU@s@?O?QAUA]GM@WI}@]aA[GCQGOEyE}AICcAa@OIKMGMGKUg@]_@c@We@MMAMASCUHGBKFGJEJITLVJPZ^`@Vd@Lf@Ff@CZATBpC~@jCx@\\LPFvAf@dBl@F@HPRNVR\\\\NNLR\\l@FNFLLZh@zANf@@LANI^GZ_A|AEFSZSZKRcB|BaAzAc@t@kApBKXq@zAWp@}@hCMf@WfAMv@CPCREl@Ej@A^AVAb@Cz@C|@?h@BjAD|AF`AVjBj@nEHj@HjABh@@j@?j@GtCGnBE`BEbACjAAlA?tACrAAn@Ad@?RARCh@Ed@IfAO`BEn@Cd@CvAETCPCXKPKJOFOBOAKCMGGIGOCS?I@IBI@GHMLKNE`@IH@tAH`@BzAJfBNL?L@`A?D?`BB\\B`@Bn@DfBR`@DB?t@LF?~@Lz@Hn@F^DH@\\DPHHBJDNBRDz@NB?JBF@dAHVBv@FV?tAJhAHVBTBzAN\\I^DrCTrADh@BLHnATD?RDn@LF@hFhArAXXFxAZtE~@NBJBzFpAD@B?ZCF@vAP\\ELBTD|Bd@^FL@f@DrADF@z@BB?n@BX@nCHfGV|BJlFZp@DRFb@NPJd@`@l@VXRj@^HDDBrEnCh@XfB|@jOrIRL~@h@xDxBf@Vj@Tl@PPDV?ZG^Kj@Wx@a@x@a@bB{@h@]lCcBxAcAb@Ub@O`@MTE~@O~@E~@ApALtAXj@JhA\\hAZ~@b@bAVpBj@n@RbBj@dDfAfD`ABF`At@nBtAfAr@j@\\vBz@Gd@a@zCCTG^ABk@fDCPIHMNo@v@ON_Au@WUGE_@[a@[e@a@sBaBQOKKkCsBo@i@WSAAOMk@e@q@k@YUYSMIKEm@WA?YM[OMEGCOI_Ac@k@WmAk@m@YSIGCECoB}@_@SaCgAQIMGW]ACIg@QaAIa@c@_CWmAQaAI_@Km@K_@AUj@gBFSDMRo@FUHULc@\\kAFe@BU_@OuAi@WKGCGCWKe@SmAe@{@]KEi@SGGGIEGEGQa@o@sBc@wAm@kBb@UZO????"
+   }
+  ]
+ }
+}

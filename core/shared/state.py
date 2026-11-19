@@ -1,177 +1,171 @@
+"""Schema of the assignment-v1 task: retrieval jobs, vehicles, scenarios and the VROOM routes serving them."""
+
 from dataclasses import dataclass, field
-from typing import Dict, Iterator, List, Optional, Set, Tuple
-
-
-DELIVERY_ID_OFFSET = 10_000_000
-DROP_JOB_ID_OFFSET = 20_000_000
+from typing      import Dict, List, Optional, Set, Tuple
 
 
 @dataclass
 class Job:
-    id          : int
-    location    : Tuple[float, float]
-    kind        : str = "support"
-    service     : int = 300
-    setup       : int = 0
-    amount      : int = 0
-    priority    : int = 1
-    description : str = ""
+    """One retrieval job: pick up a bike at `location` and deliver it to the depot.
 
-    def vroom_payload(self) -> Dict:
-        return {
-            "id"          : int(self.id),
-            "location"    : [float(self.location[0]), float(self.location[1])],
-            "setup"       : int(self.setup),
-            "service"     : int(self.service),
-            "delivery"    : [int(self.amount)],
-            "priority"    : int(self.priority),
-            "description" : self.description,
-        }
+    Attributes:
+        id       : Job identifier, equal to the job's position in the scenario's presentation order.
+        location : Pickup point as (longitude, latitude) in degrees.
+        service  : Pickup service time in seconds.
+    """
+
+    id       : int
+    location : Tuple[float, float]
+    service  : int
 
     def shipment_payload(self, depot: Tuple[float, float], depot_service: int) -> Dict:
+        """Return the VROOM shipment that picks the bike up here and delivers it to `depot`; pickup and delivery share the job id."""
         return {
-            "amount"   : [int(self.amount)],
-            "priority" : int(self.priority),
-            "pickup"   : {
-                "id"       : int(self.id),
-                "location" : [float(self.location[0]), float(self.location[1])],
-                "setup"    : int(self.setup),
-                "service"  : int(self.service),
-            },
-            "delivery" : {
-                "id"       : int(self.id) + DELIVERY_ID_OFFSET,
-                "location" : [float(depot[0]), float(depot[1])],
-                "service"  : int(depot_service),
-            },
+            "amount"   : [1],
+            "pickup"   : {"id": int(self.id), "location": [float(self.location[0]), float(self.location[1])], "service": int(self.service)},
+            "delivery" : {"id": int(self.id), "location": [float(depot[0]), float(depot[1])], "service": int(depot_service)},
         }
 
     def to_dict(self) -> Dict:
-        return {
-            "id"          : int(self.id),
-            "location"    : [float(self.location[0]), float(self.location[1])],
-            "kind"        : self.kind,
-            "service"     : int(self.service),
-            "setup"       : int(self.setup),
-            "amount"      : int(self.amount),
-            "priority"    : int(self.priority),
-            "description" : self.description,
-        }
+        """Return the job as a JSON-ready dict."""
+        return {"id": int(self.id), "location": [float(self.location[0]), float(self.location[1])], "service": int(self.service)}
 
     @classmethod
     def from_dict(cls, data: Dict) -> "Job":
-        return cls(
-            id          = int(data["id"]),
-            location    = (float(data["location"][0]), float(data["location"][1])),
-            kind        = data["kind"],
-            service     = int(data["service"]),
-            setup       = int(data["setup"]),
-            amount      = int(data["amount"]),
-            priority    = int(data["priority"]),
-            description = data["description"],
-        )
+        """Rebuild a job written by `to_dict`."""
+        return cls(id=int(data["id"]), location=(float(data["location"][0]), float(data["location"][1])), service=int(data["service"]))
 
 
 @dataclass
 class Vehicle:
-    id              : int
-    start           : Tuple[float, float]
-    capacity        : int = 1
-    onboard         : int = 0
-    speed_factor    : float = 1.0
-    time_window     : Tuple[int, int] = (8 * 3600, 20 * 3600)
-    progress_credit : int = 0
-    description     : str = ""
+    """One vehicle: it leaves `start` at time 0 and ends its shift at the depot.
 
-    def working_clock(self, clock: Optional[int]) -> Optional[int]:
-        return None if clock is None else int(clock) - int(self.progress_credit)
+    Attributes:
+        id       : Vehicle identifier, equal to the vehicle's position in the scenario.
+        start    : Start location as (longitude, latitude) in degrees.
+        capacity : Number of bikes the vehicle carries before it must return to the depot.
+    """
 
-    def vroom_payload(self, clock: Optional[int] = None) -> Dict:
-        clock        = self.working_clock(clock)
-        window_end   = int(self.time_window[1])
-        window_start = int(self.time_window[0]) if clock is None else min(max(int(clock), int(self.time_window[0])), window_end)
+    id       : int
+    start    : Tuple[float, float]
+    capacity : int
 
+    def vroom_payload(self, depot: Tuple[float, float], shift_seconds: int) -> Dict:
+        """Return the VROOM vehicle that starts here, ends at `depot` and works inside [0, shift_seconds]."""
         return {
-            "id"              : int(self.id),
-            "start"           : [float(self.start[0]), float(self.start[1])],
-            "capacity"        : [int(self.capacity)],
-            "skills"          : [int(self.id) + 1],
-            "time_window"     : [window_start, window_end],
-            "speed_factor"    : float(self.speed_factor),
-            "description"     : self.description,
-        }
-
-    def drop_payload(self, depot: Tuple[float, float], depot_service: int) -> Dict:
-        return {
-            "id"       : DROP_JOB_ID_OFFSET + int(self.id),
-            "location" : [float(depot[0]), float(depot[1])],
-            "service"  : int(depot_service),
-            "delivery" : [int(self.onboard)],
-            "skills"   : [int(self.id) + 1],
-            "priority" : 100,
+            "id"          : int(self.id),
+            "start"       : [float(self.start[0]), float(self.start[1])],
+            "end"         : [float(depot[0]), float(depot[1])],
+            "capacity"    : [int(self.capacity)],
+            "time_window" : [0, int(shift_seconds)],
         }
 
     def to_dict(self) -> Dict:
-        return {
-            "id"              : int(self.id),
-            "start"           : [float(self.start[0]), float(self.start[1])],
-            "capacity"        : int(self.capacity),
-            "onboard"         : int(self.onboard),
-            "speed_factor"    : float(self.speed_factor),
-            "time_window"     : [int(self.time_window[0]), int(self.time_window[1])],
-            "progress_credit" : int(self.progress_credit),
-            "description"     : self.description,
-        }
+        """Return the vehicle as a JSON-ready dict."""
+        return {"id": int(self.id), "start": [float(self.start[0]), float(self.start[1])], "capacity": int(self.capacity)}
 
     @classmethod
     def from_dict(cls, data: Dict) -> "Vehicle":
+        """Rebuild a vehicle written by `to_dict`."""
+        return cls(id=int(data["id"]), start=(float(data["start"][0]), float(data["start"][1])), capacity=int(data["capacity"]))
+
+
+@dataclass
+class Scenario:
+    """One assignment-v1 problem: a depot, the fleet and the retrieval jobs in presentation order.
+
+    Attributes:
+        depot         : Depot location as (longitude, latitude) in degrees.
+        vehicles      : Fleet, vehicle i carrying id i.
+        jobs          : Retrieval jobs in presentation order, job i carrying id i.
+        shift_seconds : Shift window [0, shift_seconds] shared by every vehicle, in seconds.
+        depot_service : Service time of one bike delivery at the depot, in seconds.
+    """
+
+    SCHEMA = "assignment-scenario-v1"
+
+    depot         : Tuple[float, float]
+    vehicles      : List[Vehicle]
+    jobs          : List[Job]
+    shift_seconds : int
+    depot_service : int
+
+    def __post_init__(self):
+        """Refuse a scenario whose vehicle or job ids differ from their positions."""
+        if [vehicle.id for vehicle in self.vehicles] != list(range(len(self.vehicles))):
+            raise ValueError(f"Vehicle ids must be 0..{len(self.vehicles) - 1} in order, got {[vehicle.id for vehicle in self.vehicles]}")
+        if [job.id for job in self.jobs] != list(range(len(self.jobs))):
+            raise ValueError(f"Job ids must be 0..{len(self.jobs) - 1} in order, got {[job.id for job in self.jobs]}")
+
+    def to_dict(self) -> Dict:
+        """Return the scenario as a JSON-ready dict tagged with its schema."""
+        return {
+            "schema"        : self.SCHEMA,
+            "depot"         : [float(self.depot[0]), float(self.depot[1])],
+            "vehicles"      : [vehicle.to_dict() for vehicle in self.vehicles],
+            "jobs"          : [job.to_dict() for job in self.jobs],
+            "shift_seconds" : int(self.shift_seconds),
+            "depot_service" : int(self.depot_service),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict) -> "Scenario":
+        """Rebuild a scenario written by `to_dict`.
+
+        Raises:
+            ValueError : When the payload carries another schema.
+        """
+        if data["schema"] != cls.SCHEMA:
+            raise ValueError(f"Unsupported scenario schema: {data['schema']!r}")
+
         return cls(
-            id              = int(data["id"]),
-            start           = (float(data["start"][0]), float(data["start"][1])),
-            capacity        = int(data["capacity"]),
-            onboard         = int(data["onboard"]),
-            speed_factor    = float(data["speed_factor"]),
-            time_window     = (int(data["time_window"][0]), int(data["time_window"][1])),
-            progress_credit = int(data["progress_credit"]),
-            description     = data["description"],
+            depot         = (float(data["depot"][0]), float(data["depot"][1])),
+            vehicles      = [Vehicle.from_dict(vehicle) for vehicle in data["vehicles"]],
+            jobs          = [Job.from_dict(job) for job in data["jobs"]],
+            shift_seconds = int(data["shift_seconds"]),
+            depot_service = int(data["depot_service"]),
         )
 
 
 @dataclass
 class Stop:
-    job_id   : int
-    location : Tuple[float, float]
-    kind     : str = "job"
-    arrival  : int = 0
-    duration : int = 0
-    setup    : int = 0
-    service  : int = 0
-    load     : int = 0
+    """One VROOM step between the route's start and end.
 
-    @property
-    def completion(self) -> int:
-        return int(self.arrival) + int(self.setup) + int(self.service)
+    Attributes:
+        job_id   : Job whose bike is picked up or delivered.
+        kind     : "pickup" at the job location or "delivery" at the depot.
+        location : Step location as (longitude, latitude) in degrees.
+        arrival  : Arrival time in seconds after the shift start.
+        service  : Service time spent at the step, in seconds.
+        load     : Bikes on board after the step.
+    """
+
+    job_id   : int
+    kind     : str
+    location : Tuple[float, float]
+    arrival  : int
+    service  : int
+    load     : int
 
     def to_dict(self) -> Dict:
+        """Return the stop as a JSON-ready dict."""
         return {
             "job_id"   : int(self.job_id),
-            "location" : [float(self.location[0]), float(self.location[1])],
             "kind"     : self.kind,
+            "location" : [float(self.location[0]), float(self.location[1])],
             "arrival"  : int(self.arrival),
-            "duration" : int(self.duration),
-            "setup"    : int(self.setup),
             "service"  : int(self.service),
             "load"     : int(self.load),
         }
 
     @classmethod
     def from_dict(cls, data: Dict) -> "Stop":
+        """Rebuild a stop written by `to_dict`."""
         return cls(
             job_id   = int(data["job_id"]),
-            location = (float(data["location"][0]), float(data["location"][1])),
             kind     = data["kind"],
+            location = (float(data["location"][0]), float(data["location"][1])),
             arrival  = int(data["arrival"]),
-            duration = int(data["duration"]),
-            setup    = int(data["setup"]),
             service  = int(data["service"]),
             load     = int(data["load"]),
         )
@@ -179,277 +173,184 @@ class Stop:
 
 @dataclass
 class Route:
-    vehicle_id   : int
-    stops        : List[Stop] = field(default_factory=list)
-    start        : Optional[Tuple[float, float]] = None
-    end          : Optional[Tuple[float, float]] = None
-    cost         : int = 0
-    duration     : int = 0
-    service      : int = 0
-    waiting_time : int = 0
-    distance     : int = 0
-    geometry     : Optional[str] = None
+    """The VROOM route of one vehicle.
+
+    Attributes:
+        vehicle_id : Vehicle that drives the route.
+        stops      : Pickups and depot deliveries in driving order.
+        start      : Start location as (longitude, latitude) in degrees.
+        end        : End location (the depot) as (longitude, latitude) in degrees.
+        cost       : VROOM cost, equal to the travel duration in seconds.
+        duration   : Travel duration in seconds.
+        service    : Summed service time of all stops in seconds.
+        finish     : Arrival time at the depot that ends the route, in seconds after the shift start.
+        geometry   : Encoded polyline of the driven path, present only when geometry was requested.
+        distance   : Driven distance in metres, present only when geometry was requested.
+    """
+
+    vehicle_id : int
+    stops      : List[Stop]
+    start      : Tuple[float, float]
+    end        : Tuple[float, float]
+    cost       : int
+    duration   : int
+    service    : int
+    finish     : int
+    geometry   : Optional[str] = None
+    distance   : Optional[int] = None
 
     @property
     def job_ids(self) -> List[int]:
-        return [stop.job_id for stop in self.stops if stop.kind in ("job", "pickup")]
-
-    @property
-    def locations(self) -> List[Tuple[float, float]]:
-        points = []
-        if self.start is not None:
-            points.append(self.start)
-        points.extend(stop.location for stop in self.stops)
-        if self.end is not None:
-            points.append(self.end)
-        return points
+        """Return the ids of the jobs picked up, in pickup order."""
+        return [stop.job_id for stop in self.stops if stop.kind == "pickup"]
 
     def to_dict(self) -> Dict:
+        """Return the route as a JSON-ready dict."""
         return {
-            "vehicle_id"   : int(self.vehicle_id),
-            "stops"        : [stop.to_dict() for stop in self.stops],
-            "start"        : list(self.start) if self.start is not None else None,
-            "end"          : list(self.end) if self.end is not None else None,
-            "cost"         : int(self.cost),
-            "duration"     : int(self.duration),
-            "service"      : int(self.service),
-            "waiting_time" : int(self.waiting_time),
-            "distance"     : int(self.distance),
-            "geometry"     : self.geometry,
+            "vehicle_id" : int(self.vehicle_id),
+            "stops"      : [stop.to_dict() for stop in self.stops],
+            "start"      : [float(self.start[0]), float(self.start[1])],
+            "end"        : [float(self.end[0]), float(self.end[1])],
+            "cost"       : int(self.cost),
+            "duration"   : int(self.duration),
+            "service"    : int(self.service),
+            "finish"     : int(self.finish),
+            "geometry"   : self.geometry,
+            "distance"   : self.distance,
         }
 
     @classmethod
     def from_dict(cls, data: Dict) -> "Route":
+        """Rebuild a route written by `to_dict`."""
         return cls(
-            vehicle_id   = int(data["vehicle_id"]),
-            stops        = [Stop.from_dict(stop) for stop in data["stops"]],
-            start        = tuple(data["start"]) if data["start"] is not None else None,
-            end          = tuple(data["end"]) if data["end"] is not None else None,
-            cost         = int(data["cost"]),
-            duration     = int(data["duration"]),
-            service      = int(data["service"]),
-            waiting_time = int(data["waiting_time"]),
-            distance     = int(data["distance"]),
-            geometry     = data["geometry"],
+            vehicle_id = int(data["vehicle_id"]),
+            stops      = [Stop.from_dict(stop) for stop in data["stops"]],
+            start      = (float(data["start"][0]), float(data["start"][1])),
+            end        = (float(data["end"][0]), float(data["end"][1])),
+            cost       = int(data["cost"]),
+            duration   = int(data["duration"]),
+            service    = int(data["service"]),
+            finish     = int(data["finish"]),
+            geometry   = data["geometry"],
+            distance   = data["distance"],
         )
 
     @classmethod
-    def from_vroom(cls, route: Dict) -> "Route":
-        start = None
-        end   = None
-        stops = []
+    def from_vroom(cls, route: Dict, geometry: bool) -> "Route":
+        """Parse one route of a VROOM solution.
 
-        for step in route.get("steps") or []:
-            step_type = step.get("type")
-            location  = tuple(map(float, step["location"])) if step.get("location") else None
+        Args:
+            route    : One entry of the solution's "routes" list.
+            geometry : Whether the request asked for geometry, so the route carries "geometry" and "distance".
 
-            if step_type == "start":
-                start = location
-            elif step_type == "end":
-                end = location
-            elif step_type in ("job", "pickup", "delivery") and location is not None:
-                load    = step.get("load") or [0]
-                step_id = int(step.get("job", step.get("id")))
-
-                if step_type == "pickup":
-                    kind, job_id = "pickup", step_id
-                elif step_type == "delivery":
-                    kind, job_id = "delivery", step_id - DELIVERY_ID_OFFSET
-                elif step_id >= DROP_JOB_ID_OFFSET:
-                    kind, job_id = "delivery", step_id
-                else:
-                    kind, job_id = "job", step_id
-
-                stops.append(
-                    Stop(
-                        job_id   = job_id,
-                        location = location,
-                        kind     = kind,
-                        arrival  = int(step.get("arrival", 0)),
-                        duration = int(step.get("duration", 0)),
-                        setup    = int(step.get("setup", 0)),
-                        service  = int(step.get("service", 0)),
-                        load     = int(load[0]),
-                    )
-                )
+        Returns:
+            The parsed route.
+        """
+        steps = route["steps"]
+        stops = [
+            Stop(
+                job_id   = int(step["id"]),
+                kind     = step["type"],
+                location = (float(step["location"][0]), float(step["location"][1])),
+                arrival  = int(step["arrival"]),
+                service  = int(step["service"]),
+                load     = int(step["load"][0]),
+            )
+            for step in steps
+            if step["type"] in ("pickup", "delivery")
+        ]
 
         return cls(
-            vehicle_id   = int(route["vehicle"]),
-            stops        = stops,
-            start        = start,
-            end          = end,
-            cost         = int(route.get("cost", 0)),
-            duration     = int(route.get("duration", 0)),
-            service      = int(route.get("service", 0)),
-            waiting_time = int(route.get("waiting_time", 0)),
-            distance     = int(route.get("distance", 0)),
-            geometry     = route.get("geometry"),
+            vehicle_id = int(route["vehicle"]),
+            stops      = stops,
+            start      = (float(steps[0]["location"][0]), float(steps[0]["location"][1])),
+            end        = (float(steps[-1]["location"][0]), float(steps[-1]["location"][1])),
+            cost       = int(route["cost"]),
+            duration   = int(route["duration"]),
+            service    = int(route["service"]),
+            finish     = int(steps[-1]["arrival"]),
+            geometry   = route["geometry"] if geometry else None,
+            distance   = int(route["distance"]) if geometry else None,
         )
 
 
 class RoutingState:
+    """The routes of a plan, one per used vehicle, and the jobs left unassigned.
+
+    Attributes:
+        routes         : Route of every vehicle that serves at least one job, keyed by vehicle id.
+        unassigned_ids : Ids of the jobs no route serves.
+    """
+
+    SCHEMA = "assignment-state-v1"
+
     def __init__(self, routes: Optional[List[Route]] = None, unassigned_ids: Optional[Set[int]] = None):
-        self.routes         = list(routes or [])
+        """Hold the given routes, keyed by their vehicle id, and the unassigned job ids."""
+        self.routes         = {route.vehicle_id: route for route in routes or []}
         self.unassigned_ids = set(unassigned_ids or ())
 
     @property
-    def num_routes(self) -> int:
-        return len(self.routes)
-
-    @property
-    def num_unassigned(self) -> int:
-        return len(self.unassigned_ids)
-
-    @property
     def cost(self) -> int:
-        return sum(route.cost for route in self.routes)
+        """Return the summed route cost, equal to the total travel duration in seconds."""
+        return sum(route.cost for route in self.routes.values())
 
     @property
-    def duration(self) -> int:
-        return sum(route.duration for route in self.routes)
-
-    @property
-    def service(self) -> int:
-        return sum(route.service for route in self.routes)
-
-    @property
-    def distance(self) -> int:
-        return sum(route.distance for route in self.routes)
-
-    @property
-    def waiting_time(self) -> int:
-        return sum(route.waiting_time for route in self.routes)
-
-    @property
-    def assigned_job_ids(self) -> Set[int]:
-        return {stop.job_id for route in self.routes for stop in route.stops if stop.kind in ("job", "pickup")}
-
-    @property
-    def vehicle_ids_with_routes(self) -> Set[int]:
-        return {route.vehicle_id for route in self.routes}
+    def assignment(self) -> Dict[int, int]:
+        """Return the vehicle id serving each assigned job, keyed by job id."""
+        return {job_id: route.vehicle_id for route in self.routes.values() for job_id in route.job_ids}
 
     def route_of_vehicle(self, vehicle_id: int) -> Optional[Route]:
-        for route in self.routes:
-            if route.vehicle_id == vehicle_id:
-                return route
-        return None
+        """Return the route of the vehicle, or None when it serves no job."""
+        return self.routes.get(vehicle_id)
 
-    def route_of_job(self, job_id: int) -> Optional[Route]:
-        for route in self.routes:
-            if job_id in route.job_ids:
-                return route
-        return None
+    def replace_route(self, route: Route) -> None:
+        """Make `route` the route of its vehicle."""
+        self.routes[route.vehicle_id] = route
 
-    def add_unassigned(self, job_ids: Set[int]) -> None:
-        self.unassigned_ids |= set(job_ids)
-
-    def replace_route(self, new_route: Route) -> None:
-        previous    = self.route_of_vehicle(new_route.vehicle_id)
-        new_job_ids = set(new_route.job_ids)
-        displaced   = set(previous.job_ids) - new_job_ids if previous is not None else set()
-
-        self.routes = [route for route in self.routes if route.vehicle_id != new_route.vehicle_id]
-        if new_route.stops:
-            self.routes.append(new_route)
-
-        self.unassigned_ids -= new_job_ids
-        self.unassigned_ids |= displaced
-
-    def discard_unassigned(self, job_ids: Set[int]) -> None:
-        self.unassigned_ids -= set(job_ids)
-
-    def remove_vehicles(self, vehicle_ids: Set[int]) -> Set[int]:
-        orphaned = {job_id for route in self.routes if route.vehicle_id in vehicle_ids for job_id in route.job_ids}
-
-        self.routes = [route for route in self.routes if route.vehicle_id not in vehicle_ids]
-        return orphaned
+    def mark_unassigned(self, job_id: int) -> None:
+        """Record that no route serves the job."""
+        self.unassigned_ids.add(int(job_id))
 
     def copy(self) -> "RoutingState":
-        return RoutingState(
-            routes         = list(self.routes),
-            unassigned_ids = set(self.unassigned_ids),
-        )
+        """Return a state with its own route table and unassigned set; the Route objects are shared."""
+        return RoutingState(routes=list(self.routes.values()), unassigned_ids=set(self.unassigned_ids))
 
     def to_payload(self) -> Dict:
+        """Return the state as a JSON-ready dict tagged with its schema, routes ordered by vehicle id."""
         return {
-            "schema"     : "routing-state-v2",
-            "routes"     : [route.to_dict() for route in self.routes],
+            "schema"     : self.SCHEMA,
+            "routes"     : [self.routes[vehicle_id].to_dict() for vehicle_id in sorted(self.routes)],
             "unassigned" : sorted(self.unassigned_ids),
         }
 
     @classmethod
     def from_payload(cls, payload: Dict) -> "RoutingState":
-        if payload.get("schema") != "routing-state-v2":
-            raise ValueError(f"Unsupported state payload schema: {payload.get('schema')!r}")
+        """Rebuild a state written by `to_payload`.
 
-        return cls(
-            routes         = [Route.from_dict(route) for route in payload["routes"]],
-            unassigned_ids = set(payload["unassigned"]),
-        )
+        Raises:
+            ValueError : When the payload carries another schema.
+        """
+        if payload["schema"] != cls.SCHEMA:
+            raise ValueError(f"Unsupported state payload schema: {payload['schema']!r}")
+
+        return cls(routes=[Route.from_dict(route) for route in payload["routes"]], unassigned_ids=set(payload["unassigned"]))
 
     @classmethod
-    def from_vroom(cls, solution: Dict) -> "RoutingState":
-        routes = [Route.from_vroom(route) for route in solution.get("routes") or []]
+    def from_vroom(cls, solution: Dict, geometry: bool) -> "RoutingState":
+        """Parse a VROOM solution; an unassigned shipment is listed once although VROOM reports its pickup and its delivery.
 
-        unassigned_ids = set()
-        for entry in solution.get("unassigned") or []:
-            if entry.get("id") is None:
-                continue
+        Args:
+            solution : VROOM response body with "routes" and "unassigned".
+            geometry : Whether the request asked for geometry.
 
-            entry_id = int(entry["id"])
-            if entry_id >= DROP_JOB_ID_OFFSET:
-                continue
-            if entry_id >= DELIVERY_ID_OFFSET:
-                entry_id -= DELIVERY_ID_OFFSET
-
-            unassigned_ids.add(entry_id)
-
-        return cls(routes=routes, unassigned_ids=unassigned_ids)
+        Returns:
+            The parsed state.
+        """
+        return cls(
+            routes         = [Route.from_vroom(route, geometry) for route in solution["routes"]],
+            unassigned_ids = {int(entry["id"]) for entry in solution["unassigned"]},
+        )
 
     def __repr__(self) -> str:
-        return f"RoutingState(routes={self.num_routes}, unassigned={self.num_unassigned}, cost={self.cost})"
-
-
-class EntityPool:
-    def __init__(self, items=None):
-        self._items = list(items or [])
-        self._reindex()
-
-    @property
-    def ids(self) -> List[int]:
-        return [item.id for item in self._items]
-
-    def contains(self, item_id: int) -> bool:
-        return item_id in self._index_by_id
-
-    def by_id(self, item_id: int):
-        return self._items[self._index_by_id[item_id]]
-
-    def index_of(self, item_id: int) -> Optional[int]:
-        return self._index_by_id.get(item_id)
-
-    def next_id(self) -> int:
-        return max(self._index_by_id) + 1 if self._index_by_id else 0
-
-    def add(self, items) -> None:
-        self._items.extend(items)
-        self._reindex()
-
-    def remove(self, item_ids: Set[int]) -> None:
-        self._items = [item for item in self._items if item.id not in item_ids]
-        self._reindex()
-
-    def _reindex(self) -> None:
-        self._index_by_id = {item.id: index for index, item in enumerate(self._items)}
-
-    def sample_ids(self, count: int, rng) -> List[int]:
-        return rng.sample(self.ids, count)
-
-    def __len__(self) -> int:
-        return len(self._items)
-
-    def __iter__(self) -> Iterator:
-        return iter(self._items)
-
-    def __getitem__(self, index: int):
-        return self._items[index]
+        """Return a one-line summary with the route count, the unassigned count and the cost."""
+        return f"RoutingState(routes={len(self.routes)}, unassigned={len(self.unassigned_ids)}, cost={self.cost})"

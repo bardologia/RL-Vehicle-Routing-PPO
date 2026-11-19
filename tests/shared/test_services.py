@@ -1,10 +1,9 @@
 import pytest
+from requests.exceptions import ConnectionError as RequestsConnectionError
 
-import core.shared.services as services_module
-
-from core.shared import RoutingState
+from core.shared import RoutingState, Scenario
 from core.shared.services import VroomClient
-from tests.conftest import CapturingLogger, load_fixture, make_jobs, make_vehicles
+from tests.conftest import CapturingLogger, load_fixture, make_scenario
 
 
 class FakeResponse:
@@ -14,212 +13,167 @@ class FakeResponse:
         self.text        = text
 
     def json(self):
+        if self._payload is None:
+            raise ValueError("no JSON body")
         return self._payload
 
-    def raise_for_status(self):
-        if self.status_code != 200:
-            raise RuntimeError(f"status {self.status_code}")
+
+class FakeSession:
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.calls   = []
+
+    def post(self, url, json=None, timeout=None):
+        self.calls.append((url, json))
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
 
-def test_vroom_solve_posts_full_payload_shape(cpu_config, monkeypatch):
-    captured = {}
+def solved():
+    return FakeResponse(200, payload=load_fixture("vroom_shipments_solution")["solution"])
 
-    def fake_post(url, json=None, timeout=None):
-        captured["url"]     = url
-        captured["payload"] = json
-        return FakeResponse(200, payload=load_fixture("vroom_solution_small"))
 
-    monkeypatch.setattr(services_module.requests, "post", fake_post)
+def fixture_scenario():
+    return Scenario.from_dict(load_fixture("vroom_shipments_solution")["scenario"])
 
-    client = VroomClient(cpu_config.service)
-    state  = client.solve(make_jobs(3), make_vehicles(2))
 
+def client_with(cpu_config, answers, logger=None):
+    session                          = FakeSession(answers)
+    cpu_config.service._http_session = session
+    client                           = VroomClient(cpu_config.service, logger=logger)
+    client.BACKOFF_FACTOR            = 0
+    return client, session
+
+
+def test_request_carries_vehicles_ending_at_the_depot_and_shipments_sharing_ids(cpu_config):
+    client, session = client_with(cpu_config, [solved()])
+    scenario        = fixture_scenario()
+
+    state = client.solve(scenario, [1, 0], [4, 0, 2], geometry=False)
+
+    url, payload = session.calls[0]
     assert isinstance(state, RoutingState)
-    assert captured["url"] == cpu_config.service.vroom_url
-
-    payload = captured["payload"]
-    assert set(payload.keys()) == {"jobs", "vehicles", "options"}
-    assert len(payload["jobs"]) == 3
-    assert len(payload["vehicles"]) == 2
-    assert payload["options"] == cpu_config.service.options
-    assert set(payload["jobs"][0].keys()) == {"id", "location", "setup", "service", "delivery", "priority", "description"}
-    assert set(payload["vehicles"][0].keys()) == {"id", "start", "capacity", "skills", "time_window", "speed_factor", "description"}
-
-
-def test_repossession_payload_carries_a_shipment_to_the_depot(cpu_config, monkeypatch):
-    from core.shared.state import DELIVERY_ID_OFFSET
-
-    captured = {}
-
-    def fake_post(url, json=None, timeout=None):
-        captured["payload"] = json
-        return FakeResponse(200, payload=load_fixture("vroom_solution_small"))
-
-    monkeypatch.setattr(services_module.requests, "post", fake_post)
-
-    depot = (-46.63, -23.55)
-    jobs  = make_jobs(2, kind="repossession")
-
-    VroomClient(cpu_config.service).solve(jobs, make_vehicles(1), depot=depot, clock=28800)
-
-    payload  = captured["payload"]
-    shipment = payload["shipments"][0]
-
-    assert payload["jobs"] == []
-    assert len(payload["shipments"]) == 2
-    assert shipment["pickup"]["id"] == jobs[0].id
-    assert shipment["pickup"]["location"] == [jobs[0].location[0], jobs[0].location[1]]
-    assert shipment["delivery"]["id"] == jobs[0].id + DELIVERY_ID_OFFSET
-    assert shipment["delivery"]["location"] == [depot[0], depot[1]]
-    assert shipment["amount"] == [jobs[0].amount]
+    assert url == cpu_config.service.vroom_url
+    assert set(payload) == {"vehicles", "shipments", "options"}
+    assert payload["options"] == {"g": False}
+    assert [vehicle["id"] for vehicle in payload["vehicles"]] == [0, 1]
+    assert all(vehicle["end"] == list(scenario.depot) and vehicle["time_window"] == [0, scenario.shift_seconds] for vehicle in payload["vehicles"])
+    assert [shipment["pickup"]["id"] for shipment in payload["shipments"]] == [0, 2, 4]
+    assert all(shipment["pickup"]["id"] == shipment["delivery"]["id"] for shipment in payload["shipments"])
+    assert all(shipment["delivery"]["service"] == scenario.depot_service for shipment in payload["shipments"])
 
 
-def test_onboard_load_payload_is_a_skill_bound_drop_job(cpu_config, monkeypatch):
-    from core.shared.state import DROP_JOB_ID_OFFSET
+def test_single_vehicle_and_joint_solves_differ_only_in_their_subsets(cpu_config):
+    client, session = client_with(cpu_config, [solved()])
+    scenario        = fixture_scenario()
 
-    captured = {}
+    client.solve(scenario, [1], [0, 3])
+    client.solve_joint(scenario, geometry=True)
 
-    def fake_post(url, json=None, timeout=None):
-        captured["payload"] = json
-        return FakeResponse(200, payload=load_fixture("vroom_solution_small"))
-
-    monkeypatch.setattr(services_module.requests, "post", fake_post)
-
-    depot    = (-46.63, -23.55)
-    vehicles = make_vehicles(1)
-    vehicles[0].onboard = 2
-
-    VroomClient(cpu_config.service).solve(make_jobs(1), vehicles, depot=depot, clock=28800)
-
-    drop = [job for job in captured["payload"]["jobs"] if job["id"] >= DROP_JOB_ID_OFFSET][0]
-
-    assert drop["id"] == DROP_JOB_ID_OFFSET + vehicles[0].id
-    assert drop["location"] == [depot[0], depot[1]]
-    assert drop["delivery"] == [2]
-    assert drop["skills"] == [vehicles[0].id + 1]
-    assert drop["priority"] == 100
+    single = session.calls[0][1]
+    joint  = session.calls[1][1]
+    assert [vehicle["id"] for vehicle in single["vehicles"]] == [1]
+    assert [shipment["pickup"]["id"] for shipment in single["shipments"]] == [0, 3]
+    assert [vehicle["id"] for vehicle in joint["vehicles"]] == [0, 1]
+    assert [shipment["pickup"]["id"] for shipment in joint["shipments"]] == [0, 1, 2, 3, 4]
+    assert joint["options"] == {"g": True}
 
 
-def test_vroom_solve_caches_identical_requests(cpu_config, monkeypatch):
-    calls = {"count": 0}
+def test_solve_without_jobs_sends_nothing_and_returns_an_empty_plan(cpu_config):
+    client, session = client_with(cpu_config, [solved()])
 
-    def fake_post(url, json=None, timeout=None):
-        calls["count"] += 1
-        return FakeResponse(200, payload=load_fixture("vroom_solution_small"))
+    state = client.solve(make_scenario(), [0], [])
 
-    monkeypatch.setattr(services_module.requests, "post", fake_post)
-
-    client = VroomClient(cpu_config.service)
-    first  = client.solve(make_jobs(3), make_vehicles(2))
-    second = client.solve(make_jobs(3), make_vehicles(2))
-
-    assert calls["count"] == 1
-    assert first is not second
-    assert first.to_payload() == second.to_payload()
-
-    first.add_unassigned({999})
-    assert 999 not in second.unassigned_ids
-    assert 999 not in client.solve(make_jobs(3), make_vehicles(2)).unassigned_ids
+    assert session.calls == []
+    assert state.routes == {}
+    assert state.unassigned_ids == set()
 
 
-def test_vroom_solve_raises_when_the_service_stays_unavailable(cpu_config, monkeypatch):
-    responses = [FakeResponse(500, text="boom"), FakeResponse(500, text="boom"), FakeResponse(500, text="boom"), FakeResponse(200, payload=load_fixture("vroom_solution_small"))]
+def test_identical_requests_are_cached_and_return_independent_states(cpu_config):
+    client, session = client_with(cpu_config, [solved()])
+    scenario        = fixture_scenario()
 
-    def fake_post(url, json=None, timeout=None):
-        return responses.pop(0)
+    first  = client.solve(scenario, [0, 1], [0, 1, 2, 3, 4])
+    first.mark_unassigned(99)
+    second = client.solve(scenario, [1, 0], [4, 3, 2, 1, 0])
 
-    monkeypatch.setattr(services_module.requests, "post", fake_post)
+    assert len(session.calls) == 1
+    assert 99 not in second.unassigned_ids
+    assert second.to_payload() == RoutingState.from_vroom(solved().json(), geometry=False).to_payload()
 
-    client = VroomClient(cpu_config.service, logger=CapturingLogger())
-    client.BACKOFF_FACTOR = 0
+
+def test_geometry_is_part_of_the_cache_key(cpu_config):
+    client, session = client_with(cpu_config, [solved()])
+    scenario        = fixture_scenario()
+
+    client.solve(scenario, [0, 1], [0, 1])
+    drawn = client.solve(scenario, [0, 1], [0, 1], geometry=True)
+
+    assert len(session.calls) == 2
+    assert all(route.geometry is not None for route in drawn.routes.values())
+
+
+def test_cache_is_cleared_once_it_reaches_its_limit(cpu_config):
+    cpu_config.service.solve_cache_limit = 2
+    client, session = client_with(cpu_config, [solved()])
+    scenario        = fixture_scenario()
+
+    for job_ids in ([0], [1], [2], [0]):
+        client.solve(scenario, [0], job_ids)
+
+    assert len(session.calls) == 4
+
+
+def test_transient_server_errors_are_retried(cpu_config):
+    client, session = client_with(cpu_config, [FakeResponse(503, text="busy"), RequestsConnectionError("reset"), solved()])
+
+    assert isinstance(client.solve(fixture_scenario(), [0], [0]), RoutingState)
+    assert len(session.calls) == 3
+
+
+def test_a_service_that_stays_down_raises(cpu_config):
+    client, session = client_with(cpu_config, [FakeResponse(500, text="boom")])
 
     with pytest.raises(RuntimeError, match="VROOM unavailable"):
-        client.solve(make_jobs(1), make_vehicles(1))
+        client.solve(fixture_scenario(), [0], [0])
 
-    assert isinstance(client.solve(make_jobs(1), make_vehicles(1)), RoutingState)
+    assert len(session.calls) == client.MAX_ATTEMPTS
 
 
-def test_vroom_solve_retries_routing_failures_then_reports_none(cpu_config, monkeypatch):
-    calls = {"count": 0}
+def test_input_and_internal_errors_return_none_without_retry(cpu_config):
+    for code in VroomClient.PERMANENT_CODES:
+        logger          = CapturingLogger()
+        client, session = client_with(cpu_config, [FakeResponse(400, payload={"code": code, "error": "bad"}, text="bad")], logger=logger)
 
-    def fake_post(url, json=None, timeout=None):
-        calls["count"] += 1
-        return FakeResponse(500, payload={"code": 3, "error": "unroutable"}, text='{"code":3}')
+        assert client.solve(fixture_scenario(), [0], [0]) is None
+        assert len(session.calls) == 1
+        assert any(f"code {code}" in message for message in logger.warnings)
 
-    monkeypatch.setattr(services_module.requests, "post", fake_post)
 
-    logger = CapturingLogger()
-    client = VroomClient(cpu_config.service, logger=logger)
-    client.BACKOFF_FACTOR = 0
+def test_client_errors_without_a_vroom_code_return_none(cpu_config):
+    logger          = CapturingLogger()
+    client, session = client_with(cpu_config, [FakeResponse(404, text="not found")], logger=logger)
 
-    assert client.solve(make_jobs(1), make_vehicles(1)) is None
-    assert calls["count"] == client.MAX_ATTEMPTS
+    assert client.solve(fixture_scenario(), [0], [0]) is None
+    assert len(session.calls) == 1
+    assert any("refused" in message for message in logger.warnings)
+
+
+def test_routing_errors_are_retried_then_return_none(cpu_config):
+    logger          = CapturingLogger()
+    client, session = client_with(cpu_config, [FakeResponse(500, payload={"code": 3, "error": "unroutable"}, text="unroutable")], logger=logger)
+
+    assert client.solve(fixture_scenario(), [0], [0]) is None
+    assert len(session.calls) == client.MAX_ATTEMPTS
     assert any("could not route" in message for message in logger.warnings)
 
 
-def test_solve_cache_key_ignores_job_order(cpu_config, monkeypatch):
-    calls = {"count": 0}
+def test_refused_requests_are_not_cached(cpu_config):
+    client, session = client_with(cpu_config, [FakeResponse(400, payload={"code": 2, "error": "bad"}, text="bad"), solved()])
+    scenario        = fixture_scenario()
 
-    def fake_post(url, json=None, timeout=None):
-        calls["count"] += 1
-        return FakeResponse(200, payload=load_fixture("vroom_solution_small"))
-
-    monkeypatch.setattr(services_module.requests, "post", fake_post)
-
-    client = VroomClient(cpu_config.service)
-    jobs   = make_jobs(3)
-
-    client.solve(jobs, make_vehicles(2))
-    client.solve(list(reversed(jobs)), make_vehicles(2))
-
-    assert calls["count"] == 1
-
-
-def test_vroom_solve_returns_none_on_client_error(cpu_config, monkeypatch):
-    calls = {"count": 0}
-
-    def fake_post(url, json=None, timeout=None):
-        calls["count"] += 1
-        return FakeResponse(400, text="bad request")
-
-    monkeypatch.setattr(services_module.requests, "post", fake_post)
-
-    logger = CapturingLogger()
-    client = VroomClient(cpu_config.service, logger=logger)
-
-    assert client.solve(make_jobs(1), make_vehicles(1)) is None
-    assert calls["count"] == 1
-    assert any("VROOM rejected" in message for message in logger.warnings)
-
-
-def test_vroom_solve_retries_transient_server_errors(cpu_config, monkeypatch):
-    responses = [FakeResponse(503, text="busy"), FakeResponse(200, payload=load_fixture("vroom_solution_small"))]
-
-    def fake_post(url, json=None, timeout=None):
-        return responses.pop(0)
-
-    monkeypatch.setattr(services_module.requests, "post", fake_post)
-
-    client = VroomClient(cpu_config.service, logger=CapturingLogger())
-    client.BACKOFF_FACTOR = 0
-
-    assert isinstance(client.solve(make_jobs(1), make_vehicles(1)), RoutingState)
-    assert not responses
-
-
-def test_vroom_solve_does_not_retry_solver_error_codes(cpu_config, monkeypatch):
-    calls = {"count": 0}
-
-    def fake_post(url, json=None, timeout=None):
-        calls["count"] += 1
-        return FakeResponse(500, payload={"code": 1, "error": "cannot create std::vector larger than max_size()"}, text='{"code":1}')
-
-    monkeypatch.setattr(services_module.requests, "post", fake_post)
-
-    logger = CapturingLogger()
-    client = VroomClient(cpu_config.service, logger=logger)
-
-    assert client.solve(make_jobs(1), make_vehicles(1)) is None
-    assert calls["count"] == 1
-    assert any("code 1" in message for message in logger.warnings)
-
+    assert client.solve(scenario, [0], [0]) is None
+    assert isinstance(client.solve(scenario, [0], [0]), RoutingState)
+    assert len(session.calls) == 2

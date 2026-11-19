@@ -1,12 +1,12 @@
+"""Geodesic helpers: haversine distances and a local kilometre projection around an origin."""
+
 import math
-import time
-from functools import wraps
 
 import numpy as np
-from requests.exceptions import RequestException, Timeout, ConnectionError # type: ignore
 
 
 def haversine_distance(lon1, lat1, lon2, lat2):
+    """Return the great-circle distance in metres between two points in degrees and its duration in seconds at 40 km/h."""
     R = 6371000
     lat1, lon1, lat2, lon2 = map(math.radians, [lat1, lon1, lat2, lon2])
 
@@ -21,59 +21,52 @@ def haversine_distance(lon1, lat1, lon2, lat2):
     return distance, duration
 
 
-def haversine_matrix(lons_a, lats_a, lons_b, lats_b):
-    R = 6371000
+class LocalProjection:
+    """Equirectangular projection between degrees and east/north kilometre offsets around one origin.
 
-    lat_a = np.radians(np.asarray(lats_a, dtype=float)).reshape(-1, 1)
-    lon_a = np.radians(np.asarray(lons_a, dtype=float)).reshape(-1, 1)
-    lat_b = np.radians(np.asarray(lats_b, dtype=float)).reshape(1, -1)
-    lon_b = np.radians(np.asarray(lons_b, dtype=float)).reshape(1, -1)
+    Attributes:
+        origin         : Projection origin as (longitude, latitude) in degrees.
+        km_per_deg_lon : Kilometres per degree of longitude at the origin latitude.
+        km_per_deg_lat : Kilometres per degree of latitude.
+    """
 
-    a = np.sin((lat_b - lat_a) / 2) ** 2 + np.cos(lat_a) * np.cos(lat_b) * np.sin((lon_b - lon_a) / 2) ** 2
-    c = 2 * np.arcsin(np.sqrt(a))
+    KM_PER_DEG_LAT = 110.574
+    KM_PER_DEG_LON = 111.320
 
-    distance = R * c
-    duration = distance / (40000 / 3600)
-    return distance, duration
+    def __init__(self, origin):
+        """Fix the origin and the per-degree scales at its latitude.
 
+        Args:
+            origin : Projection origin as (longitude, latitude) in degrees.
+        """
+        self.origin         = (float(origin[0]), float(origin[1]))
+        self.km_per_deg_lon = self.KM_PER_DEG_LON * max(abs(math.cos(math.radians(self.origin[1]))), 1e-6)
+        self.km_per_deg_lat = self.KM_PER_DEG_LAT
 
-def retry_api_call(max_retries=3, backoff_factor=0.5):
-    def decorator(func):
-        @wraps(func)
-        def wrapper(*args, **kwargs):
-            last_exception = None
-            for attempt in range(max_retries):
-                try:
-                    return func(*args, **kwargs)
-                except (RequestException, Timeout, ConnectionError) as e:
-                    last_exception = e
-                    if attempt < max_retries - 1:
-                        time.sleep(backoff_factor * (2 ** attempt))
-            raise last_exception
-        return wrapper
-    return decorator
+    def to_km(self, points):
+        """Project (longitude, latitude) points to east/north offsets from the origin.
 
+        Args:
+            points : Sequence of N (longitude, latitude) pairs in degrees.
 
-def generate_coords_batch(center, radius_km, num_coords, p=0.1, m=5.0):
-    lon_center, lat_center = center
-    lat_rad = np.radians(lat_center)
-    cos_lat = np.maximum(1e-6, np.abs(np.cos(lat_rad)))
+        Returns:
+            Array of shape (N, 2) holding the east and north offsets in km.
+        """
+        degrees = np.asarray(points, dtype=float).reshape(-1, 2)
+        east    = (degrees[:, 0] - self.origin[0]) * self.km_per_deg_lon
+        north   = (degrees[:, 1] - self.origin[1]) * self.km_per_deg_lat
+        return np.column_stack([east, north])
 
-    km_per_deg_lat = 110.574
-    km_per_deg_lon = 111.320 * cos_lat
+    def to_degrees(self, offsets):
+        """Map east/north offsets from the origin back to (longitude, latitude), rounded to 1e-6 degrees.
 
-    is_outlier = np.random.random(num_coords) < p
-    R = radius_km * np.where(is_outlier, m, 1.0)
+        Args:
+            offsets : Array of shape (N, 2) holding east and north offsets in km.
 
-    theta = np.random.random(num_coords) * 2.0 * np.pi
-    r     = np.sqrt(np.random.random(num_coords)) * R
-    dx_km = r * np.cos(theta)
-    dy_km = r * np.sin(theta)
-
-    dlon = dx_km / km_per_deg_lon
-    dlat = dy_km / km_per_deg_lat
-
-    lons = np.round(lon_center + dlon, 6)
-    lats = np.round(lat_center + dlat, 6)
-
-    return np.column_stack([lons, lats])
+        Returns:
+            Array of shape (N, 2) holding longitude and latitude in degrees.
+        """
+        offsets = np.asarray(offsets, dtype=float).reshape(-1, 2)
+        lons    = np.round(self.origin[0] + offsets[:, 0] / self.km_per_deg_lon, 6)
+        lats    = np.round(self.origin[1] + offsets[:, 1] / self.km_per_deg_lat, 6)
+        return np.column_stack([lons, lats])

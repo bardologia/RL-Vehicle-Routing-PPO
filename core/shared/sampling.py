@@ -1,62 +1,68 @@
+"""Seeded sampler of assignment-v1 scenarios."""
+
 import numpy as np
 
-from tools.auxiliary import generate_coords_batch
-from .state import EntityPool, Job, Vehicle
+from tools.auxiliary import LocalProjection
+from .state          import Job, Scenario, Vehicle
 
 
 class ScenarioSampler:
+    """Draws one scenario per seed from the distribution set by the environment config.
+
+    The depot lies within `depot_radius` km of the centre; vehicle starts and job locations are uniform in the disc of `radius` km around the centre. Counts, capacities and service times are uniform integers inside their configured bounds.
+
+    Attributes:
+        env_config : EnvironmentConfig holding the scenario distribution.
+        projection : Kilometre projection around the centre of the service area.
+    """
+
     def __init__(self, env_config):
+        """Keep the scenario distribution and build the projection around its centre."""
         self.env_config = env_config
+        self.projection = LocalProjection(env_config.center)
 
-    def sample_depot(self):
-        coords = generate_coords_batch(self.env_config.center, self.env_config.depot_radius, 1, 0, 1)
-        return (float(coords[0][0]), float(coords[0][1]))
+    def _disc(self, rng, radius_km, count):
+        """Return `count` (longitude, latitude) points uniform in the disc of `radius_km` around the centre."""
+        theta   = rng.random(count) * 2.0 * np.pi
+        radius  = np.sqrt(rng.random(count)) * float(radius_km)
+        offsets = np.column_stack([radius * np.cos(theta), radius * np.sin(theta)])
+        return [(float(lon), float(lat)) for lon, lat in self.projection.to_degrees(offsets)]
 
-    def sample_jobs(self, pool: EntityPool, count: int):
+    def _depot(self, rng):
+        """Return the depot location."""
+        return self._disc(rng, self.env_config.depot_radius, 1)[0]
+
+    def _vehicles(self, rng):
+        """Return the fleet with sampled starts and capacities."""
         env        = self.env_config
-        coords     = generate_coords_batch(env.center, env.radius, count, env.outlier_probability, env.outlier_multiplier)
-        priorities = np.random.choice([1, 2, 3, 4, 5], size=count)
-        kinds      = np.random.random(count) < env.repossession_fraction
-        setups     = np.random.randint(env.job_setup_min, env.job_setup_max + 1, size=count)
-        first_id   = pool.next_id()
+        count      = int(rng.integers(env.vehicles_min, env.vehicles_max + 1))
+        starts     = self._disc(rng, env.radius, count)
+        capacities = rng.integers(env.capacity_min, env.capacity_max + 1, size=count)
+        return [Vehicle(id=index, start=starts[index], capacity=int(capacities[index])) for index in range(count)]
 
-        jobs = []
-        for i in range(count):
-            repossession = bool(kinds[i])
+    def _jobs(self, rng):
+        """Return the retrieval jobs with sampled locations and service times, in presentation order."""
+        env       = self.env_config
+        count     = int(rng.integers(env.jobs_min, env.jobs_max + 1))
+        locations = self._disc(rng, env.radius, count)
+        services  = rng.integers(env.service_min, env.service_max + 1, size=count)
+        return [Job(id=index, location=locations[index], service=int(services[index])) for index in range(count)]
 
-            if repossession:
-                service = np.random.randint(env.repossession_service_min, env.repossession_service_max + 1)
-            else:
-                service = np.random.randint(env.support_service_min, env.support_service_max + 1)
+    def sample(self, seed):
+        """Draw the scenario of one seed; the same seed always yields the same scenario.
 
-            jobs.append(
-                Job(
-                    id          = first_id + i,
-                    location    = (float(coords[i][0]), float(coords[i][1])),
-                    kind        = "repossession" if repossession else "support",
-                    service     = int(service),
-                    setup       = int(setups[i]),
-                    amount      = 1 if repossession else 0,
-                    priority    = int(priorities[i]),
-                    description = f"Job {first_id + i}",
-                )
-            )
+        Args:
+            seed : Episode seed.
 
-        return jobs
+        Returns:
+            The sampled Scenario.
+        """
+        rng = np.random.default_rng(int(seed))
 
-    def sample_vehicles(self, pool: EntityPool, count: int):
-        coords     = generate_coords_batch(self.env_config.center, self.env_config.radius, count, 0, self.env_config.outlier_multiplier)
-        capacities = np.random.choice([3, 4, 5], size=count)
-        speeds     = np.random.choice([0.9, 1.0, 1.1], size=count)
-        first_id   = pool.next_id()
-
-        return [
-            Vehicle(
-                id           = first_id + i,
-                start        = (float(coords[i][0]), float(coords[i][1])),
-                capacity     = int(capacities[i]),
-                speed_factor = float(speeds[i]),
-                description  = f"Vehicle {first_id + i}",
-            )
-            for i in range(count)
-        ]
+        return Scenario(
+            depot         = self._depot(rng),
+            vehicles      = self._vehicles(rng),
+            jobs          = self._jobs(rng),
+            shift_seconds = int(self.env_config.shift_seconds),
+            depot_service = int(self.env_config.depot_service),
+        )

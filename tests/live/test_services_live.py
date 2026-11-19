@@ -1,10 +1,11 @@
 import socket
 
+import polyline
 import pytest
 
-from core.shared import RoutingState, vroom
-from core.shared.state import DELIVERY_ID_OFFSET, DROP_JOB_ID_OFFSET
-from tests.conftest import make_jobs, make_vehicles
+from configuration import Config
+from core.shared import AssignmentEnvironment, RoutingState, VroomClient
+from tests.conftest import make_scenario
 
 
 def _service_up(port):
@@ -19,46 +20,67 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_vroom_solve_returns_routing_state():
-    state = vroom.solve(make_jobs(5), make_vehicles(2))
+def test_joint_solve_serves_retrievals_as_depot_shipments():
+    scenario = make_scenario(num_jobs=5, num_vehicles=2)
+    state    = VroomClient(Config().service).solve_joint(scenario)
 
     assert isinstance(state, RoutingState)
-    assert state.num_routes >= 1
+    assert set(state.assignment) | state.unassigned_ids == {0, 1, 2, 3, 4}
     assert state.cost > 0
-    assert state.assigned_job_ids | state.unassigned_ids == {0, 1, 2, 3, 4}
+
+    for route in state.routes.values():
+        pickups    = [stop.job_id for stop in route.stops if stop.kind == "pickup"]
+        deliveries = [stop.job_id for stop in route.stops if stop.kind == "delivery"]
+        assert sorted(pickups) == sorted(deliveries)
+        assert all(stop.location == scenario.depot for stop in route.stops if stop.kind == "delivery")
+        assert route.end == scenario.depot
+        assert route.cost == route.duration
+        assert route.finish <= scenario.shift_seconds
 
 
-def test_vroom_returns_geometry_only_when_asked():
-    plain = vroom.solve(make_jobs(4), make_vehicles(1))
-    drawn = vroom.solve(make_jobs(4), make_vehicles(1), options={"g": True})
+def test_capacity_forces_a_depot_return_between_pickups():
+    scenario = make_scenario(num_jobs=4, num_vehicles=1, capacity=2)
+    route    = VroomClient(Config().service).solve(scenario, [0], [0, 1, 2, 3]).routes[0]
 
-    assert all(route.geometry is None for route in plain.routes)
-    assert all(route.geometry is not None for route in drawn.routes)
+    kinds = [stop.kind for stop in route.stops]
 
-
-def test_repossession_round_trips_as_a_shipment_with_a_depot_delivery():
-    depot    = (-46.63, -23.55)
-    jobs     = make_jobs(2, kind="repossession")
-    vehicles = make_vehicles(1)
-
-    state = vroom.solve(jobs, vehicles, depot=depot, clock=28800)
-
-    assert state is not None
-
-    kinds = [stop.kind for stop in state.routes[0].stops]
-    assert "pickup" in kinds
-    assert "delivery" in kinds
-    assert all(stop.job_id < DELIVERY_ID_OFFSET for stop in state.routes[0].stops)
+    assert max(stop.load for stop in route.stops) <= 2
+    assert kinds.count("delivery") == 4
+    assert kinds.index("delivery") < len(kinds) - 1 - kinds[::-1].index("pickup")
+    assert route.stops[-1].kind == "delivery"
 
 
-def test_onboard_load_becomes_a_skill_bound_drop_job():
-    depot    = (-46.63, -23.55)
-    vehicles = make_vehicles(1)
-    vehicles[0].onboard = 2
+def test_a_job_beyond_the_shift_comes_back_unassigned():
+    scenario = make_scenario(num_jobs=3, num_vehicles=1, shift_seconds=900)
+    scenario.jobs[2].location = (-46.95, -23.85)
 
-    state = vroom.solve(make_jobs(2), vehicles, depot=depot, clock=28800)
+    state = VroomClient(Config().service).solve(scenario, [0], [0, 1, 2])
 
-    assert state is not None
+    assert 2 in state.unassigned_ids
+    assert all(route.finish <= 900 for route in state.routes.values())
 
-    drop_ids = [stop.job_id for stop in state.routes[0].stops if stop.job_id >= DROP_JOB_ID_OFFSET]
-    assert drop_ids == [DROP_JOB_ID_OFFSET + vehicles[0].id]
+
+def test_geometry_is_returned_only_when_asked():
+    client   = VroomClient(Config().service)
+    scenario = make_scenario(num_jobs=3, num_vehicles=1)
+
+    plain = client.solve(scenario, [0], [0, 1, 2])
+    drawn = client.solve(scenario, [0], [0, 1, 2], geometry=True)
+
+    assert all(route.geometry is None and route.distance is None for route in plain.routes.values())
+    assert all(len(polyline.decode(route.geometry)) > 2 and route.distance > 0 for route in drawn.routes.values())
+    assert drawn.cost == plain.cost
+
+
+def test_live_episode_return_equals_the_final_plan_return():
+    environment = AssignmentEnvironment(Config())
+    environment.sample_episode(7)
+
+    total = 0.0
+    while not environment.done:
+        probes  = environment.probes()
+        fitting = [(increase, index) for index, increase in enumerate(probes) if increase is not None]
+        total  += environment.step(min(fitting)[1] if fitting else 0)[0]
+
+    assert total == pytest.approx(environment.reward.plan_return(environment.plan))
+    assert environment.solve_joint().cost > 0

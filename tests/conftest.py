@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
+import polyline
 import pytest
 import torch
 
@@ -12,9 +13,10 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from configuration import Config
-from core.shared import Job, Route, RoutingState, Stop, Vehicle
-from core.shared.state import DROP_JOB_ID_OFFSET
+from configuration         import Config, ServiceConfig
+from core.shared           import Job, Route, Scenario, Stop, Vehicle
+from core.shared.services  import VroomClient
+from tools.auxiliary       import haversine_distance
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -22,72 +24,83 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 FAKE_DEPOT = (-46.63, -23.55)
 
 
-class FakeVroom:
+class FakeVroom(VroomClient):
+    """VroomClient whose HTTP call is replaced by a deterministic VROOM stand-in that answers the same JSON contract.
+
+    Travel time is the haversine distance at 40 km/h. A vehicle visits its pickups in request order, returns to the depot to deliver whenever it is full and at the end, then drives to its end. Shipments are placed one at a time, in request order, on the vehicle whose route grows least while still ending inside its time window (lowest vehicle id on ties); a shipment no vehicle can take comes back unassigned with its pickup and its delivery, as VROOM reports it.
+
+    Attributes:
+        posts : Every request body that reached the stand-in, in order.
+    """
+
     def __init__(self):
-        self.calls = 0
+        super().__init__(ServiceConfig())
+        self.posts = []
 
-    def clear_cache(self):
-        pass
+    def _drive(self, trip, location):
+        metres, seconds   = haversine_distance(trip["position"][0], trip["position"][1], location[0], location[1])
+        trip["time"]     += int(round(seconds))
+        trip["travel"]   += int(round(seconds))
+        trip["distance"] += int(round(metres))
+        trip["position"]  = location
+        trip["points"].append(location)
 
-    def _vehicle_route(self, vehicle, taken, depot, clock):
-        stops = []
-        load  = vehicle.onboard
-        t     = max(int(vehicle.working_clock(clock) or 0), int(vehicle.time_window[0]))
+    def _visit(self, trip, kind, task, load_change):
+        self._drive(trip, task["location"])
+        trip["load"] += load_change
+        trip["steps"].append({"type": kind, "id": task["id"], "location": task["location"], "arrival": trip["time"], "service": task["service"], "load": [trip["load"]]})
+        trip["time"]    += task["service"]
+        trip["service"] += task["service"]
 
-        if load > 0:
-            t += 300
-            stops.append(Stop(job_id=DROP_JOB_ID_OFFSET + vehicle.id, location=depot, kind="delivery", arrival=t, service=120, load=0))
-            t   += 120
-            load = 0
+    def _unload(self, trip):
+        for shipment in trip["onboard"]:
+            self._visit(trip, "delivery", shipment["delivery"], -1)
+        trip["onboard"] = []
 
-        for job in taken:
-            t += 300
-            if job.kind == "repossession":
-                stops.append(Stop(job_id=job.id, location=job.location, kind="pickup", arrival=t, service=job.service, load=load + 1))
-                t   += job.setup + job.service
-                load = load + 1
-                if load >= vehicle.capacity:
-                    t += 300
-                    stops.append(Stop(job_id=job.id, location=depot, kind="delivery", arrival=t, service=120, load=0))
-                    t   += 120
-                    load = 0
-            else:
-                stops.append(Stop(job_id=job.id, location=job.location, kind="job", arrival=t, service=job.service, load=load))
-                t += job.setup + job.service
+    def _route(self, vehicle, shipments, geometry):
+        trip = {"time": 0, "travel": 0, "distance": 0, "service": 0, "load": 0, "onboard": [], "position": vehicle["start"], "points": [vehicle["start"]]}
+        trip["steps"] = [{"type": "start", "location": vehicle["start"], "arrival": 0, "service": 0, "load": [0]}]
 
-        if load > 0:
-            t += 300
-            stops.append(Stop(job_id=DROP_JOB_ID_OFFSET + vehicle.id, location=depot, kind="delivery", arrival=t, service=120, load=0))
-            t += 120
+        for shipment in shipments:
+            self._visit(trip, "pickup", shipment["pickup"], 1)
+            trip["onboard"].append(shipment)
+            if trip["load"] == vehicle["capacity"][0]:
+                self._unload(trip)
 
-        return Route(
-            vehicle_id = vehicle.id,
-            stops      = stops,
-            start      = vehicle.start,
-            end        = stops[-1].location,
-            cost       = 100 * len(stops),
-            duration   = 60 * len(stops),
-            service    = sum(stop.service for stop in stops),
-        )
+        self._unload(trip)
+        self._drive(trip, vehicle["end"])
+        trip["steps"].append({"type": "end", "location": vehicle["end"], "arrival": trip["time"], "service": 0, "load": [0]})
 
-    def solve(self, jobs, vehicles, depot=None, clock=None, options=None):
-        self.calls += 1
-        jobs     = list(jobs)
-        vehicles = list(vehicles)
-        depot    = depot or FAKE_DEPOT
+        route = {"vehicle": vehicle["id"], "cost": trip["travel"], "duration": trip["travel"], "service": trip["service"], "steps": trip["steps"]}
+        if geometry:
+            route["geometry"] = polyline.encode([(point[1], point[0]) for point in trip["points"]])
+            route["distance"] = trip["distance"]
+        return route
 
-        routes    = []
-        remaining = list(jobs)
+    def _post(self, payload):
+        self.posts.append(payload)
+        geometry = payload["options"]["g"]
+        assigned = {vehicle["id"]: [] for vehicle in payload["vehicles"]}
+        routes   = {}
+        missing  = []
 
-        for vehicle in vehicles:
-            taken     = remaining if len(vehicles) == 1 else remaining[:vehicle.capacity]
-            remaining = [] if len(vehicles) == 1 else remaining[vehicle.capacity:]
-            if not taken and vehicle.onboard == 0:
+        for shipment in payload["shipments"]:
+            best = None
+            for vehicle in payload["vehicles"]:
+                trial    = self._route(vehicle, assigned[vehicle["id"]] + [shipment], geometry)
+                previous = routes[vehicle["id"]]["cost"] if vehicle["id"] in routes else 0
+                if trial["steps"][-1]["arrival"] <= vehicle["time_window"][1] and (best is None or trial["cost"] - previous < best[0]):
+                    best = (trial["cost"] - previous, vehicle["id"], trial)
+
+            if best is None:
+                missing.append(shipment)
                 continue
 
-            routes.append(self._vehicle_route(vehicle, taken, depot, clock))
+            assigned[best[1]].append(shipment)
+            routes[best[1]] = best[2]
 
-        return RoutingState(routes=routes, unassigned_ids={job.id for job in remaining})
+        unassigned = [entry for shipment in missing for entry in ({"id": shipment["delivery"]["id"], "location": shipment["delivery"]["location"], "type": "delivery"}, {"id": shipment["pickup"]["id"], "location": shipment["pickup"]["location"], "type": "pickup"})]
+        return {"code": 0, "routes": [routes[vehicle_id] for vehicle_id in sorted(routes)], "unassigned": unassigned}
 
 
 class FakeWriter:
@@ -176,35 +189,23 @@ def load_fixture(name):
     return json.load(open(FIXTURES / f"{name}.json"))
 
 
-def make_jobs(count, first_id=0, kind="support"):
-    return [
-        Job(id=first_id + i, location=(-46.63 + 0.01 * i, -23.55 - 0.004 * i), kind=kind, amount=1 if kind == "repossession" else 0, priority=(i % 5) + 1)
-        for i in range(count)
-    ]
+def make_jobs(count, service=300):
+    return [Job(id=i, location=(-46.63 + 0.01 * (i + 1), -23.55 - 0.004 * (i + 1)), service=service) for i in range(count)]
 
 
-def make_vehicles(count, first_id=0):
-    return [
-        Vehicle(id=first_id + i, start=(-46.66 + 0.02 * i, -23.57), capacity=2)
-        for i in range(count)
-    ]
+def make_vehicles(count, capacity=3):
+    return [Vehicle(id=i, start=(-46.66 + 0.02 * i, -23.57), capacity=capacity) for i in range(count)]
 
 
-def make_stops(jobs):
-    return [Stop(job_id=job.id, location=job.location, service=job.service) for job in jobs]
+def make_scenario(num_jobs=6, num_vehicles=2, capacity=3, shift_seconds=28_800, depot_service=120):
+    return Scenario(depot=FAKE_DEPOT, vehicles=make_vehicles(num_vehicles, capacity), jobs=make_jobs(num_jobs), shift_seconds=shift_seconds, depot_service=depot_service)
 
 
-def make_route(vehicle, jobs, cost=1000):
-    stops = make_stops(jobs)
-    return Route(
-        vehicle_id = vehicle.id,
-        stops      = stops,
-        start      = vehicle.start,
-        end        = stops[-1].location if stops else None,
-        cost       = cost,
-        duration   = 60 * len(stops),
-        service    = sum(stop.service for stop in stops),
-    )
+def make_route(vehicle, jobs, depot=FAKE_DEPOT, cost=1000):
+    pickups    = [Stop(job_id=job.id, kind="pickup", location=job.location, arrival=600 * (index + 1), service=job.service, load=index + 1) for index, job in enumerate(jobs)]
+    deliveries = [Stop(job_id=job.id, kind="delivery", location=depot, arrival=600 * (len(jobs) + 1), service=120, load=len(jobs) - index - 1) for index, job in enumerate(jobs)]
+    service    = sum(stop.service for stop in pickups + deliveries)
+    return Route(vehicle_id=vehicle.id, stops=pickups + deliveries, start=vehicle.start, end=depot, cost=cost, duration=cost, service=service, finish=cost + service)
 
 
 @pytest.fixture
@@ -225,12 +226,11 @@ def seeded():
 @pytest.fixture
 def fake_vroom(monkeypatch):
     fake = FakeVroom()
-    for module in ("core.shared.actions", "core.shared.execution", "core.shared.environment"):
-        monkeypatch.setattr(f"{module}.vroom", fake)
+    monkeypatch.setattr("core.shared.environment.VroomClient", lambda service_config, logger=None: fake)
     return fake
 
 
 @pytest.fixture
-def environment(cpu_config, seeded, fake_vroom):
-    from core.shared import Environment
-    return Environment(cpu_config)
+def environment(cpu_config, fake_vroom):
+    from core.shared import AssignmentEnvironment
+    return AssignmentEnvironment(cpu_config, vroom=fake_vroom)
