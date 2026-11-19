@@ -26,6 +26,10 @@ colors:
   lane-teacher: "#f0abfc"
   lane-insertion: "#90a9c8"
   lane-nothing: "#8a98a3"
+  lane-random: "#8a98a3"
+  lane-nearest: "#d8b4a0"
+  lane-greedy: "#90a9c8"
+  lane-joint: "#f0abfc"
   veh-1: "#38bdf8"
   veh-2: "#d946ef"
   veh-3: "#bef264"
@@ -174,7 +178,7 @@ Restrained strategy: cool tinted neutrals and one accent.
 - Ink ramp, four steps: `ink` for values, titles and body; `ink-dim` for lead sentences and text cells; `ink-faint` for KPI labels, notes and card prose; `ink-hint` for control labels, axis ticks and right-aligned card notes. A view uses at most eight text colours including series colours.
 - `accent` #a3c0ff marks the current selection, the primary button, links and the focus ring. It is never decoration.
 - State colours `pass`, `warn`, `fail` appear as a 7px dot beside a word, and as a 2px chip border only for WARN and FAIL findings. `live` marks a running job.
-- Series colours: lanes (model, teacher, insertion only, do nothing) and vehicles 1 to 4, each paired with a line style or a shape. `gain` and `loss` colour signed reward terms.
+- Series colours: Episode and Lab lanes (model solid, random dotted, nearest dash-dot, greedy insertion dashed, VROOM joint double) and vehicles 1 to 4, each paired with a line style or a shape; vehicles 4 to 7 reuse the hues dashed. The Diagnose charts still key the older lane tokens (teacher, insertion only, do nothing). `gain` and `loss` colour signed reward terms.
 - Hairline figures are monochrome: `ink` for the one lit silhouette, `line-strong` for silhouettes, `line` for strokes, `line-soft` for creases. No series or state colour enters a figure.
 
 ## Typography
