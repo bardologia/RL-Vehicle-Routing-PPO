@@ -49,6 +49,10 @@ class ScenarioLab:
         """Return the scenario templates as {"key", "title", "description", "expected", "scenario"}."""
         return self.templates.catalog()
 
+    def blank(self):
+        """Return the empty scenario a hand-built Lab scenario starts from."""
+        return self.templates.blank()
+
     def sample(self, seed):
         """Return {"seed", "scenario"}: the assignment-v1 scenario the console's sampler draws for a seed, the same one a seed recording plays."""
         return {"seed": int(seed), "scenario": self.sampler.sample(seed).to_dict()}

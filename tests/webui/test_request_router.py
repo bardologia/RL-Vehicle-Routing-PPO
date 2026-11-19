@@ -46,6 +46,9 @@ class FakeLab(Recorder):
     def list_templates(self):
         return []
 
+    def blank(self):
+        return {"jobs": []}
+
 
 class FakeEpisodes(Recorder):
     AGENTS = ("model", "random")
@@ -196,7 +199,7 @@ def test_static_and_health_keep_their_shapes(setup):
     assert request(router, "GET", "/static/app.js").sent["Cache-Control"] == "no-cache"
 
     assert request(router, "GET", "/api/health").json() == {"osrm": True, "vroom": None}
-    assert request(router, "GET", "/api/scenario/templates").json() == {"templates": []}
+    assert request(router, "GET", "/api/scenario/templates").json() == {"templates": [], "blank": {"jobs": []}}
     assert request(router, "GET", "/api/episodes").json() == {"episodes": {"service": "episodes", "method": "list"}, "agents": ["model", "random"]}
 
 

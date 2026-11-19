@@ -246,8 +246,8 @@ class ScenarioRouter(SubRouter):
         table.wildcard("DELETE", "/api/scenarios/", "", self.delete)
 
     def templates(self, exchange: HttpExchange) -> None:
-        """Answers with the scenario templates."""
-        exchange.send_json({"templates": self.lab.list_templates()})
+        """Answers with the scenario templates and the empty scenario under the console's shift and depot service."""
+        exchange.send_json({"templates": self.lab.list_templates(), "blank": self.lab.blank()})
 
     def sample(self, exchange: HttpExchange) -> None:
         """Samples the scenario of the seed in the request body.

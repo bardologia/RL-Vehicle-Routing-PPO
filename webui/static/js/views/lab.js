@@ -10,7 +10,7 @@ import { Recording } from "../episode/recording.js";
 import { Drawer } from "../ui/drawer.js";
 import { infoText } from "../ui/panel.js";
 import { Popover } from "../ui/popover.js";
-import { errorBlock } from "../ui/status.js";
+import { errorBlock, failView } from "../ui/status.js";
 import { FigureStates } from "../ui/figure_states.js";
 import { DataTable } from "../ui/table.js";
 
@@ -25,12 +25,12 @@ export class LabView {
   static MAX_JOBS = 40;
   static MAX_VEHICLES = 8;
   static NAME = /^[A-Za-z0-9_-]{1,48}$/;
-  static BLANK = { schema: "assignment-scenario-v1", depot: [-46.6333, -23.5505], vehicles: [], jobs: [], shift_seconds: 18000, depot_service: 120 };
 
   constructor(app, root) {
     this.app = app;
     this.root = root;
     this.templates = null;
+    this.blank = null;
     this.saved = [];
     this.checkpoints = [];
     this.draft = Store.read("lab.draft", null);
@@ -180,7 +180,10 @@ export class LabView {
     if (!this.built) this.build();
     try {
       const [templates, checkpoints, saved] = await Promise.all([this.templates ? null : api.get("/api/scenario/templates"), api.get("/api/checkpoints"), api.get("/api/scenarios")]);
-      if (templates) this.templates = templates.templates;
+      if (templates) {
+        this.templates = templates.templates;
+        this.blank = templates.blank;
+      }
       this.checkpoints = checkpoints.checkpoints;
       this.saved = saved.scenarios;
       if (query.episode) {
@@ -195,7 +198,11 @@ export class LabView {
     }
     this.loaded = true;
     if (!this.draft && this.templates) this.adoptTemplate(this.templates[0].key);
-    if (!this.draft) this.adopt(LabView.BLANK, { origin: "blank" });
+    if (!this.draft) {
+      this.built = false;
+      this.root.innerHTML = `<div class="view__pad">${failView(this.notice.cause, this.notice.details)}</div>`;
+      return;
+    }
     if (!this.recording && Store.read("lab.recording", null)) await this.restoreRecording(Store.read("lab.recording", null));
     this.renderAll(true);
   }
@@ -219,7 +226,7 @@ export class LabView {
 
   adoptTemplate(key) {
     const template = this.templates.find((entry) => entry.key === key);
-    this.adopt(template.scenario, { origin: `template ${template.title}`, template: template.key });
+    this.adopt(template.scenario, { origin: "template", template: template.key });
   }
 
   async adoptRecording(episodeId) {
@@ -351,6 +358,7 @@ export class LabView {
       <div class="lab__srcbtns">
         <button type="button" class="btn btn--sm" data-action="saved" aria-haspopup="dialog" aria-expanded="false">Saved<span class="tabs__count">${this.saved.length}</span></button>
         <button type="button" class="btn btn--sm" data-action="sampler" aria-haspopup="dialog" aria-expanded="false">Sample by seed</button>
+        <button type="button" class="btn btn--sm" data-action="blank"${this.blank ? "" : " disabled"} data-hint-title="Blank scenario" data-hint="Start an empty scenario that keeps the current depot, with the console's shift and depot service; then place vehicles and jobs on the map.">Blank</button>
       </div>
       <div class="ctls lab__settings">${field("shift_hours", "Shift", fmtFixed(scenario.shift_seconds / 3600, 2), "h", 5)}${field("depot_service", "Depot service", scenario.depot_service, "s", 4)}</div>
       <div data-role="source-error"></div>`;
@@ -507,6 +515,11 @@ export class LabView {
     if (!button || button.disabled) return;
     this.sourceError(null);
     if (button.dataset.action === "saved" || button.dataset.action === "sampler") this.toggleSourcePopover(button);
+    if (button.dataset.action === "blank") {
+      this.notice = null;
+      this.adopt({ ...this.blank, depot: [...this.scenario.depot] }, { origin: "blank" });
+      this.renderAll(true);
+    }
   }
 
   renderTables() {

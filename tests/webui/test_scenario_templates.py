@@ -48,6 +48,17 @@ def test_every_rule_agent_plays_every_template(cpu_config, fake_vroom, name):
         assert len(trace["steps"]) == (0 if name == "vroom_joint" else len(template["scenario"]["jobs"]))
 
 
+def test_the_blank_scenario_takes_the_centre_shift_and_depot_service_of_the_env_section():
+    env               = Config().env
+    env.center        = (-46.7, -23.6)
+    env.shift_seconds = 7_200
+    blank             = ScenarioTemplates(env).blank()
+
+    assert (blank["vehicles"], blank["jobs"]) == ([], [])
+    assert (blank["depot"], blank["shift_seconds"], blank["depot_service"]) == ([-46.7, -23.6], 7_200, env.depot_service)
+    assert blank["schema"] == "assignment-scenario-v1"
+
+
 def test_sampling_matches_the_episode_sampler():
     lab = ScenarioLab(Config())
 

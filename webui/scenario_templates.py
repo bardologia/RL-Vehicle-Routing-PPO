@@ -7,6 +7,7 @@ class ScenarioTemplates:
     Every template is {"key", "title", "description", "expected", "scenario"}; the scenario is an assignment-scenario-v1 dict whose jobs are listed in presentation order. A template keeps the console's depot service time and shift unless the point it makes needs a shorter shift.
 
     Attributes:
+        center        : Centre of the sampled area as [longitude, latitude], from the console's env section.
         shift_seconds : Default shift length in seconds, from the console's env section.
         depot_service : Depot delivery time in seconds, from the console's env section.
     """
@@ -15,7 +16,8 @@ class ScenarioTemplates:
     DEPOT  = [-46.640, -23.545]
 
     def __init__(self, env_config):
-        """Keep the shift and depot service time of the console's env section."""
+        """Keep the area centre, the shift and the depot service time of the console's env section."""
+        self.center        = [float(env_config.center[0]), float(env_config.center[1])]
         self.shift_seconds = int(env_config.shift_seconds)
         self.depot_service = int(env_config.depot_service)
 
@@ -96,6 +98,10 @@ class ScenarioTemplates:
                 shift_seconds = 5400,
             ),
         }
+
+    def blank(self):
+        """Return an empty scenario with its depot at the area centre, the console's shift and its depot service time."""
+        return self._scenario([], [], depot=self.center)
 
     def catalog(self):
         """Return the five templates in display order."""
