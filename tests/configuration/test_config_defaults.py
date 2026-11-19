@@ -96,6 +96,8 @@ def test_evaluation_config_defaults():
 
     assert config.episodes == 200
     assert config.seed == 1_000_000
+    assert config.greedy is True
+    assert config.workers == 8
 
 
 def test_reward_config_defaults():
