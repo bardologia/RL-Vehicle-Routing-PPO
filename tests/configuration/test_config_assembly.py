@@ -8,10 +8,8 @@ from configuration.learning    import Entropy, LearningRate
 from configuration.model       import ModelConfig
 from configuration.monitor     import MonitorConfig
 from configuration.ppo         import PPOConfig
-from configuration.pretraining import PretrainConfig
 from configuration.reward      import RewardConfig
 from configuration.service     import ServiceConfig
-from configuration.telemetry   import TelemetryConfig
 from configuration.training    import TrainingConfig
 
 
@@ -27,9 +25,7 @@ def test_config_assembles_every_section_with_correct_type():
     assert isinstance(config.training, TrainingConfig)
     assert isinstance(config.reward, RewardConfig)
     assert isinstance(config.ppo, PPOConfig)
-    assert isinstance(config.pretrain, PretrainConfig)
     assert isinstance(config.evaluation, EvaluationConfig)
-    assert isinstance(config.telemetry, TelemetryConfig)
     assert isinstance(config.monitor, MonitorConfig)
 
 
@@ -43,6 +39,13 @@ def test_each_config_instance_owns_independent_sections():
     first.training.device = "cpu"
 
     assert second.training.device == "cuda"
+
+
+def test_removed_sections_are_gone():
+    config = Config()
+
+    assert not hasattr(config, "pretrain")
+    assert not hasattr(config, "telemetry")
 
 
 def test_module_singleton_is_a_config():

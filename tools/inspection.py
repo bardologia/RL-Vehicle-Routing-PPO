@@ -1,78 +1,19 @@
+"""Parameter table of a torch module, written as Markdown."""
+
 from pathlib import Path
 
 from torch import nn
-from torch_geometric.nn import GATv2Conv
-
-
-class TensorLogger:
-    def __init__(self, model, include_types=(nn.Linear, nn.Embedding, nn.LayerNorm, GATv2Conv)):
-        self.model         = model
-        self.include_types = include_types
-        self.records       = []
-        self.hooks         = []
-
-    def _hook(self, name):
-        def fn(module, inputs, output):
-            if len(inputs) > 0:
-                x        = inputs[0]
-                in_shape = tuple(x.shape) if hasattr(x, "shape") else str(type(x))
-            else:
-                in_shape = "N/A"
-            out_shape = tuple(output.shape) if hasattr(output, "shape") else str(type(output))
-            self.records.append((name, module.__class__.__name__, in_shape, out_shape))
-        return fn
-
-    def attach(self):
-        for name, module in self.model.named_modules():
-            if name == "":
-                continue
-            if isinstance(module, self.include_types):
-                self.hooks.append(module.register_forward_hook(self._hook(name)))
-        return self
-
-    def detach(self):
-        for hook in self.hooks:
-            hook.remove()
-        self.hooks.clear()
-
-    def clear(self):
-        self.records.clear()
-
-    def _to_markdown(self, title: str = "Shape Log", sort_by_layer: bool = False) -> str:
-        rows = list(self.records)
-        if sort_by_layer:
-            rows.sort(key=lambda r: r[0])
-
-        col_names = ["Layer", "Type", "Input shape", "Output shape"]
-        col_data  = [
-            [f"`{r[0]}`" for r in rows],
-            [str(r[1]) for r in rows],
-            [str(r[2]) for r in rows],
-            [str(r[3]) for r in rows],
-        ]
-
-        widths = []
-        for header, data in zip(col_names, col_data):
-            widths.append(max([len(header)] + [len(v) for v in data]) if rows else len(header))
-
-        def fmt_row(cells):
-            return "| " + " | ".join(f"{c:<{w}}" for c, w in zip(cells, widths)) + " |"
-
-        def fmt_sep():
-            return "| " + " | ".join((":" + "-" * (w - 1)) if w > 1 else "-" for w in widths) + " |"
-
-        lines = [f"# {title}\n", fmt_row(col_names), fmt_sep()]
-        for (name, typ, ins, outs), layer_txt in zip(rows, col_data[0]):
-            lines.append(fmt_row([layer_txt, str(typ), str(ins), str(outs)]))
-
-        lines.append(f"\n**Records:** {len(rows)}")
-        return "\n".join(lines)
-
-    def save_markdown(self, path, title: str = "Shape Log", sort_by_layer: bool = False):
-        Path(path).write_text(self._to_markdown(title=title, sort_by_layer=sort_by_layer), encoding="utf-8")
 
 
 class ModelSummary:
+    """Counts the parameters of every named submodule and writes them as a Markdown table.
+
+    Attributes:
+        model        : Module being summarised.
+        rows         : (name, type, parameter count) of every named submodule, filled by `run`; nested rows overlap their parents.
+        total_params : Parameter count of the whole model, filled by `run`.
+    """
+
     def __init__(self, model: nn.Module):
         self.model        = model
         self.rows         = []
@@ -82,15 +23,13 @@ class ModelSummary:
         return sum(p.numel() for p in module.parameters())
 
     def run(self):
-        self.total_params = 0
+        self.total_params = self._count_params(self.model)
 
         for name, module in self.model.named_modules():
             if name == "":
                 continue
 
-            n_params           = self._count_params(module)
-            self.total_params += n_params
-            self.rows.append((name, module.__class__.__name__, n_params))
+            self.rows.append((name, module.__class__.__name__, self._count_params(module)))
 
     def _to_markdown(self, title="Model Summary") -> str:
         if not self.rows:

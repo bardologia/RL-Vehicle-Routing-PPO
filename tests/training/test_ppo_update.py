@@ -1,121 +1,100 @@
 import math
-import os
 
 import pytest
 import torch
 
-from core.training import Trainer
-from tools.logger import NullLogger
-from tools.tracker import Tracker
-from tests.conftest import FakeWriter
+from core.training import PPO, RolloutCollector, RolloutMemory
+from model.policy_model import Policy
 
 
-def build_trainer(cpu_config, tmp_path, tracker):
-    run_dir = tmp_path / "run"
-    run_dir.mkdir()
-
-    cpu_config.io.logdir                            = str(run_dir)
-    cpu_config.training.max_disruptions_per_episode = 2
-    cpu_config.training.max_edits_per_round         = 1
-    cpu_config.training.minibatch_size              = 4
-    cpu_config.training.num_epochs                  = 2
-    cpu_config.ppo.kl_divergence_threshold          = 100.0
-
-    return Trainer(config=cpu_config, logger=NullLogger(), tracker=tracker)
+STAT_KEYS = {"policy_loss", "value_loss", "entropy", "kl", "clip_fraction", "grad_norm", "explained_variance", "epochs", "learning_rate", "entropy_coefficient"}
 
 
-def populate_memory(trainer):
-    trainer._run_update([0, 1, 2])
+def collected_memory(cpu_config, policy, episodes=3):
+    collector = RolloutCollector(cpu_config, policy)
+    memory    = RolloutMemory()
+
+    for episode in collector.collect(list(range(episodes))):
+        last = len(episode.actions) - 1
+        for step, graph in enumerate(episode.graphs):
+            memory.add(graph, episode.actions[step], episode.log_probs[step], episode.values[step], episode.rewards[step], step == last)
+
+    collector.close()
+    return memory
 
 
-def test_optimizer_covers_every_policy_parameter(cpu_config, seeded, fake_vroom, tmp_path):
-    trainer = build_trainer(cpu_config, tmp_path, Tracker(writer=FakeWriter()))
+@pytest.fixture
+def setup(cpu_config, seeded, fake_vroom):
+    cpu_config.training.minibatch_size     = 8
+    cpu_config.training.num_epochs         = 2
+    cpu_config.ppo.kl_divergence_threshold = 100.0
 
-    covered   = {id(parameter) for group in trainer.ppo.optimizer.param_groups for parameter in group["params"]}
-    parameters = {id(parameter) for parameter in trainer.ppo.policy.parameters()}
-
-    assert covered == parameters
-
-
-def test_operator_embedding_moves_during_an_update(cpu_config, seeded, fake_vroom, tmp_path):
-    trainer = build_trainer(cpu_config, tmp_path, Tracker(writer=FakeWriter()))
-    before  = trainer.ppo.policy.operator_embedding.weight.detach().clone()
-
-    populate_memory(trainer)
-    trainer.ppo.update()
-
-    assert not torch.equal(before, trainer.ppo.policy.operator_embedding.weight.detach())
+    policy = Policy(cpu_config.model).eval()
+    return PPO(policy, cpu_config), collected_memory(cpu_config, policy)
 
 
-def test_real_update_fills_then_clears_memory(cpu_config, seeded, fake_vroom, tmp_path):
-    trainer = build_trainer(cpu_config, tmp_path, Tracker(writer=FakeWriter()))
+def test_optimizer_groups_cover_every_policy_parameter_once(setup):
+    ppo, _ = setup
 
-    populate_memory(trainer)
+    covered = [id(parameter) for group in ppo.optimizer.param_groups for parameter in group["params"]]
 
-    assert len(trainer.ppo.memory.rewards) == 6
-
-    trainer.ppo.update()
-
-    assert len(trainer.ppo.memory.rewards) == 0
-    assert len(trainer.ppo.memory.graphs) == 0
+    assert sorted(covered) == sorted(id(parameter) for parameter in ppo.policy.parameters())
+    assert [group["name"] for group in ppo.optimizer.param_groups] == ["vehicle_actor", "critic", "graph_embedding"]
 
 
-def test_real_update_changes_parameters_and_stays_finite(cpu_config, seeded, fake_vroom, tmp_path):
-    trainer = build_trainer(cpu_config, tmp_path, Tracker(writer=FakeWriter()))
-    populate_memory(trainer)
+def test_update_changes_every_module_and_stays_finite(setup):
+    ppo, memory = setup
+    before      = {name: value.clone() for name, value in ppo.policy.state_dict().items()}
 
-    before = [parameter.detach().clone() for parameter in trainer.ppo.policy.parameters()]
+    ppo.update(memory, 0)
 
-    trainer.ppo.update()
-
-    after   = list(trainer.ppo.policy.parameters())
-    changed = any(not torch.equal(b, a) for b, a in zip(before, after))
-    finite  = all(torch.isfinite(a).all() for a in after)
-
-    assert changed is True
-    assert finite is True
+    after = ppo.policy.state_dict()
+    for prefix in ("vehicle_actor", "critic", "graph_embedding"):
+        assert any(not torch.equal(before[name], after[name]) for name in after if name.startswith(prefix))
+    assert all(torch.isfinite(value).all() for value in after.values())
 
 
-def test_real_update_reports_finite_loss(cpu_config, seeded, fake_vroom, tmp_path):
-    writer  = FakeWriter()
-    trainer = build_trainer(cpu_config, tmp_path, Tracker(writer=writer))
-    populate_memory(trainer)
+def test_update_reports_finite_statistics_and_leaves_the_memory_alone(setup):
+    ppo, memory = setup
+    size        = len(memory)
 
-    trainer.ppo.update()
+    stats = ppo.update(memory, 0)
 
-    losses = [value for tag, value, _ in writer.scalars if tag == "batch/mean_loss"]
-
-    assert len(losses) > 0
-    assert all(math.isfinite(value) for value in losses)
-
-
-def test_real_update_advances_global_steps(cpu_config, seeded, fake_vroom, tmp_path):
-    trainer = build_trainer(cpu_config, tmp_path, Tracker(writer=FakeWriter()))
-    populate_memory(trainer)
-
-    before_update = trainer.ppo.global_update_step
-    trainer.ppo.update()
-
-    assert trainer.ppo.global_update_step == before_update + 1
-    assert trainer.ppo.global_epoch_step >= 1
+    assert set(stats) == STAT_KEYS
+    assert all(math.isfinite(value) for value in stats.values())
+    assert stats["epochs"] == 2
+    assert 0.0 <= stats["entropy"] <= 1.0 + 1e-6
+    assert stats["explained_variance"] <= 1.0
+    assert len(memory) == size
+    assert not ppo.policy.training
 
 
-def test_checkpoint_written_then_resumed_restores_counters(cpu_config, seeded, fake_vroom, tmp_path):
-    trainer = build_trainer(cpu_config, tmp_path, Tracker(writer=FakeWriter()))
-    populate_memory(trainer)
-    trainer.ppo.update()
+def test_update_follows_the_schedules_of_its_index(setup, cpu_config):
+    ppo, memory = setup
 
-    trainer.global_step_counter = 99
-    trainer.episode_index       = 8
-    trainer.ppo_update_index    = 2
-    trainer.checkpoint.save(trainer.ppo, trainer)
+    first = ppo.update(memory, 0)
+    last  = ppo.update(memory, cpu_config.training.num_updates - 1)
 
-    checkpoint_path = os.path.join(cpu_config.io.logdir, cpu_config.io.checkpoint_filename)
-    assert os.path.exists(checkpoint_path)
+    assert first["learning_rate"] == pytest.approx(0.1 * cpu_config.lr.lr_vehicle_actor)
+    assert last["learning_rate"] == pytest.approx(cpu_config.lr.lr_min)
+    assert first["entropy_coefficient"] == pytest.approx(cpu_config.entropy.entropy_start)
+    assert last["entropy_coefficient"] == pytest.approx(cpu_config.entropy.entropy_end)
 
-    cpu_config.io.resume_from_run = os.path.basename(cpu_config.io.logdir)
-    resumed = Trainer(config=cpu_config, logger=NullLogger(), tracker=Tracker(writer=FakeWriter()))
 
-    assert resumed.global_step_counter == 99
-    assert resumed.episode_index == 8
-    assert resumed.ppo_update_index == 2
+def test_kl_early_stop_ends_the_update_after_the_first_epoch(setup, cpu_config):
+    ppo, memory                            = setup
+    cpu_config.training.num_epochs         = 5
+    cpu_config.ppo.kl_divergence_threshold = -1.0
+    ppo.early_stopping.threshold           = -1.0
+
+    assert ppo.update(memory, 0)["epochs"] == 1
+
+
+def test_first_epoch_starts_on_the_rollout_policy(setup):
+    ppo, memory = setup
+    data        = ppo._prepare(memory)
+
+    _, stats = ppo._losses(memory, data, list(range(len(memory))))
+
+    assert stats["kl"] == pytest.approx(0.0, abs=1e-6)
+    assert stats["clip_fraction"] == 0.0

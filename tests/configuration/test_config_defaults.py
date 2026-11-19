@@ -5,10 +5,8 @@ from configuration.learning    import Entropy, LearningRate
 from configuration.model       import ModelConfig
 from configuration.monitor     import MonitorConfig
 from configuration.ppo         import PPOConfig
-from configuration.pretraining import PretrainConfig
 from configuration.reward      import RewardConfig
 from configuration.service     import ServiceConfig
-from configuration.telemetry   import TelemetryConfig
 from configuration.training    import TrainingConfig
 
 
@@ -35,20 +33,17 @@ def test_io_config_defaults():
     assert config.logdir is None
     assert config.checkpoint_filename == "graph_ppo_policy.pt"
     assert config.resume_from_run is None
-    assert config.init_from_run is None
+    assert not hasattr(config, "init_from_run")
 
 
 def test_learning_rate_defaults():
     config = LearningRate()
 
-    assert config.lr_operator_actor == 3e-4
     assert config.lr_vehicle_actor == 3e-4
     assert config.lr_critic == 5e-4
     assert config.lr_embedding == 2e-4
-    assert config.lr_job_actor == 3e-4
-    assert config.lr_warmup_fraction == 0.05
     assert config.lr_min == 1e-5
-    assert config.lr_decay_fraction == 1.0
+    assert config.lr_warmup_fraction == 0.05
 
 
 def test_entropy_defaults():
@@ -62,14 +57,10 @@ def test_entropy_defaults():
 def test_model_config_defaults():
     config = ModelConfig()
 
-    assert config.job_input_dim == 9
-    assert config.vehicle_input_dim == 9
-    assert config.edge_attr_dim == 4
-    assert config.num_operators == 3
-    assert config.operator_embedding_dim == 32
     assert config.gnn_num_layers == 2
     assert config.policy_gnn_hidden_channels == 64
     assert config.policy_embedding_dim == 64
+    assert config.context_embedding_dim == 32
     assert config.policy_actor_hidden_1 == 128
     assert config.policy_actor_hidden_2 == 64
     assert config.value_critic_hidden_1 == 64
@@ -92,16 +83,12 @@ def test_monitor_config_defaults():
 def test_ppo_config_defaults():
     config = PPOConfig()
 
-    assert config.gamma == 0.99
+    assert config.gamma == 1.0
     assert config.gae_lambda == 0.95
     assert config.clip_ratio == 0.2
-    assert not hasattr(config, "value_clip_ratio")
     assert config.value_loss_coef == 0.5
     assert config.gradient_clip_max_norm == 3.0
     assert config.kl_divergence_threshold == 0.015
-    assert config.anchor_kl_start == 0.5
-    assert config.anchor_kl_end == 0.0
-    assert config.anchor_anneal_fraction == 0.5
 
 
 def test_evaluation_config_defaults():
@@ -109,18 +96,6 @@ def test_evaluation_config_defaults():
 
     assert config.episodes == 200
     assert config.seed == 1_000_000
-
-
-def test_pretrain_config_defaults():
-    config = PretrainConfig()
-
-    assert config.episodes == 2000
-    assert config.bc_epochs == 4
-    assert config.minibatch_size == 128
-    assert config.lr == 3e-4
-    assert config.value_loss_coef == 0.5
-    assert config.gradient_clip_max_norm == 3.0
-    assert config.plan_horizon == 3
 
 
 def test_reward_config_defaults():
@@ -139,25 +114,12 @@ def test_service_config_defaults():
     assert config._http_session is None
 
 
-def test_telemetry_config_defaults():
-    config = TelemetryConfig()
-
-    assert config.step_every == 8
-    assert config.episode_every == 4
-    assert config.sample_every == 32
-    assert config.layer_gradients_every == 50
-
-
 def test_training_config_defaults():
     config = TrainingConfig()
 
     assert config.device == "cuda"
-    assert config.max_disruptions_per_episode == 5
-    assert config.max_edits_per_round == 8
-    assert config.num_updates == 16
-    assert config.episodes_per_update == 1024
+    assert config.num_updates == 100
+    assert config.episodes_per_update == 64
     assert config.minibatch_size == 128
-    assert config.num_epochs == 5
-    assert config.expected_edits_per_round == 2.0
-    assert config.use_mixed_precision is False
-    assert config.large_negative_value == -1e8
+    assert config.num_epochs == 4
+    assert config.workers == 12

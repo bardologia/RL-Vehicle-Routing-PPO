@@ -1,5 +1,6 @@
-from .ppo import ActionDistribution, PPOMemory, PPO
+"""PPO training of the assignment-v1 policy."""
+
 from .schedulers import LRScheduler, EntropyScheduler, EpochEarlyStopping
-from .training import Checkpoint, EpisodeRollout, Trainer
-from .session import RunDirectory, TrainingPipeline
-from .pretraining import RegretInsertionTeacher, TeacherRolloutCollector, BCTrainer, PretrainingPipeline
+from .ppo        import RolloutMemory, AdvantageEstimator, PPO
+from .training   import EpisodeRollout, RolloutCollector, Trainer
+from .session    import RunDirectory, TrainingPipeline

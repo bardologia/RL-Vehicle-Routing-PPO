@@ -1,25 +1,18 @@
 import pytest
 import torch
 
-from core.training import PPO
+from core.training import AdvantageEstimator
 
 
-@pytest.fixture
-def ppo(cpu_config, seeded):
-    cpu_config.ppo.gamma      = 0.5
-    cpu_config.ppo.gae_lambda = 0.5
-    return PPO(optimizer=None, config=cpu_config)
+def test_gae_matches_hand_computed_values():
+    estimator = AdvantageEstimator(gamma=0.5, gae_lambda=0.5)
+    rewards   = torch.tensor([1.0, 1.0])
+    values    = torch.tensor([0.5, 0.25])
+    dones     = torch.tensor([0.0, 1.0])
 
+    advantages, returns = estimator.estimate(rewards, values, dones)
 
-def test_gae_matches_hand_computed_values(ppo):
-    rewards    = torch.tensor([1.0, 1.0])
-    values     = torch.tensor([0.5, 0.25])
-    dones      = torch.tensor([0.0, 1.0])
-    bootstraps = torch.tensor([0.0, 2.0])
-
-    advantages, returns = ppo._gae(rewards, values, dones, bootstraps)
-
-    expected_last  = 1.0 + 0.5 * 2.0 - 0.25
+    expected_last  = 1.0 - 0.25
     expected_first = (1.0 + 0.5 * 0.25 - 0.5) + 0.5 * 0.5 * expected_last
 
     assert advantages[1].item() == pytest.approx(expected_last)
@@ -27,83 +20,49 @@ def test_gae_matches_hand_computed_values(ppo):
     assert torch.allclose(returns, advantages + values)
 
 
-def test_gae_uses_bootstrap_value_at_truncation(ppo):
-    rewards = torch.tensor([1.0])
-    values  = torch.tensor([0.0])
-    dones   = torch.tensor([1.0])
+def test_undiscounted_monte_carlo_returns_are_the_rewards_to_go():
+    estimator = AdvantageEstimator(gamma=1.0, gae_lambda=1.0)
+    rewards   = torch.tensor([-0.5, -0.25, -1.0])
+    values    = torch.tensor([3.0, -2.0, 0.5])
+    dones     = torch.tensor([0.0, 0.0, 1.0])
 
-    adv_zero, _ = ppo._gae(rewards, values, dones, torch.tensor([0.0]))
-    adv_boot, _ = ppo._gae(rewards, values, dones, torch.tensor([4.0]))
+    _, returns = estimator.estimate(rewards, values, dones)
 
-    assert adv_boot.item() == pytest.approx(adv_zero.item() + 0.5 * 4.0)
-
-
-def test_gae_does_not_leak_across_episode_boundaries(ppo):
-    rewards    = torch.tensor([1.0, 1.0, 5.0, 5.0])
-    values     = torch.tensor([0.0, 0.0, 0.0, 0.0])
-    dones      = torch.tensor([0.0, 1.0, 0.0, 1.0])
-    bootstraps = torch.tensor([0.0, 0.0, 0.0, 0.0])
-
-    advantages, _ = ppo._gae(rewards, values, dones, bootstraps)
-
-    rewards_alt       = rewards.clone()
-    rewards_alt[2:]   = 100.0
-    advantages_alt, _ = ppo._gae(rewards_alt, values, dones, bootstraps)
-
-    assert torch.allclose(advantages[:2], advantages_alt[:2])
+    assert returns.tolist() == pytest.approx([-1.75, -1.25, -1.0])
 
 
-def test_gae_flows_within_episode(ppo):
-    rewards    = torch.tensor([0.0, 0.0, 8.0])
-    values     = torch.tensor([0.0, 0.0, 0.0])
-    dones      = torch.tensor([0.0, 0.0, 1.0])
-    bootstraps = torch.tensor([0.0, 0.0, 0.0])
+def test_lambda_zero_gives_one_step_td_errors():
+    estimator = AdvantageEstimator(gamma=1.0, gae_lambda=0.0)
+    rewards   = torch.tensor([1.0, 2.0, 3.0])
+    values    = torch.tensor([0.5, 0.25, 0.125])
+    dones     = torch.tensor([0.0, 0.0, 1.0])
 
-    advantages, _ = ppo._gae(rewards, values, dones, bootstraps)
+    advantages, _ = estimator.estimate(rewards, values, dones)
 
-    assert advantages[2].item() == pytest.approx(8.0)
-    assert advantages[1].item() > 0.0
-    assert advantages[0].item() > 0.0
-    assert advantages[0].item() < advantages[1].item() < advantages[2].item()
+    assert advantages.tolist() == pytest.approx([1.0 + 0.25 - 0.5, 2.0 + 0.125 - 0.25, 3.0 - 0.125])
 
 
-def test_gae_all_done_buffer_is_per_step_td_error(ppo):
-    rewards    = torch.tensor([1.0, 2.0, 3.0])
-    values     = torch.tensor([0.5, 0.5, 0.5])
-    dones      = torch.tensor([1.0, 1.0, 1.0])
-    bootstraps = torch.tensor([1.0, 0.0, 2.0])
+def test_nothing_flows_across_an_episode_boundary():
+    estimator = AdvantageEstimator(gamma=1.0, gae_lambda=0.95)
+    values    = torch.zeros(4)
+    dones     = torch.tensor([0.0, 1.0, 0.0, 1.0])
+    rewards   = torch.tensor([1.0, 1.0, 5.0, 5.0])
+    changed   = torch.tensor([1.0, 1.0, 100.0, 100.0])
 
-    advantages, returns = ppo._gae(rewards, values, dones, bootstraps)
+    first, _  = estimator.estimate(rewards, values, dones)
+    second, _ = estimator.estimate(changed, values, dones)
 
-    for t in range(3):
-        expected = rewards[t] + ppo.config.ppo.gamma * bootstraps[t] - values[t]
-        assert advantages[t].item() == pytest.approx(expected.item())
-
-    assert torch.allclose(returns, advantages + values)
+    assert torch.allclose(first[:2], second[:2])
 
 
-def test_gae_two_episode_buffer_is_independent(ppo):
-    rewards    = torch.tensor([1.0, 2.0, 4.0, 8.0])
-    values     = torch.tensor([0.0, 0.0, 0.0, 0.0])
-    dones      = torch.tensor([0.0, 1.0, 0.0, 1.0])
-    bootstraps = torch.tensor([0.0, 3.0, 0.0, 5.0])
+def test_a_two_episode_buffer_equals_the_episodes_estimated_apart():
+    estimator = AdvantageEstimator(gamma=0.9, gae_lambda=0.8)
+    rewards   = torch.tensor([1.0, 2.0, 4.0, 8.0, 3.0])
+    values    = torch.tensor([0.5, 0.0, 1.0, 0.0, 2.0])
+    dones     = torch.tensor([0.0, 1.0, 0.0, 0.0, 1.0])
 
-    advantages, _ = ppo._gae(rewards, values, dones, bootstraps)
+    advantages, _ = estimator.estimate(rewards, values, dones)
+    first, _      = estimator.estimate(rewards[:2], values[:2], dones[:2])
+    second, _     = estimator.estimate(rewards[2:], values[2:], dones[2:])
 
-    first_episode  = ppo._gae(rewards[:2], values[:2], dones[:2], bootstraps[:2])[0]
-    second_episode = ppo._gae(rewards[2:], values[2:], dones[2:], bootstraps[2:])[0]
-
-    assert torch.allclose(advantages[:2], first_episode)
-    assert torch.allclose(advantages[2:], second_episode)
-
-
-def test_gae_returns_shape_matches_rewards(ppo):
-    rewards    = torch.tensor([1.0, 1.0, 1.0])
-    values     = torch.tensor([0.0, 0.0, 0.0])
-    dones      = torch.tensor([0.0, 0.0, 1.0])
-    bootstraps = torch.tensor([0.0, 0.0, 0.0])
-
-    advantages, returns = ppo._gae(rewards, values, dones, bootstraps)
-
-    assert advantages.shape == rewards.shape
-    assert returns.shape == rewards.shape
+    assert torch.allclose(advantages, torch.cat([first, second]))

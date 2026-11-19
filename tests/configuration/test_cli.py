@@ -26,9 +26,9 @@ def test_cli_applies_string_override():
 
 
 def test_cli_applies_bool_override():
-    config = ConfigCli(Config(), ["--training.use_mixed_precision", "true"]).apply()
+    config = ConfigCli(Config(), ["--monitor.enabled", "false"]).apply()
 
-    assert config.training.use_mixed_precision is True
+    assert config.monitor.enabled is False
 
 
 def test_cli_applies_optional_override():
@@ -78,7 +78,7 @@ def test_cli_rejects_dangling_flag():
 
 def test_cli_rejects_bad_bool():
     with pytest.raises(ValueError):
-        ConfigCli(Config(), ["--training.use_mixed_precision", "maybe"]).apply()
+        ConfigCli(Config(), ["--monitor.enabled", "maybe"]).apply()
 
 
 @dataclass

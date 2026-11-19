@@ -9,4 +9,3 @@ class IOConfig:
     logdir              : Optional[str] = None
     checkpoint_filename : str = "graph_ppo_policy.pt"
     resume_from_run     : Optional[str] = None
-    init_from_run       : Optional[str] = None

@@ -1,73 +1,75 @@
+"""Schedules of the PPO training loop, each a pure function of the update index, and the KL early stop of an update."""
+
 import math
 
 
 class LRScheduler:
-    def __init__(self, optimizer, warmup_steps=1000, decay_steps=100000, lr_min=1e-5):
+    """Sets every optimizer group's learning rate for an update: linear warmup from 10% of the group's peak, then cosine decay to `lr_min` at the last update.
+
+    Attributes:
+        optimizer    : Optimizer whose groups are scheduled.
+        warmup_steps : Number of warmup updates.
+        total_steps  : Number of updates of the run.
+        lr_min       : Learning rate at the last update.
+        peaks        : Peak learning rate of every group, captured at construction.
+    """
+
+    def __init__(self, optimizer, warmup_steps: int, total_steps: int, lr_min: float):
+        """Capture each group's configured rate as its peak."""
         self.optimizer    = optimizer
-        self.warmup_steps = warmup_steps
-        self.decay_steps  = decay_steps
-        self.lr_min       = lr_min
-        self.current_step = 0
+        self.warmup_steps = max(int(warmup_steps), 1)
+        self.total_steps  = max(int(total_steps), 1)
+        self.lr_min       = float(lr_min)
+        self.peaks        = [group["lr"] for group in optimizer.param_groups]
 
-        self.lr_max_per_group = [pg['lr'] for pg in optimizer.param_groups]
+    def rate(self, peak: float, step: int) -> float:
+        """Return the learning rate of a group with peak `peak` at update `step` (0-based)."""
+        if step < self.warmup_steps:
+            return peak * (0.1 + 0.9 * step / self.warmup_steps)
 
-    def step(self):
-        self.current_step += 1
+        decay    = max(self.total_steps - 1 - self.warmup_steps, 1)
+        progress = min(1.0, (step - self.warmup_steps) / decay)
+        return self.lr_min + 0.5 * (peak - self.lr_min) * (1.0 + math.cos(math.pi * progress))
 
-        for i, param_group in enumerate(self.optimizer.param_groups):
-            base_lr = self.lr_max_per_group[i]
-
-            if self.current_step < self.warmup_steps:
-                progress = self.current_step / self.warmup_steps
-                lr_start = 0.1 * base_lr
-                lr = lr_start + (base_lr - lr_start) * progress
-            else:
-                adjusted_step = self.current_step - self.warmup_steps
-                progress = min(1.0, adjusted_step / self.decay_steps)
-                lr = self.lr_min + 0.5 * (base_lr - self.lr_min) * (1 + math.cos(math.pi * progress))
-
-            param_group['lr'] = lr
-
-        return self.optimizer.param_groups[0]['lr']
-
-    def get_lr(self):
-        return {f'group_{i}': pg['lr'] for i, pg in enumerate(self.optimizer.param_groups)}
-
-    def set_step(self, step):
-        self.current_step = step
+    def apply(self, step: int) -> float:
+        """Set every group's learning rate for update `step` and return the first group's."""
+        for group, peak in zip(self.optimizer.param_groups, self.peaks):
+            group["lr"] = self.rate(peak, step)
+        return self.optimizer.param_groups[0]["lr"]
 
 
 class EntropyScheduler:
-    def __init__(self, start_coef=0.02, end_coef=0.001, anneal_steps=50000, warmup_steps=0):
-        self.start_coef   = start_coef
-        self.end_coef     = end_coef
-        self.anneal_steps = anneal_steps
-        self.warmup_steps = warmup_steps
+    """Anneals the entropy coefficient linearly from `start_coef` to `end_coef` over `anneal_steps` updates, then holds it.
 
-        self.current_step = 0
+    Attributes:
+        start_coef   : Coefficient at update 0.
+        end_coef     : Coefficient once the anneal is over.
+        anneal_steps : Number of updates the anneal lasts.
+    """
 
-    def step(self):
-        self.current_step += 1
-        return self.get_coef()
+    def __init__(self, start_coef: float, end_coef: float, anneal_steps: int):
+        """Keep the anneal endpoints and length."""
+        self.start_coef   = float(start_coef)
+        self.end_coef     = float(end_coef)
+        self.anneal_steps = max(int(anneal_steps), 1)
 
-    def get_coef(self):
-        return self._linear_anneal()
-
-    def _linear_anneal(self):
-        if self.current_step <= self.warmup_steps:
-            return self.start_coef
-
-        adjusted_step = self.current_step - self.warmup_steps
-        progress = min(1.0, adjusted_step / self.anneal_steps)
+    def coef(self, step: int) -> float:
+        """Return the entropy coefficient at update `step` (0-based)."""
+        progress = min(1.0, step / self.anneal_steps)
         return self.start_coef + (self.end_coef - self.start_coef) * progress
-
-    def set_step(self, step):
-        self.current_step = step
 
 
 class EpochEarlyStopping:
-    def __init__(self, threshold):
-        self.threshold = threshold
+    """Ends a PPO update once an epoch's mean KL to the rollout policy exceeds the threshold.
 
-    def should_stop(self, kl_divergence):
+    Attributes:
+        threshold : KL in nats above which the update stops.
+    """
+
+    def __init__(self, threshold: float):
+        """Keep the KL threshold."""
+        self.threshold = float(threshold)
+
+    def should_stop(self, kl_divergence: float) -> bool:
+        """Return whether the KL is strictly above the threshold."""
         return kl_divergence > self.threshold

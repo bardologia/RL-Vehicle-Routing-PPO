@@ -1,8 +1,4 @@
 import pytest
-
-from core.training import Trainer
-from tools.logger import NullLogger
-from tools.tracker import NullTracker
 import torch
 
 from core.training import EntropyScheduler, EpochEarlyStopping, LRScheduler
@@ -13,123 +9,56 @@ def build_optimizer(*lrs):
     return torch.optim.SGD(groups)
 
 
-def test_lr_scheduler_captures_base_lr_per_group():
-    scheduler = LRScheduler(build_optimizer(1.0, 0.5), warmup_steps=10, decay_steps=100, lr_min=0.01)
+def test_lr_scheduler_captures_the_peak_of_every_group():
+    scheduler = LRScheduler(build_optimizer(1.0, 0.5), warmup_steps=10, total_steps=100, lr_min=0.01)
 
-    assert scheduler.lr_max_per_group == [1.0, 0.5]
-
-
-def test_lr_warmup_interpolates_from_ten_percent():
-    optimizer = build_optimizer(1.0)
-    scheduler = LRScheduler(optimizer, warmup_steps=10, decay_steps=100, lr_min=0.01)
-
-    scheduler.set_step(8)
-    lr = scheduler.step()
-
-    assert lr == pytest.approx(0.1 + 0.9 * 0.9)
+    assert scheduler.peaks == [1.0, 0.5]
 
 
-def test_lr_reaches_base_at_warmup_boundary():
-    optimizer = build_optimizer(1.0)
-    scheduler = LRScheduler(optimizer, warmup_steps=10, decay_steps=100, lr_min=0.01)
+def test_lr_warmup_starts_at_ten_percent_and_rises_linearly():
+    scheduler = LRScheduler(build_optimizer(1.0), warmup_steps=10, total_steps=100, lr_min=0.01)
 
-    scheduler.set_step(9)
-    lr = scheduler.step()
-
-    assert lr == pytest.approx(1.0)
+    assert scheduler.apply(0) == pytest.approx(0.1)
+    assert scheduler.apply(5) == pytest.approx(0.1 + 0.9 * 0.5)
 
 
-def test_lr_decays_to_floor_at_end_of_schedule():
-    optimizer = build_optimizer(1.0)
-    scheduler = LRScheduler(optimizer, warmup_steps=10, decay_steps=100, lr_min=0.01)
+def test_lr_reaches_the_peak_at_the_end_of_warmup_and_the_floor_at_the_last_update():
+    scheduler = LRScheduler(build_optimizer(1.0), warmup_steps=10, total_steps=100, lr_min=0.01)
 
-    scheduler.set_step(109)
-    lr = scheduler.step()
-
-    assert lr == pytest.approx(0.01)
+    assert scheduler.apply(10) == pytest.approx(1.0)
+    assert scheduler.apply(99) == pytest.approx(0.01)
+    assert scheduler.apply(500) == pytest.approx(0.01)
 
 
-def test_lr_holds_floor_past_end_of_schedule():
-    optimizer = build_optimizer(1.0)
-    scheduler = LRScheduler(optimizer, warmup_steps=10, decay_steps=100, lr_min=0.01)
+def test_lr_decays_monotonically_after_warmup():
+    scheduler = LRScheduler(build_optimizer(1.0), warmup_steps=10, total_steps=100, lr_min=0.01)
+    rates     = [scheduler.apply(step) for step in range(10, 100)]
 
-    scheduler.set_step(500)
-    lr = scheduler.step()
-
-    assert lr == pytest.approx(0.01)
+    assert all(later <= earlier + 1e-12 for earlier, later in zip(rates, rates[1:]))
 
 
-def test_lr_get_lr_reports_all_groups():
+def test_lr_apply_sets_every_group_from_its_own_peak():
     optimizer = build_optimizer(1.0, 0.5)
-    scheduler = LRScheduler(optimizer, warmup_steps=10, decay_steps=100, lr_min=0.01)
+    scheduler = LRScheduler(optimizer, warmup_steps=10, total_steps=100, lr_min=0.0)
 
-    scheduler.step()
-    rates = scheduler.get_lr()
+    scheduler.apply(0)
 
-    assert set(rates.keys()) == {"group_0", "group_1"}
-
-
-def test_entropy_returns_start_during_warmup():
-    scheduler = EntropyScheduler(start_coef=0.02, end_coef=0.001, anneal_steps=100, warmup_steps=5)
-
-    scheduler.set_step(5)
-
-    assert scheduler.get_coef() == pytest.approx(0.02)
+    assert [group["lr"] for group in optimizer.param_groups] == pytest.approx([0.1, 0.05])
 
 
-def test_entropy_reaches_end_after_anneal():
-    scheduler = EntropyScheduler(start_coef=0.02, end_coef=0.001, anneal_steps=100, warmup_steps=5)
+def test_lr_scheduler_survives_zero_warmup_and_a_single_update():
+    scheduler = LRScheduler(build_optimizer(1.0), warmup_steps=0, total_steps=1, lr_min=0.01)
 
-    scheduler.set_step(5 + 100)
-
-    assert scheduler.get_coef() == pytest.approx(0.001)
+    assert scheduler.apply(0) == pytest.approx(0.1)
 
 
-def test_entropy_default_step_zero_returns_start():
-    scheduler = EntropyScheduler(start_coef=0.05, end_coef=0.001, anneal_steps=100)
+def test_entropy_anneals_linearly_then_holds():
+    scheduler = EntropyScheduler(start_coef=0.02, end_coef=0.001, anneal_steps=10)
 
-    assert scheduler.get_coef() == pytest.approx(0.05)
-
-
-def test_entropy_anneals_monotonically():
-    scheduler = EntropyScheduler(start_coef=0.02, end_coef=0.001, anneal_steps=100, warmup_steps=0)
-
-    previous = scheduler.get_coef()
-    for _ in range(50):
-        current  = scheduler.step()
-        assert current <= previous + 1e-9
-        previous = current
-
-
-def test_entropy_step_advances_and_returns_coef():
-    scheduler = EntropyScheduler(start_coef=0.02, end_coef=0.001, anneal_steps=100, warmup_steps=0)
-
-    coef = scheduler.step()
-
-    assert scheduler.current_step == 1
-    assert coef == scheduler.get_coef()
-
-
-def test_schedule_horizons_fit_inside_the_projected_budget(cpu_config, seeded, fake_vroom, tmp_path):
-    run_dir = tmp_path / "run"
-    run_dir.mkdir()
-    cpu_config.io.logdir           = str(run_dir)
-    cpu_config.ppo.anchor_kl_start = 0.5
-
-    trainer = Trainer(config=cpu_config, logger=NullLogger(), tracker=NullTracker())
-    trainer.attach_anchor(trainer.ppo, trainer.ppo.policy.state_dict())
-
-    projected = trainer.projected_optimizer_steps()
-
-    assert 0 < trainer.ppo.lr_scheduler.decay_steps <= projected
-    assert 0 < trainer.ppo.entropy_scheduler.anneal_steps <= projected
-    assert 0 < trainer.ppo.anchor_scheduler.anneal_steps <= projected
-
-    trainer.ppo.entropy_scheduler.set_step(projected)
-    trainer.ppo.anchor_scheduler.set_step(projected)
-
-    assert trainer.ppo.entropy_scheduler.get_coef() == pytest.approx(cpu_config.entropy.entropy_end)
-    assert trainer.ppo.anchor_scheduler.get_coef() == pytest.approx(cpu_config.ppo.anchor_kl_end)
+    assert scheduler.coef(0) == pytest.approx(0.02)
+    assert scheduler.coef(5) == pytest.approx(0.0105)
+    assert scheduler.coef(10) == pytest.approx(0.001)
+    assert scheduler.coef(50) == pytest.approx(0.001)
 
 
 def test_early_stopping_triggers_strictly_above_threshold():
