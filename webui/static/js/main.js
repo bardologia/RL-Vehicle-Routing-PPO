@@ -97,9 +97,6 @@ class App {
     window.addEventListener("resize", () => this.placeTabBar(true));
     document.fonts.ready.then(() => this.placeTabBar(true));
 
-    const lightbox = document.getElementById("lightbox");
-    lightbox.addEventListener("click", () => lightbox.classList.remove("is-open"));
-
     this.keySheet = new KeySheet(document.getElementById("keysheet"), keys, () => TABS.find((tab) => tab.key === this.active).label);
     document.getElementById("keys-toggle").addEventListener("click", () => this.keySheet.toggle());
     this.serviceNode = document.getElementById("svc");
@@ -132,13 +129,6 @@ class App {
     if (!boot) return;
     boot.classList.add("is-done");
     setTimeout(() => boot.remove(), 300);
-  }
-
-  openLightbox(source, caption) {
-    const lightbox = document.getElementById("lightbox");
-    lightbox.querySelector("img").src = source;
-    lightbox.querySelector(".lightbox__cap").textContent = caption || "";
-    lightbox.classList.add("is-open");
   }
 
   onHealth(listener) {
