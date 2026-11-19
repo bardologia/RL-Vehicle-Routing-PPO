@@ -16,20 +16,15 @@ def test_environment_config_defaults():
     config = EnvironmentConfig()
 
     assert config.center == (-46.63, -23.55)
-    assert config.radius == 25.0
-    assert config.min_vehicles == 2
-    assert config.min_jobs == 4
-    assert config.mean_jobs == 16
-    assert config.mean_vehicles == 4
-    assert config.reset_max_attempts == 32
+    assert config.radius == 15.0
+    assert config.depot_radius == 3.0
+    assert config.depot_service == 120
+    assert config.shift_seconds == 18_000
+    assert (config.vehicles_min, config.vehicles_max) == (2, 4)
+    assert (config.jobs_min, config.jobs_max) == (6, 20)
+    assert (config.capacity_min, config.capacity_max) == (3, 5)
+    assert (config.service_min, config.service_max) == (300, 900)
     assert config.scenario_seed == 42
-    assert config.outlier_frequency == 8
-    assert config.job_insert_min == 2
-    assert config.job_insert_max == 3
-    assert config.vehicle_remove_min == 1
-    assert config.disruption_gap_mean == 1800
-    assert config.disruption_gap_min == 600
-    assert config.disruption_gap_max == 5400
 
 
 def test_io_config_defaults():
@@ -131,14 +126,8 @@ def test_pretrain_config_defaults():
 def test_reward_config_defaults():
     config = RewardConfig()
 
-    assert config.distance_weight == 1.5
-    assert config.unassigned_penalty_weight == 1.0
-    assert config.idle_penalty_weight == 0.5
-    assert config.priority_penalty_weight == 0.5
-    assert config.add_job_cost == 0.1
-    assert config.remove_job_cost == 0.1
-    assert config.no_action_cost == 0.0
-    assert config.disruption_cost == 0.3
+    assert config.cost_scale_seconds == 3600.0
+    assert config.unassigned_penalty == 2.0
 
 
 def test_service_config_defaults():
@@ -146,7 +135,6 @@ def test_service_config_defaults():
 
     assert config.vroom_url == "http://localhost:3000"
     assert config.osrm_url == "http://localhost:5000"
-    assert config.options == {"g": False}
     assert config.solve_cache_limit == 20_000
     assert config._http_session is None
 

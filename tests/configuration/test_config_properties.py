@@ -1,18 +1,6 @@
 import requests
 
-from configuration.environment import EnvironmentConfig
-from configuration.service     import ServiceConfig
-
-
-def test_outlier_probability_is_reciprocal_of_frequency():
-    config = EnvironmentConfig(outlier_frequency=8)
-
-    assert config.outlier_probability == 1.0 / 8
-
-
-def test_outlier_probability_zero_when_frequency_non_positive():
-    assert EnvironmentConfig(outlier_frequency=0).outlier_probability == 0.0
-    assert EnvironmentConfig(outlier_frequency=-3).outlier_probability == 0.0
+from configuration.service import ServiceConfig
 
 
 def test_http_session_is_built_lazily_and_cached():

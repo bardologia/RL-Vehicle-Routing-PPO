@@ -3,14 +3,12 @@ from dataclasses import dataclass
 
 @dataclass
 class RewardConfig:
-    distance_weight           : float = 1.5
-    unassigned_penalty_weight : float = 1.0
-    idle_penalty_weight       : float = 0.5
-    priority_penalty_weight   : float = 0.5
+    """Per-step reward of the assignment-v1 task.
 
-    add_job_cost    : float = 0.1
-    remove_job_cost : float = 0.1
-    no_action_cost  : float = 0.0
-    disruption_cost : float = 0.3
+    Attributes:
+        cost_scale_seconds : Route cost that counts as one reward unit, in seconds of travel.
+        unassigned_penalty : Reward subtracted when the current job fits no route of the chosen vehicle.
+    """
 
-    holding_reference_seconds : int = 3600
+    cost_scale_seconds : float = 3600.0
+    unassigned_penalty : float = 2.0

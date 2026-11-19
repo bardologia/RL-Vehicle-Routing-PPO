@@ -1,3 +1,6 @@
+from dataclasses import dataclass, field
+from typing      import Dict
+
 import pytest
 
 from configuration import Config
@@ -78,6 +81,16 @@ def test_cli_rejects_bad_bool():
         ConfigCli(Config(), ["--training.use_mixed_precision", "maybe"]).apply()
 
 
+@dataclass
+class TableSection:
+    table : Dict[str, int] = field(default_factory=dict)
+
+
+@dataclass
+class TableConfig:
+    section : TableSection = field(default_factory=TableSection)
+
+
 def test_cli_rejects_dict_field():
     with pytest.raises(ValueError):
-        ConfigCli(Config(), ["--service.options", "{}"]).apply()
+        ConfigCli(TableConfig(), ["--section.table", "{}"]).apply()
