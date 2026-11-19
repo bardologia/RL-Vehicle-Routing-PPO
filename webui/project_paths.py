@@ -208,9 +208,6 @@ class RunLayout:
         return run_dir / f"evaluation_seed{int(seed)}.json"
 
     def report_seeds(self, run_dir):
-        """Return the sorted seeds of the evaluation reports a run holds."""
-        return self._seeds(run_dir, self.REPORT)
-
-    def _seeds(self, run_dir, pattern):
-        """Return the sorted seeds of the files of a run whose names match a seeded pattern."""
-        return sorted(int(match.group(1)) for match in (pattern.match(path.name) for path in run_dir.iterdir()) if match)
+        """Return the seeds of the evaluation reports a run holds, the newest report first; every view reads that first report by default."""
+        reports = [(path.stat().st_mtime, int(match.group(1))) for path, match in ((path, self.REPORT.match(path.name)) for path in run_dir.iterdir()) if match]
+        return [seed for _, seed in sorted(reports, reverse=True)]

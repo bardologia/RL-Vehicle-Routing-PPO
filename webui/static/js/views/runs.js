@@ -317,7 +317,7 @@ export class RunsView {
     if (!this.shell || this.detail !== detail) return;
     const host = this.shell.controls.querySelector("[data-role=findings]");
     if (!host) return;
-    const scope = detail.reports.length ? `Rules over report seed ${Math.max(...detail.reports)}, the checkpoint and the training curves.` : "Rules over the checkpoint and the training curves. Report rules need an evaluation.";
+    const scope = detail.reports.length ? `Rules over the newest report, seed ${detail.reports[0]}, the checkpoint and the training curves.` : "Rules over the checkpoint and the training curves. Report rules need an evaluation.";
     host.innerHTML = FindingsList.strip(findings.findings, { inline: false, scope, actions: { report: detail.loadable ? `<a class="btn btn--sm" href="${esc(Links.evaluate(detail.name))}">Evaluate this run</a>` : "" } });
   }
 

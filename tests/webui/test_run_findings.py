@@ -38,6 +38,17 @@ def test_the_report_findings_come_first_in_order_with_evidence(paths, evaluated_
     assert findings["training_return"]["value"] == pytest.approx(2.0)
 
 
+def test_without_a_seed_the_findings_follow_the_newest_report(paths, evaluated_run):
+    older = evaluated_run / "evaluation_seed1000000.json"
+    newer = evaluated_run / "evaluation_seed5.json"
+    newer.write_text(older.read_text())
+    os.utime(older, (1_000, 1_000))
+    os.utime(newer, (2_000, 2_000))
+
+    assert RunLayout(paths).report_seeds(evaluated_run) == [5, 1_000_000]
+    assert evaluate(paths, "run_a")["model_vs_greedy"]["evidence"] == [{"label": "Evaluation report", "hash": "#/diagnose/run_a/5"}]
+
+
 def test_a_run_without_a_report_gets_one_no_data_finding(paths, cpu_config):
     save_checkpoint(paths.run_dir("fresh"), cpu_config)
 

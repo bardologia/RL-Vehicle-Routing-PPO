@@ -88,7 +88,7 @@ class RunFindings:
 
         Args:
             name : Run name.
-            seed : Report seed; None selects the largest report seed of the run, and the report rules collapse to one NO DATA finding when the run has no report.
+            seed : Report seed; None selects the run's newest report, and the report rules collapse to one NO DATA finding when the run has no report.
 
         Returns:
             List of {"id", "status": "PASS", "WARN", "FAIL" or "NO DATA", "title", "text", "metric", "value", "threshold", "n", "needs", "evidence": [{"label", "hash"}]}.
@@ -102,7 +102,7 @@ class RunFindings:
 
         if seed is None:
             seeds = self.runs.layout.report_seeds(run_dir)
-            seed  = seeds[-1] if seeds else None
+            seed  = seeds[0] if seeds else None
 
         tags = self.runs.run_curves(name)["tags"]
         return self._report_rules(name, seed) + [self._checkpoint(name, seed), self._training_return(name, tags), self._training_critic(name, tags)]
