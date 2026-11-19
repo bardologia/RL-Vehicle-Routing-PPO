@@ -85,10 +85,6 @@ class AssignmentEnvironment:
         self.load(self.sampler.sample(seed))
         return self.scenario
 
-    def statuses(self) -> List[str]:
-        """Return the status of every job: "pending", "current", "assigned" or "unassigned"."""
-        return self.graph.statuses(self.scenario, self.plan, self.cursor)
-
     def observe(self) -> HeteroData:
         """Return the observation graph of the current job.
 

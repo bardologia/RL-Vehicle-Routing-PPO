@@ -3,7 +3,7 @@ import json
 import pytest
 
 from core.inference import AgentRoster, EpisodeRecorder, GreedyInsertionAgent, JointAgent, ModelAgent, RandomAgent, TraceFile
-from core.shared import AssignmentEnvironment, RoutingState, Scenario
+from core.shared import AssignmentEnvironment, Scenario
 from tests.conftest import ScriptedPolicy, make_scenario
 
 
@@ -52,13 +52,13 @@ def test_regret_is_the_gap_to_the_best_one_step_reward(recorder):
 
 def test_cumulative_hours_and_the_return_match_the_final_plan(recorder):
     trace = recorder.record(RandomAgent(), make_scenario(num_jobs=8, num_vehicles=3), seed=4)
-    plan  = RoutingState.from_payload(trace["plan"])
+    cost  = sum(route["cost"] for route in trace["plan"]["routes"])
 
-    assert trace["steps"][-1]["route_hours"] == pytest.approx(plan.cost / 3600.0)
-    assert trace["summary"]["route_hours"] == pytest.approx(plan.cost / 3600.0)
+    assert trace["steps"][-1]["route_hours"] == pytest.approx(cost / 3600.0)
+    assert trace["summary"]["route_hours"] == pytest.approx(cost / 3600.0)
     assert trace["summary"]["return"] == pytest.approx(sum(frame["reward"] for frame in trace["steps"]))
-    assert trace["summary"]["return"] == pytest.approx(-plan.cost / 3600.0 - 2.0 * len(plan.unassigned_ids))
-    assert sum(frame["cost_increase"] for frame in trace["steps"]) == plan.cost
+    assert trace["summary"]["return"] == pytest.approx(-cost / 3600.0 - 2.0 * len(trace["plan"]["unassigned"]))
+    assert sum(frame["cost_increase"] for frame in trace["steps"]) == cost
 
 
 def test_routes_carry_their_geometry(recorder):
@@ -115,7 +115,7 @@ def test_trace_files_round_trip_and_rebuild_the_scenario_and_plans(recorder, tmp
 
     assert loaded == json.loads(json.dumps(trace))
     assert Scenario.from_dict(loaded["scenario"]) == scenario
-    assert RoutingState.from_payload(loaded["joint"]).cost == round(loaded["summary"]["joint_route_hours"] * 3600)
+    assert sum(route["cost"] for route in loaded["joint"]["routes"]) == round(loaded["summary"]["joint_route_hours"] * 3600)
 
 
 def test_trace_file_refuses_another_schema(tmp_path):

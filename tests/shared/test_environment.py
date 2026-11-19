@@ -52,7 +52,7 @@ def test_a_job_that_does_not_fit_is_unassigned_and_the_route_is_kept(environment
     assert reward == -cpu_config.reward.unassigned_penalty
     assert environment.plan.route_of_vehicle(0) is kept
     assert environment.plan.unassigned_ids == {1}
-    assert environment.statuses() == ["assigned", "unassigned", "current"]
+    assert environment.graph.statuses(environment.scenario, environment.plan, environment.cursor) == ["assigned", "unassigned", "current"]
 
 
 def test_a_resolve_that_drops_an_earlier_job_counts_as_not_fitting(environment, monkeypatch):

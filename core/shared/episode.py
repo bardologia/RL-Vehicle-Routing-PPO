@@ -1,6 +1,6 @@
 """Episode driver of the assignment-v1 task: one step per job, each committed with the vehicle an agent picks."""
 
-from typing import Iterator, List, Tuple
+from typing import Iterator, Tuple
 
 from .environment import AssignmentEnvironment
 
@@ -40,22 +40,15 @@ class EpisodeStep:
 
 
 class EpisodeDriver:
-    """Iterates the steps of an episode and keeps the info dict of every committed step.
+    """Iterates the steps of an episode, refusing to move on from a step that was not committed.
 
     Attributes:
         environment : Environment the episodes run on.
-        records     : Info dicts of the committed steps of the last episode, in order.
     """
 
     def __init__(self, environment: AssignmentEnvironment):
         """Bind the driver to an environment."""
         self.environment = environment
-        self.records     : List[dict] = []
-
-    @property
-    def episode_return(self) -> float:
-        """Return the summed reward of the steps committed so far in the episode."""
-        return float(sum(record["reward"] for record in self.records))
 
     def steps(self) -> Iterator[EpisodeStep]:
         """Yield one EpisodeStep per job of the episode the environment holds, until every job is presented.
@@ -63,15 +56,12 @@ class EpisodeDriver:
         Raises:
             RuntimeError : When the caller resumes the iteration without committing the yielded step.
         """
-        self.records = []
-
         while not self.environment.done:
             step = EpisodeStep(self.environment)
             yield step
 
             if step.info is None:
                 raise RuntimeError(f"Step {step.index} was not committed before the driver resumed")
-            self.records.append(step.info)
 
     def episode(self, seed: int) -> Iterator[EpisodeStep]:
         """Sample the scenario of `seed` and yield its steps."""

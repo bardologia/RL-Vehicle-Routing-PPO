@@ -1,6 +1,8 @@
+import json
+
 import pytest
 
-from core.shared import Job, Route, RoutingState, Scenario, Vehicle
+from core.shared import Job, RoutingState, Scenario, Vehicle
 from tests.conftest import FAKE_DEPOT, load_fixture, make_jobs, make_route, make_scenario, make_vehicles
 
 
@@ -79,18 +81,17 @@ def test_assignment_maps_every_served_job_to_its_vehicle():
     assert all(job_id in state.routes[vehicle_id].job_ids for job_id, vehicle_id in state.assignment.items())
 
 
-def test_state_payload_round_trips_and_refuses_another_schema():
+def test_state_payload_orders_routes_by_vehicle_and_lists_unassigned_jobs():
     vehicles = make_vehicles(2)
     jobs     = make_jobs(4)
     state    = RoutingState(routes=[make_route(vehicles[1], jobs[:2], cost=900), make_route(vehicles[0], jobs[2:3], cost=400)], unassigned_ids={3})
-    payload  = state.to_payload()
+    payload  = json.loads(json.dumps(state.to_payload()))
 
+    assert payload["schema"] == RoutingState.SCHEMA
     assert [route["vehicle_id"] for route in payload["routes"]] == [0, 1]
-    assert RoutingState.from_payload(payload).to_payload() == payload
-
-    payload["schema"] = "routing-state-v2"
-    with pytest.raises(ValueError, match="schema"):
-        RoutingState.from_payload(payload)
+    assert [route["cost"] for route in payload["routes"]] == [400, 900]
+    assert payload["routes"][0] == state.routes[0].to_dict()
+    assert payload["unassigned"] == [3]
 
 
 def test_copy_owns_its_route_table_and_unassigned_set():
@@ -119,7 +120,10 @@ def test_replace_route_swaps_one_vehicle_and_cost_sums_routes():
     assert state.route_of_vehicle(5) is None
 
 
-def test_route_round_trips_through_its_dict():
+def test_route_dict_lists_its_pickups_and_depot_deliveries():
     route = make_route(make_vehicles(1)[0], make_jobs(2), cost=820)
+    data  = route.to_dict()
 
-    assert Route.from_dict(route.to_dict()) == route
+    assert (data["vehicle_id"], data["cost"]) == (0, 820)
+    assert [stop["job_id"] for stop in data["stops"] if stop["kind"] == "pickup"] == route.job_ids
+    assert data["stops"] == [stop.to_dict() for stop in route.stops]

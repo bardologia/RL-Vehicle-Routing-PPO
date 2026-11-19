@@ -5,41 +5,39 @@ from tests.conftest import make_scenario
 
 
 def test_episode_yields_one_step_per_job_in_order(environment):
-    driver = EpisodeDriver(environment)
-    steps  = []
+    steps = []
+    infos = []
 
-    for step in driver.episode(3):
+    for step in EpisodeDriver(environment).episode(3):
         assert step.graph["job"].current.nonzero().flatten().tolist() == [step.index]
         steps.append((step.index, step.job.id))
-        step.commit(0)
+        infos.append(step.commit(0)[1])
 
     jobs = len(environment.scenario.jobs)
     assert steps == [(index, index) for index in range(jobs)]
-    assert [record["job_id"] for record in driver.records] == list(range(jobs))
+    assert [info["job_id"] for info in infos] == list(range(jobs))
     assert environment.done
 
 
-def test_episode_return_matches_the_final_plan(environment):
-    driver = EpisodeDriver(environment)
+def test_summed_step_rewards_match_the_final_plan(environment):
+    rewards = [step.commit(step.index % environment.num_vehicles)[0] for step in EpisodeDriver(environment).episode(8)]
 
-    for step in driver.episode(8):
-        step.commit(step.index % environment.num_vehicles)
-
-    assert driver.episode_return == pytest.approx(environment.reward.plan_return(environment.plan))
-    assert driver.episode_return == pytest.approx(sum(record["reward"] for record in driver.records))
+    assert sum(rewards) == pytest.approx(environment.reward.plan_return(environment.plan))
 
 
-def test_steps_run_on_a_loaded_scenario_and_restart_the_records(environment):
+def test_steps_run_on_a_loaded_scenario(environment):
     driver = EpisodeDriver(environment)
     for step in driver.episode(1):
         step.commit(0)
 
     environment.load(make_scenario(num_jobs=2, num_vehicles=1))
+    committed = []
     for step in driver.steps():
         reward, info = step.commit(0)
         assert (step.reward, step.info) == (reward, info)
+        committed.append(info["job_id"])
 
-    assert len(driver.records) == 2
+    assert committed == [0, 1]
 
 
 def test_resuming_without_a_commit_raises(environment):

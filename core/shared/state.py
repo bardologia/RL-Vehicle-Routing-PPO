@@ -158,18 +158,6 @@ class Stop:
             "load"     : int(self.load),
         }
 
-    @classmethod
-    def from_dict(cls, data: Dict) -> "Stop":
-        """Rebuild a stop written by `to_dict`."""
-        return cls(
-            job_id   = int(data["job_id"]),
-            kind     = data["kind"],
-            location = (float(data["location"][0]), float(data["location"][1])),
-            arrival  = int(data["arrival"]),
-            service  = int(data["service"]),
-            load     = int(data["load"]),
-        )
-
 
 @dataclass
 class Route:
@@ -218,22 +206,6 @@ class Route:
             "geometry"   : self.geometry,
             "distance"   : self.distance,
         }
-
-    @classmethod
-    def from_dict(cls, data: Dict) -> "Route":
-        """Rebuild a route written by `to_dict`."""
-        return cls(
-            vehicle_id = int(data["vehicle_id"]),
-            stops      = [Stop.from_dict(stop) for stop in data["stops"]],
-            start      = (float(data["start"][0]), float(data["start"][1])),
-            end        = (float(data["end"][0]), float(data["end"][1])),
-            cost       = int(data["cost"]),
-            duration   = int(data["duration"]),
-            service    = int(data["service"]),
-            finish     = int(data["finish"]),
-            geometry   = data["geometry"],
-            distance   = data["distance"],
-        )
 
     @classmethod
     def from_vroom(cls, route: Dict, geometry: bool) -> "Route":
@@ -322,18 +294,6 @@ class RoutingState:
             "routes"     : [self.routes[vehicle_id].to_dict() for vehicle_id in sorted(self.routes)],
             "unassigned" : sorted(self.unassigned_ids),
         }
-
-    @classmethod
-    def from_payload(cls, payload: Dict) -> "RoutingState":
-        """Rebuild a state written by `to_payload`.
-
-        Raises:
-            ValueError : When the payload carries another schema.
-        """
-        if payload["schema"] != cls.SCHEMA:
-            raise ValueError(f"Unsupported state payload schema: {payload['schema']!r}")
-
-        return cls(routes=[Route.from_dict(route) for route in payload["routes"]], unassigned_ids=set(payload["unassigned"]))
 
     @classmethod
     def from_vroom(cls, solution: Dict, geometry: bool) -> "RoutingState":
