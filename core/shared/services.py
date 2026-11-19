@@ -17,7 +17,7 @@ class VroomClient:
 
     Attributes:
         service : ServiceConfig holding the VROOM URL, the pooled HTTP session and the cache size.
-        logger  : Logger receiving a warning for every request VROOM refuses.
+        logger  : Logger receiving a warning for every request VROOM cannot route.
     """
 
     MAX_ATTEMPTS    = 3
@@ -65,10 +65,10 @@ class VroomClient:
             payload : VROOM request body.
 
         Returns:
-            The VROOM solution, or None when VROOM refuses the request (input or internal error, or a routing error that persists).
+            The VROOM solution, or None when a routing error persists.
 
         Raises:
-            RuntimeError : When the service stays unreachable or keeps answering with server errors.
+            RuntimeError : When VROOM rejects the request as malformed (input or internal error, or a client error without a VROOM code), or when the service stays unreachable or keeps answering with server errors.
         """
         transient = None
         routing   = None
@@ -88,8 +88,7 @@ class VroomClient:
 
             code = self._error_code(response)
             if code in self.PERMANENT_CODES or (code is None and response.status_code < 500):
-                self.logger.warning(f"VROOM refused the request (HTTP {response.status_code}, code {code}): {response.text[:160]}")
-                return None
+                raise RuntimeError(f"VROOM rejected the request (HTTP {response.status_code}, code {code}): {response.text[:160]}")
             if code == self.ROUTING_CODE:
                 routing = response.text[:160]
             else:
@@ -113,7 +112,7 @@ class VroomClient:
             geometry    : Whether the routes carry their polylines and distances.
 
         Returns:
-            The plan as a RoutingState the caller owns, or None when VROOM refused the request.
+            The plan as a RoutingState the caller owns, or None when VROOM could not route the request.
         """
         if not job_ids:
             return RoutingState()

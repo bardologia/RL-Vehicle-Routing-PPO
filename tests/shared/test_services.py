@@ -142,23 +142,21 @@ def test_a_service_that_stays_down_raises(cpu_config):
     assert len(session.calls) == client.MAX_ATTEMPTS
 
 
-def test_input_and_internal_errors_return_none_without_retry(cpu_config):
+def test_input_and_internal_errors_raise_without_retry(cpu_config):
     for code in VroomClient.PERMANENT_CODES:
-        logger          = CapturingLogger()
-        client, session = client_with(cpu_config, [FakeResponse(400, payload={"code": code, "error": "bad"}, text="bad")], logger=logger)
+        client, session = client_with(cpu_config, [FakeResponse(400, payload={"code": code, "error": "bad"}, text="bad")])
 
-        assert client.solve(fixture_scenario(), [0], [0]) is None
+        with pytest.raises(RuntimeError, match=f"code {code}"):
+            client.solve(fixture_scenario(), [0], [0])
         assert len(session.calls) == 1
-        assert any(f"code {code}" in message for message in logger.warnings)
 
 
-def test_client_errors_without_a_vroom_code_return_none(cpu_config):
-    logger          = CapturingLogger()
-    client, session = client_with(cpu_config, [FakeResponse(404, text="not found")], logger=logger)
+def test_client_errors_without_a_vroom_code_raise_without_retry(cpu_config):
+    client, session = client_with(cpu_config, [FakeResponse(404, text="not found")])
 
-    assert client.solve(fixture_scenario(), [0], [0]) is None
+    with pytest.raises(RuntimeError, match="HTTP 404"):
+        client.solve(fixture_scenario(), [0], [0])
     assert len(session.calls) == 1
-    assert any("refused" in message for message in logger.warnings)
 
 
 def test_routing_errors_are_retried_then_return_none(cpu_config):
@@ -170,10 +168,11 @@ def test_routing_errors_are_retried_then_return_none(cpu_config):
     assert any("could not route" in message for message in logger.warnings)
 
 
-def test_refused_requests_are_not_cached(cpu_config):
-    client, session = client_with(cpu_config, [FakeResponse(400, payload={"code": 2, "error": "bad"}, text="bad"), solved()])
+def test_unroutable_requests_are_not_cached(cpu_config):
+    answers         = [FakeResponse(500, payload={"code": 3, "error": "unroutable"}, text="unroutable")] * VroomClient.MAX_ATTEMPTS + [solved()]
+    client, session = client_with(cpu_config, answers)
     scenario        = fixture_scenario()
 
     assert client.solve(scenario, [0], [0]) is None
     assert isinstance(client.solve(scenario, [0], [0]), RoutingState)
-    assert len(session.calls) == 2
+    assert len(session.calls) == VroomClient.MAX_ATTEMPTS + 1
