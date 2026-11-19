@@ -1,10 +1,12 @@
 import socket
 
+import numpy as np
+import polyline
 import pytest
 
-from core.inference import EpisodeEvaluator, EpisodeRecorder, FixedOperatorAgent, TeacherAgent
-from core.shared import Environment
-from core.training.pretraining import RegretInsertionTeacher
+from configuration import Config
+from core.inference import EpisodeRecorder, GreedyInsertionAgent, JointAgent, NearestAgent
+from core.shared import AssignmentEnvironment
 
 
 def _service_up(port):
@@ -19,34 +21,37 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-META = {"agent_key": "probe", "agent": "probe", "run_name": None, "greedy": True}
+def test_recorded_routes_follow_the_road_geometry_of_vroom():
+    recorder = EpisodeRecorder(Config())
+    scenario = recorder.environment.sampler.sample(1_000_123)
+    trace    = recorder.record(NearestAgent(), scenario, seed=1_000_123)
+
+    routes = trace["plan"]["routes"] + trace["joint"]["routes"] + [frame["route"] for frame in trace["steps"] if frame["route"] is not None]
+
+    assert len(trace["steps"]) == len(scenario.jobs)
+    assert all(len(polyline.decode(route["geometry"])) > 2 and route["distance"] > 0 for route in routes)
+    assert all(frame["probes"][frame["vehicle"]] == frame["cost_increase"] for frame in trace["steps"] if frame["fitted"])
+    assert trace["summary"]["return"] == pytest.approx(-trace["summary"]["route_hours"] - 2.0 * trace["summary"]["unassigned"])
 
 
-def test_recorded_return_equals_the_evaluator_on_real_vroom(cpu_config):
-    cpu_config.training.max_disruptions_per_episode = 2
-    cpu_config.training.max_edits_per_round         = 3
+def test_greedy_insertion_has_no_one_step_regret_on_live_vroom():
+    recorder = EpisodeRecorder(Config())
+    trace    = recorder.record(GreedyInsertionAgent(), recorder.environment.sampler.sample(1_000_321), seed=1_000_321)
 
-    environment = Environment(cpu_config)
-    recorder    = EpisodeRecorder(cpu_config, environment)
-
-    for agent in (FixedOperatorAgent(2), TeacherAgent(RegretInsertionTeacher(cpu_config, allow_removal=False))):
-        trace    = recorder.record(agent, META, {"kind": "seed", "seed": 1_000_003})
-        expected = EpisodeEvaluator(environment, cpu_config).run(agent, 1_000_003)
-
-        assert trace["summary"]["total_reward"] == pytest.approx(expected["total_reward"], abs=1e-9)
-        assert trace["summary"]["final_drive_s"] == expected["final_cost"]
-        assert trace["summary"]["final_unassigned"] == expected["final_unassigned"]
+    assert trace["summary"]["regret"] == 0.0
+    assert trace["summary"]["agreement"] == 1.0
 
 
-def test_verdict_on_real_vroom_agrees_with_the_insertion_teacher(cpu_config):
-    cpu_config.training.max_disruptions_per_episode = 1
-    cpu_config.training.max_edits_per_round         = 3
+def test_the_joint_plan_beats_greedy_insertion_on_average():
+    environment = AssignmentEnvironment(Config())
+    greedy      = []
+    joint       = []
 
-    recorder = EpisodeRecorder(cpu_config, Environment(cpu_config))
-    trace    = recorder.record(TeacherAgent(RegretInsertionTeacher(cpu_config, allow_removal=False)), META, {"kind": "seed", "seed": 1_000_004}, verdict_scope="insertions")
+    for seed in range(1_000_500, 1_000_508):
+        scenario = environment.sampler.sample(seed)
+        environment.load(scenario)
+        greedy.append(GreedyInsertionAgent().play(environment, seed).episode_return)
+        environment.load(scenario)
+        joint.append(JointAgent().play(environment, seed).episode_return)
 
-    decisions = [frame["decision"] for frame in trace["frames"] if frame["kind"] == "decision"]
-
-    assert decisions
-    assert all(decision["verdict"]["match"]["operator"] for decision in decisions)
-    assert all(entry["added_drive_s"] == pytest.approx((-entry["terms"]["distance_reward"]) / 1.5 * 1000, abs=1) for decision in decisions for entry in decision["verdict"]["insertions"])
+    assert np.mean(joint) > np.mean(greedy)
