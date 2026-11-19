@@ -7,7 +7,7 @@ import { RunPicker } from "./form_widgets.js";
 import { ConfigTemplates, RunConfigCopy } from "./rail.js";
 
 export class LaunchPage extends ConfigForm {
-  static FOLLOW = { pretrain: "train", train: "evaluate", evaluate: "diagnose" };
+  static FOLLOW = { train: "evaluate" };
 
   constructor(view, host, project) {
     super();

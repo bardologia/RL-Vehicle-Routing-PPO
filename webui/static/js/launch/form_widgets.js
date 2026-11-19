@@ -268,9 +268,10 @@ export class RunPicker {
   }
 
   static label(run) {
-    const checkpoint = !run.has_checkpoint ? "no checkpoint" : run.loadable ? "loadable" : "incompatible";
+    const checkpoint = !run.has_checkpoint ? "no checkpoint" : run.loadable ? "loadable" : "not loadable";
+    const progress = run.progress ? `update ${run.progress.update} of ${run.progress.updates}` : "no training log";
     const reports = run.reports.length ? `${run.reports.length} report${run.reports.length === 1 ? "" : "s"}` : "no report";
-    return [run.kind, checkpoint, reports].join(" · ");
+    return [checkpoint, progress, reports].join(" · ");
   }
 
   paint() {

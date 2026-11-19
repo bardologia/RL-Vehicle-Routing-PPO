@@ -2,9 +2,8 @@ import { esc } from "../format.js";
 
 export class ScriptCatalogView {
   static SECTIONS = [
-    { category: "Training", blurb: "Clone the regret-insertion teacher into a warm start, then improve the policy with PPO." },
-    { category: "Evaluation", blurb: "Score a checkpoint on held-out episodes against the baselines, or watch it act on one random scenario." },
-    { category: "Analysis", blurb: "Record the traces of every agent that the Diagnose tab and the episode replay read." },
+    { category: "Training", blurb: "Train the policy that picks one vehicle per job with PPO on the assignment task." },
+    { category: "Evaluation", blurb: "Score a checkpoint against random, nearest, greedy insertion and the joint VROOM plan on held-out scenarios, or record it on one scenario." },
   ];
 
   constructor(view, host) {
