@@ -1,67 +1,116 @@
 import json
 import os
 
-from core.inference import EpisodeEvaluator, EvaluationPipeline, FixedOperatorAgent
-from core.shared import Environment
-from model.policy_model import Policy, PolicyCheckpoint
+import numpy as np
+import pytest
+import torch
+
+from core.inference import AgentRoster, EvaluationPipeline, EvaluationReport
 from tools.logger import NullLogger
 
 
-def test_fixed_operator_agent_emits_constant_action():
-    agent  = FixedOperatorAgent(2)
-    action = agent.act(None, None, None, 1)
-
-    assert action.operator == 2
-    assert action.vehicle_index == 0
-    assert action.job_index == 0
+def evaluate(cpu_config, tmp_path):
+    return EvaluationPipeline(cpu_config, repo_root=tmp_path, logger=NullLogger()).run()
 
 
-def test_episode_evaluator_is_deterministic_per_seed(cpu_config, seeded, fake_vroom):
-    cpu_config.training.max_disruptions_per_episode = 3
-    cpu_config.training.max_edits_per_round         = 1
+def test_pipeline_writes_the_report_of_every_agent(cpu_config, tmp_path, trained_run):
+    report = evaluate(cpu_config, tmp_path)
+    path   = trained_run / f"evaluation_seed{cpu_config.evaluation.seed}.json"
 
-    environment = Environment(cpu_config)
-    evaluator   = EpisodeEvaluator(environment, cpu_config)
-    agent       = FixedOperatorAgent(2)
+    assert json.loads(path.read_text()) == json.loads(json.dumps(report))
+    assert report["schema"] == "assignment-evaluation-v1"
+    assert report["meta"]["task"] == "assignment-v1"
+    assert (report["meta"]["episode_index"], report["meta"]["update_index"]) == (64, 1)
+    assert report["meta"]["training_seeds"] == [42, 42 + 80 * 64]
+    assert list(report["agents"]) == list(AgentRoster.NAMES)
+    assert [row["seed"] for row in report["scenarios"]] == [1_000_000, 1_000_001, 1_000_002, 1_000_003]
+    assert [finding["id"] for finding in report["findings"]] == ["model_vs_random", "model_vs_greedy", "unassigned", "sample_size", "critic", "confidence", "collapse"]
 
-    first  = evaluator.run(agent, episode_seed=99)
-    second = evaluator.run(agent, episode_seed=99)
+
+def test_every_return_is_minus_route_hours_minus_the_unassigned_penalty(cpu_config, tmp_path, trained_run):
+    report = evaluate(cpu_config, tmp_path)
+
+    for row in report["scenarios"]:
+        for name in AgentRoster.NAMES:
+            assert row["return"][name] == pytest.approx(-row["route_hours"][name] - 2.0 * row["unassigned"][name])
+        assert row["gap_pct"]["vroom_joint"] == 0.0
+        assert 4 <= row["jobs"] <= 8 and 2 <= row["vehicles"] <= 4
+
+
+def test_agent_table_aggregates_the_scenario_rows(cpu_config, tmp_path, trained_run):
+    report = evaluate(cpu_config, tmp_path)
+    rows   = report["scenarios"]
+
+    for name, line in report["agents"].items():
+        assert line["episodes"] == 4
+        assert line["mean_return"] == pytest.approx(np.mean([row["return"][name] for row in rows]))
+        assert line["mean_route_hours"] == pytest.approx(np.mean([row["route_hours"][name] for row in rows]))
+        assert line["mean_unassigned"] == pytest.approx(np.mean([row["unassigned"][name] for row in rows]))
+        assert line["mean_gap_pct"] == pytest.approx(np.mean([row["gap_pct"][name] for row in rows]))
+
+    assert report["agents"]["greedy_insertion"]["paired"] is None
+    assert report["agents"]["model"]["paired"]["mean"] == pytest.approx(np.mean([row["return"]["model"] - row["return"]["greedy_insertion"] for row in rows]))
+
+
+def test_model_decision_statistics_cover_every_model_step(cpu_config, tmp_path, trained_run):
+    report = evaluate(cpu_config, tmp_path)
+    model  = report["model"]
+
+    assert model["decisions"] == sum(row["jobs"] for row in report["scenarios"])
+    assert sum(model["vehicle_share"]) == pytest.approx(1.0)
+    assert 0.0 < model["mean_chosen_probability"] <= 1.0
+
+
+def test_rows_do_not_depend_on_the_worker_count(cpu_config, tmp_path, trained_run):
+    cpu_config.evaluation.workers = 1
+    serial = evaluate(cpu_config, tmp_path)["scenarios"]
+
+    cpu_config.evaluation.workers = 3
+    parallel = evaluate(cpu_config, tmp_path)["scenarios"]
+
+    assert serial == parallel
+
+
+def test_sampled_model_picks_are_reproducible(cpu_config, tmp_path, trained_run):
+    cpu_config.evaluation.greedy = False
+    first  = evaluate(cpu_config, tmp_path)["scenarios"]
+    second = evaluate(cpu_config, tmp_path)["scenarios"]
 
     assert first == second
 
 
-def build_evaluation_setup(cpu_config, tmp_path):
-    run_dir = tmp_path / "runs" / "eval_run"
-    PolicyCheckpoint().save(Policy(cpu_config), cpu_config.io.checkpoint_filename, str(run_dir), training_state=None)
+def test_an_evaluation_band_inside_the_training_seeds_is_refused(cpu_config, tmp_path, trained_run):
+    cpu_config.evaluation.seed = cpu_config.env.scenario_seed + 10
 
-    cpu_config.io.runs_dir                    = str(tmp_path / "runs")
-    cpu_config.io.run_name                    = "eval_run"
-    cpu_config.evaluation.episodes                  = 2
-    cpu_config.training.max_disruptions_per_episode = 2
-    cpu_config.training.max_edits_per_round         = 1
+    with pytest.raises(ValueError, match="overlap the training seeds"):
+        evaluate(cpu_config, tmp_path)
 
 
-def test_evaluation_pipeline_reports_all_baselines(cpu_config, seeded, fake_vroom, tmp_path):
-    build_evaluation_setup(cpu_config, tmp_path)
+def test_the_checkpoint_episode_count_extends_the_training_band(cpu_config, tmp_path, trained_run):
+    cpu_config.training.num_updates         = 1
+    cpu_config.training.episodes_per_update = 1
+    cpu_config.evaluation.seed              = cpu_config.env.scenario_seed + 60
 
-    pipeline = EvaluationPipeline(cpu_config, repo_root=str(tmp_path), logger=NullLogger())
-    results  = pipeline.run()
+    with pytest.raises(ValueError, match="overlap the training seeds"):
+        evaluate(cpu_config, tmp_path)
 
-    assert set(results.keys()) == {"model", "teacher", "insertion_only", "do_nothing"}
 
-    for metrics in results.values():
-        assert metrics["episodes"] == 2
-        assert set(metrics["operator_frequency"].keys()) == {"op0", "op1", "op2"}
+def test_a_single_scenario_is_refused(cpu_config, tmp_path, trained_run):
+    cpu_config.evaluation.episodes = 1
 
-    assert results["insertion_only"]["operator_frequency"]["op1"] == 0.0
-    assert results["do_nothing"]["operator_frequency"]["op2"] == 1.0
+    with pytest.raises(ValueError, match="at least two scenarios"):
+        evaluate(cpu_config, tmp_path)
 
-    report_path = os.path.join(str(tmp_path / "runs" / "eval_run"), f"evaluation_seed{cpu_config.evaluation.seed}.json")
-    with open(report_path) as handle:
-        saved = json.load(handle)
 
-    assert set(saved["agents"].keys()) == set(results.keys())
-    assert saved["meta"]["seed"] == cpu_config.evaluation.seed
-    assert saved["meta"]["greedy"] is True
-    assert saved["meta"]["episodes"] == cpu_config.evaluation.episodes
-    assert len(saved["agents"]["model"]["per_episode"]["reward"]) == 2
+def test_a_checkpoint_without_the_task_marker_is_refused(cpu_config, tmp_path, trained_run):
+    checkpoint = torch.load(os.path.join(trained_run, cpu_config.io.checkpoint_filename), weights_only=False)
+    del checkpoint["training_state"]["task"]
+    torch.save(checkpoint, os.path.join(trained_run, cpu_config.io.checkpoint_filename))
+
+    with pytest.raises(ValueError, match="not an assignment-v1 checkpoint"):
+        evaluate(cpu_config, tmp_path)
+
+
+def test_returns_to_go_follow_the_discount():
+    assert EvaluationReport(AgentRoster.NAMES, 1.0)._returns_to_go([-1.0, -2.0, -3.0]).tolist() == [-6.0, -5.0, -3.0]
+    assert EvaluationReport(AgentRoster.NAMES, 0.5)._returns_to_go([-1.0, -2.0, -4.0]).tolist() == [-3.0, -4.0, -4.0]
