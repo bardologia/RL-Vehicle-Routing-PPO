@@ -654,8 +654,10 @@ export class LabView {
   }
 
   pickPlan(name, laneKey) {
+    const other = name === "a" ? "b" : "a";
     this.plans[name] = laneKey;
     this.picked[name] = true;
+    if (laneKey && this.plans[other] === laneKey && !this.picked[other]) this.plans[other] = this.recording.ready.map((lane) => lane.key).find((key) => key !== laneKey) || null;
     this.renderResults(false);
   }
 
