@@ -1,5 +1,5 @@
 import torch
-from torch_geometric.data import Batch # type: ignore
+from torch_geometric.data import Batch
 
 from core.shared import GraphBuilder, RoutingState, Vehicle
 from model.gnn_model import GNN

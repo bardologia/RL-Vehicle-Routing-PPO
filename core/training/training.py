@@ -9,7 +9,7 @@ from typing             import Deque, Dict, List
 
 import numpy as np
 import torch
-from torch_geometric.data import HeteroData # type: ignore
+from torch_geometric.data import HeteroData
 
 from core.shared            import AssignmentEnvironment, EpisodeDriver, RoutingState
 from model.policy_model     import Decision, Policy, PolicyCheckpoint

@@ -7,8 +7,8 @@ from typing      import List, Optional, Tuple
 import numpy as np
 import torch
 import torch.nn as nn
-from torch_geometric.data import Batch, HeteroData # type: ignore
-from torch_geometric.utils import to_dense_batch # type: ignore
+from torch_geometric.data import Batch, HeteroData
+from torch_geometric.utils import to_dense_batch
 
 from configuration.model import ModelConfig
 from core.shared         import AssignmentEnvironment

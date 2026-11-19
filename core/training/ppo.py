@@ -6,7 +6,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
-from torch_geometric.data import Batch, HeteroData # type: ignore
+from torch_geometric.data import Batch, HeteroData
 
 from model.policy_model import Policy
 from .schedulers        import EntropyScheduler, EpochEarlyStopping, LRScheduler

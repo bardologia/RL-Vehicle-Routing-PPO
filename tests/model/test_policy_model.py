@@ -2,7 +2,7 @@ import math
 
 import pytest
 import torch
-from torch_geometric.data import Batch # type: ignore
+from torch_geometric.data import Batch
 
 from configuration.model import ModelConfig
 from core.shared import AssignmentEnvironment, GraphBuilder, RoutingState

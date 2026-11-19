@@ -4,8 +4,8 @@ from typing import Dict, Tuple
 
 import torch
 import torch.nn as nn
-from torch_geometric.data import Batch # type: ignore
-from torch_geometric.nn import GATv2Conv, HeteroConv, global_mean_pool # type: ignore
+from torch_geometric.data import Batch
+from torch_geometric.nn import GATv2Conv, HeteroConv, global_mean_pool
 
 from core.shared.graph import GraphBuilder
 
