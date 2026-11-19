@@ -196,7 +196,7 @@ class App {
     return `
       <div class="svcpop__rows">${row("OSRM", "osrm")}${row("VROOM", "vroom")}</div>
       ${health.unreachable ? `<p class="svcpop__text">The console backend did not answer.</p>` : ""}
-      <p class="svcpop__text">${down ? "Recording, solving and teacher verdicts are disabled. Start the services from the repository root:" : "Recording, solving and teacher verdicts need both routing services. Started from the repository root with:"}</p>
+      <p class="svcpop__text">${down ? "Recording agents in Episode and the Lab is disabled. Start the services from the repository root:" : "Recording agents in Episode and the Lab needs both routing services. Started from the repository root with:"}</p>
       <code class="svcpop__cmd">${esc(DOCKER)}</code>`;
   }
 
