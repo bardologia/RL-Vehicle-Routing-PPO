@@ -1,96 +1,54 @@
-"""Scenario Lab backend: service health, random scenarios, templates and solved plans with KPIs."""
+"""Scenario Lab backend: the health of the routing services, the scenario templates and scenarios sampled by seed.
 
-import random
+Running agents on a Lab scenario goes through the episode service with a scenario source, so the Lab and the Episode view share one recording path.
+"""
 
-import numpy as np
 import requests
 
-from core.inference import EpisodeLedger, PlanMetrics, ScenarioPlanner
-from core.shared.sampling import ScenarioSampler
-from core.shared.state import EntityPool
+from core.shared        import ScenarioSampler
 from scenario_templates import ScenarioTemplates
-from web_errors import ApiError
 
 
 class ScenarioLab:
-    """Builds and solves hand-made scenarios.
+    """Serves what the Lab needs besides recordings.
 
     Attributes:
-        runtime   : ConsoleRuntime with the base Config and the environment lock.
-        geometry  : GeometryCache giving road paths.
+        config    : Base Config of the console; its service section names the probed endpoints and its env section the sampled distribution.
         templates : ScenarioTemplates catalog.
+        sampler   : ScenarioSampler over the console's env section.
     """
 
-    def __init__(self, runtime, geometry, logger):
-        self.runtime   = runtime
-        self.geometry  = geometry
-        self.logger    = logger
-        self.templates = ScenarioTemplates()
-        self.planner   = ScenarioPlanner()
+    PROBE_TIMEOUT = 2
+
+    def __init__(self, config):
+        """Keep the base config and build the template catalog and the sampler."""
+        self.config    = config
+        self.templates = ScenarioTemplates(config.env)
+        self.sampler   = ScenarioSampler(config.env)
 
     def health(self):
-        """Return {"osrm_url", "vroom_url", "osrm": bool, "vroom": bool} from a 2 s probe of each service."""
-        service = self.runtime.config.service
+        """Return {"osrm_url", "vroom_url", "osrm": bool, "vroom": bool} from a short probe of each service."""
+        service = self.config.service
         status  = {"osrm_url": service.osrm_url, "vroom_url": service.vroom_url}
+        center  = self.config.env.center
 
         try:
-            probe          = f"{service.osrm_url}/route/v1/driving/-46.63,-23.55;-46.62,-23.54?overview=false"
-            status["osrm"] = requests.get(probe, timeout=2).status_code == 200
+            probe          = f"{service.osrm_url}/route/v1/driving/{center[0]},{center[1]};{center[0] + 0.01},{center[1] + 0.01}?overview=false"
+            status["osrm"] = requests.get(probe, timeout=self.PROBE_TIMEOUT).status_code == 200
         except requests.RequestException:
             status["osrm"] = False
 
         try:
-            status["vroom"] = requests.get(f"{service.vroom_url}/health", timeout=2).status_code == 200
+            status["vroom"] = requests.get(f"{service.vroom_url}/health", timeout=self.PROBE_TIMEOUT).status_code == 200
         except requests.RequestException:
             status["vroom"] = False
 
         return status
 
     def list_templates(self):
-        """Return the scenario templates with their structured expectations."""
+        """Return the scenario templates as {"key", "title", "description", "expected", "scenario"}."""
         return self.templates.catalog()
 
-    def sample(self, num_jobs, num_vehicles, seed):
-        """Return a random scenario {"jobs", "vehicles", "depot"} drawn from the environment sampler with a seed."""
-        with self.runtime.lock:
-            random.seed(seed)
-            np.random.seed(seed)
-
-            sampler  = ScenarioSampler(self.runtime.config.env)
-            jobs     = sampler.sample_jobs(EntityPool(), num_jobs)
-            vehicles = sampler.sample_vehicles(EntityPool(), num_vehicles)
-            depot    = sampler.sample_depot()
-
-        return {"jobs": [job.to_dict() for job in jobs], "vehicles": [vehicle.to_dict() for vehicle in vehicles], "depot": list(depot)}
-
-    def solve(self, jobs, vehicles, assignment=None, depot=None):
-        """Solve a scenario and return its plan.
-
-        Args:
-            jobs       : Job dicts.
-            vehicles   : Vehicle dicts.
-            assignment : {vehicle_id: [job_id]} pinning jobs to vehicles, or None to let VROOM assign.
-            depot      : [lon, lat] of the depot.
-
-        Returns:
-            {"plan"} in the trace plan shape, with road paths, distances and KPIs.
-
-        Raises:
-            ApiError : The scenario is malformed or has no solution (400), or OSRM is unavailable (503).
-        """
-        try:
-            pools_jobs, pools_vehicles = self.planner.pools(jobs, vehicles)
-            depot_point                = (float(depot[0]), float(depot[1])) if depot else None
-            clock                      = self.planner.clock(pools_vehicles)
-
-            with self.runtime.lock:
-                state = self.planner.initial_state(pools_jobs, pools_vehicles, assignment, depot_point, clock)
-        except (ValueError, KeyError, TypeError) as error:
-            raise ApiError(400, str(error))
-
-        metrics = PlanMetrics(self.runtime.config.reward)
-        ledger  = EpisodeLedger()
-        ledger.see_jobs(pools_jobs, clock)
-
-        plan = metrics.plan(pools_jobs, pools_vehicles, state, clock, ledger)
-        return {"plan": metrics.add_geometry(plan, self.geometry.route)}
+    def sample(self, seed):
+        """Return {"seed", "scenario"}: the assignment-v1 scenario the console's sampler draws for a seed, the same one a seed recording plays."""
+        return {"seed": int(seed), "scenario": self.sampler.sample(seed).to_dict()}

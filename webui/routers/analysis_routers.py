@@ -1,4 +1,4 @@
-"""API routes of the routing analysis services: runs, episodes, traces, scenarios, buildings and service health.
+"""API routes of the routing analysis services: runs, recordings, traces, Lab scenarios, buildings and service health.
 
 Each router owns one URL section and hands its requests to the service that
 answers them. Multi-segment paths are matched as wildcards and split inside
@@ -10,7 +10,6 @@ from __future__ import annotations
 from urllib.parse import unquote
 
 from routers.dispatch import HttpExchange, RouteTable, SubRouter
-from trace_store      import TraceRef
 from web_errors       import ApiError
 
 
@@ -24,6 +23,18 @@ class PathArgs:
         if len(parts) != count or not all(parts):
             return None
         return [unquote(part) for part in parts]
+
+    @classmethod
+    def single(cls, key: str) -> str:
+        """Returns the one percent-decoded segment of a wildcard key.
+
+        Raises:
+            ApiError : The key spans more than one segment or is empty (404).
+        """
+        parts = cls.segments(key, 1)
+        if parts is None:
+            raise ApiError(404, "not found")
+        return parts[0]
 
     @staticmethod
     def query_int(exchange: HttpExchange, name: str, default: int | None) -> int | None:
@@ -69,8 +80,8 @@ class RunRouter(SubRouter):
 
     Attributes:
         runs        : Run browser reading run directories.
-        checkpoints : Checkpoint catalog checking loadability.
-        findings    : Rule-based findings over a run's reports.
+        checkpoints : Checkpoint catalog judging loadability.
+        findings    : Run findings over the report, the checkpoint and the curves.
     """
 
     def __init__(self, runs, checkpoints, findings) -> None:
@@ -100,22 +111,22 @@ class RunRouter(SubRouter):
 
     def curves(self, exchange: HttpExchange, key: str) -> None:
         """Answers with the logged training curves of one run."""
-        exchange.send_json(self.runs.run_curves(self._name(key)))
+        exchange.send_json(self.runs.run_curves(PathArgs.single(key)))
 
     def health(self, exchange: HttpExchange, key: str) -> None:
-        """Answers with the training-health payload of one run."""
-        exchange.send_json(self.runs.health(self._name(key)))
+        """Answers with the training-health charts of one run."""
+        exchange.send_json(self.runs.health(PathArgs.single(key)))
 
     def run_findings(self, exchange: HttpExchange, key: str) -> None:
         """Answers with the findings of one run, for the report seed given in the query when there is one."""
-        exchange.send_json({"findings": self.findings.findings(self._name(key), PathArgs.query_int(exchange, "seed", None))})
+        exchange.send_json({"findings": self.findings.findings(PathArgs.single(key), PathArgs.query_int(exchange, "seed", None))})
 
     def run_item(self, exchange: HttpExchange, key: str) -> None:
-        """Answers with a run's detail, or one of its evaluation reports or diagnostics indexes.
+        """Answers with a run's detail, or one of its evaluation reports.
 
         Args:
             exchange : Request being answered.
-            key      : Wildcard key, either ``<run>`` or ``<run>/evaluation|diagnostics/<seed>``.
+            key      : Wildcard key, either ``<run>`` or ``<run>/evaluation/<seed>``.
 
         Returns:
             None. Answers 404 for any other shape of key.
@@ -126,28 +137,15 @@ class RunRouter(SubRouter):
             exchange.send_json(self.runs.run_detail(unquote(parts[0])))
             return
 
-        if len(parts) == 3 and parts[0] and parts[2].isdigit() and parts[1] in ("evaluation", "diagnostics"):
-            reader = self.runs.evaluation if parts[1] == "evaluation" else self.runs.diagnostics
-            exchange.send_json(reader(unquote(parts[0]), int(parts[2])))
+        if len(parts) == 3 and parts[0] and parts[1] == "evaluation" and parts[2].isdigit():
+            exchange.send_json(self.runs.report(unquote(parts[0]), int(parts[2])))
             return
 
         exchange.not_found()
 
-    @staticmethod
-    def _name(key: str) -> str:
-        """Returns the run name of a single-segment key.
-
-        Raises:
-            ApiError : The key spans more than one segment (404).
-        """
-        parts = PathArgs.segments(key, 1)
-        if parts is None:
-            raise ApiError(404, "not found")
-        return parts[0]
-
 
 class EpisodeRouter(SubRouter):
-    """Serves the interactive episode recordings.
+    """Serves the interactive recordings of the Episode and Lab views.
 
     Attributes:
         episodes : Episode service recording and listing episodes.
@@ -169,83 +167,50 @@ class EpisodeRouter(SubRouter):
         table.wildcard("GET",  "/api/episodes/", "",          self.status)
 
     def listing(self, exchange: HttpExchange) -> None:
-        """Answers with the stored recordings."""
-        exchange.send_json({"episodes": self.episodes.list()})
+        """Answers with the stored recordings and the agent names a lane may play."""
+        exchange.send_json({"episodes": self.episodes.list(), "agents": list(self.episodes.AGENTS)})
 
     def create(self, exchange: HttpExchange) -> None:
         """Starts a recording described by the request body."""
         exchange.send_json(self.episodes.create(exchange.body))
 
     def scenario(self, exchange: HttpExchange, key: str) -> None:
-        """Answers with the start scenario of one recording."""
-        exchange.send_json(self.episodes.scenario(self._episode(key)))
+        """Answers with the scenario of one recording."""
+        exchange.send_json(self.episodes.scenario(PathArgs.single(key)))
 
     def agents(self, exchange: HttpExchange, key: str) -> None:
-        """Adds agents to one recording."""
-        exchange.send_json(self.episodes.add_agents(self._episode(key), exchange.body))
+        """Adds lanes to one recording."""
+        exchange.send_json(self.episodes.add_agents(PathArgs.single(key), exchange.body))
 
     def cancel(self, exchange: HttpExchange, key: str) -> None:
-        """Cancels the lanes still running in one recording."""
-        exchange.send_json(self.episodes.cancel(self._episode(key)))
+        """Cancels the queued lanes of one recording."""
+        exchange.send_json(self.episodes.cancel(PathArgs.single(key)))
 
     def status(self, exchange: HttpExchange, key: str) -> None:
-        """Answers with the status of one recording."""
-        exchange.send_json(self.episodes.status(self._episode(key)))
-
-    @staticmethod
-    def _episode(key: str) -> str:
-        """Returns the episode id of a single-segment key.
-
-        Raises:
-            ApiError : The key spans more than one segment (404).
-        """
-        parts = PathArgs.segments(key, 1)
-        if parts is None:
-            raise ApiError(404, "not found")
-        return parts[0]
+        """Answers with the state of one recording."""
+        exchange.send_json(self.episodes.status(PathArgs.single(key)))
 
 
 class TraceRouter(SubRouter):
-    """Serves episode and diagnostics traces and the teacher verdicts on their decisions.
+    """Serves episode traces: the lanes of a recording and the inference traces of a run.
 
     Attributes:
-        traces   : Trace store reading recorded traces.
-        verdicts : Verdict service computing the teacher table of one decision.
+        traces : Trace store reading and presenting traces.
     """
 
-    def __init__(self, traces, verdicts) -> None:
-        """Stores the trace services and declares the routes."""
-        self.traces   = traces
-        self.verdicts = verdicts
+    def __init__(self, traces) -> None:
+        """Stores the trace store and declares the routes."""
+        self.traces = traces
 
         super().__init__(("/api/traces",))
 
     def declare(self, table: RouteTable) -> None:
-        """Registers the trace and verdict routes of both trace kinds."""
-        table.wildcard("POST", "/api/traces/ep/",   "/verdict", self.episode_verdict)
-        table.wildcard("POST", "/api/traces/diag/", "/verdict", self.diagnostics_verdict)
-        table.wildcard("GET",  "/api/traces/ep/",   "",         self.episode_trace)
-        table.wildcard("GET",  "/api/traces/diag/", "",         self.diagnostics_trace)
+        """Registers the lane and inference trace routes."""
+        table.wildcard("GET", "/api/traces/episode/",   "", self.lane)
+        table.wildcard("GET", "/api/traces/inference/", "", self.inference)
 
-    def episode_trace(self, exchange: HttpExchange, key: str) -> None:
-        """Answers with one lane of an episode recording, from the frame given in the query."""
-        exchange.send_json(self.traces.read(self._episode_ref(key), PathArgs.query_int(exchange, "from", 0)))
-
-    def diagnostics_trace(self, exchange: HttpExchange, key: str) -> None:
-        """Answers with one diagnostics trace, from the frame given in the query."""
-        exchange.send_json(self.traces.read(self._diagnostics_ref(key), PathArgs.query_int(exchange, "from", 0)))
-
-    def episode_verdict(self, exchange: HttpExchange, key: str) -> None:
-        """Answers with the teacher verdict on one decision of an episode lane."""
-        exchange.send_json(self.verdicts.verdict(self._episode_ref(key), exchange.body))
-
-    def diagnostics_verdict(self, exchange: HttpExchange, key: str) -> None:
-        """Answers with the teacher verdict on one decision of a diagnostics trace."""
-        exchange.send_json(self.verdicts.verdict(self._diagnostics_ref(key), exchange.body))
-
-    @staticmethod
-    def _episode_ref(key: str) -> TraceRef:
-        """Returns the trace reference of an ``<episode>/<agent>`` key.
+    def lane(self, exchange: HttpExchange, key: str) -> None:
+        """Answers with the trace of one ``<episode>/<agent_key>`` lane.
 
         Raises:
             ApiError : The key does not have two segments (404).
@@ -253,26 +218,27 @@ class TraceRouter(SubRouter):
         parts = PathArgs.segments(key, 2)
         if parts is None:
             raise ApiError(404, "not found")
-        return TraceRef("ep", parts[1], episode_id=parts[0])
 
-    @staticmethod
-    def _diagnostics_ref(key: str) -> TraceRef:
-        """Returns the trace reference of a ``<run>/<seed>/<index>/<agent>`` key.
+        exchange.send_json(self.traces.lane(parts[0], parts[1]))
+
+    def inference(self, exchange: HttpExchange, key: str) -> None:
+        """Answers with the inference trace of one ``<run>/<seed>`` key.
 
         Raises:
-            ApiError : The key does not have four segments with integer seed and index (404).
+            ApiError : The key does not have two segments or the seed is not an integer (404).
         """
-        parts = PathArgs.segments(key, 4)
-        if parts is None or not parts[1].isdigit() or not parts[2].isdigit():
+        parts = PathArgs.segments(key, 2)
+        if parts is None or not parts[1].isdigit():
             raise ApiError(404, "not found")
-        return TraceRef("diag", parts[3], run=parts[0], seed=int(parts[1]), index=int(parts[2]))
+
+        exchange.send_json(self.traces.inference(parts[0], int(parts[1])))
 
 
 class ScenarioRouter(SubRouter):
-    """Serves the Lab: templates, sampling, solving and the saved scenarios.
+    """Serves the Lab: templates, sampling and the saved scenarios.
 
     Attributes:
-        lab       : Scenario lab sampling and solving scenarios.
+        lab       : Scenario lab serving templates and samples.
         scenarios : Store of saved scenarios.
     """
 
@@ -284,10 +250,9 @@ class ScenarioRouter(SubRouter):
         super().__init__(("/api/scenario", "/api/scenarios"))
 
     def declare(self, table: RouteTable) -> None:
-        """Registers the template, sample, solve and saved-scenario routes."""
+        """Registers the template, sample and saved-scenario routes."""
         table.add("GET",  "/api/scenario/templates", self.templates)
         table.add("POST", "/api/scenario/sample",    self.sample)
-        table.add("POST", "/api/scenario/solve",     self.solve)
         table.add("GET",  "/api/scenarios",          self.listing)
         table.wildcard("GET",    "/api/scenarios/", "", self.get)
         table.wildcard("PUT",    "/api/scenarios/", "", self.put)
@@ -298,24 +263,16 @@ class ScenarioRouter(SubRouter):
         exchange.send_json({"templates": self.lab.list_templates()})
 
     def sample(self, exchange: HttpExchange) -> None:
-        """Samples a scenario of the requested size and seed.
+        """Samples the scenario of the seed in the request body.
 
         Raises:
-            ApiError : A size or the seed is not an integer (400).
+            ApiError : The seed is not a non-negative integer (400).
         """
-        body = exchange.body
+        seed = exchange.body.get("seed", 0)
+        if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+            raise ApiError(400, "seed must be a non-negative integer")
 
-        try:
-            arguments = (int(body.get("num_jobs", 12)), int(body.get("num_vehicles", 3)), int(body.get("seed", 0)))
-        except (TypeError, ValueError):
-            raise ApiError(400, "num_jobs, num_vehicles and seed must be integers")
-
-        exchange.send_json(self.lab.sample(*arguments))
-
-    def solve(self, exchange: HttpExchange) -> None:
-        """Solves the scenario in the request body."""
-        body = exchange.body
-        exchange.send_json(self.lab.solve(body.get("jobs") or [], body.get("vehicles") or [], body.get("assignment"), body.get("depot")))
+        exchange.send_json(self.lab.sample(seed))
 
     def listing(self, exchange: HttpExchange) -> None:
         """Answers with the saved scenarios."""
@@ -323,27 +280,15 @@ class ScenarioRouter(SubRouter):
 
     def get(self, exchange: HttpExchange, key: str) -> None:
         """Answers with one saved scenario."""
-        exchange.send_json(self.scenarios.get(self._name(key)))
+        exchange.send_json(self.scenarios.get(PathArgs.single(key)))
 
     def put(self, exchange: HttpExchange, key: str) -> None:
         """Saves the scenario in the request body under a name."""
-        exchange.send_json(self.scenarios.put(self._name(key), exchange.body))
+        exchange.send_json(self.scenarios.put(PathArgs.single(key), exchange.body))
 
     def delete(self, exchange: HttpExchange, key: str) -> None:
         """Deletes one saved scenario."""
-        exchange.send_json(self.scenarios.delete(self._name(key)))
-
-    @staticmethod
-    def _name(key: str) -> str:
-        """Returns the scenario name of a single-segment key.
-
-        Raises:
-            ApiError : The key spans more than one segment (404).
-        """
-        parts = PathArgs.segments(key, 1)
-        if parts is None:
-            raise ApiError(404, "not found")
-        return parts[0]
+        exchange.send_json(self.scenarios.delete(PathArgs.single(key)))
 
 
 class BuildingRouter(SubRouter):

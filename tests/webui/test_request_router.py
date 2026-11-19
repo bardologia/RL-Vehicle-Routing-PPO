@@ -52,6 +52,10 @@ class FakeLab(Recorder):
         return []
 
 
+class FakeEpisodes(Recorder):
+    AGENTS = ("model", "random")
+
+
 class FakeBuildings(Recorder):
     def tile(self, zoom, x, y):
         self.log.append(("buildings", "tile", (zoom, x, y)))
@@ -94,9 +98,8 @@ def setup(paths):
         "runs"        : FakeRuns("runs", log),
         "lab"         : FakeLab("lab", log),
         "checkpoints" : Recorder("checkpoints", log),
-        "episodes"    : Recorder("episodes", log),
+        "episodes"    : FakeEpisodes("episodes", log),
         "traces"      : Recorder("traces", log),
-        "verdicts"    : Recorder("verdicts", log),
         "findings"    : Recorder("findings", log),
         "scenarios"   : Recorder("scenarios", log),
         "buildings"   : FakeBuildings("buildings", log),
@@ -107,7 +110,7 @@ def setup(paths):
         HealthRouter(services["lab"]),
         RunRouter(services["runs"], services["checkpoints"], services["findings"]),
         EpisodeRouter(services["episodes"]),
-        TraceRouter(services["traces"], services["verdicts"]),
+        TraceRouter(services["traces"]),
         ScenarioRouter(services["lab"], services["scenarios"]),
         BuildingRouter(services["buildings"]),
     ])
@@ -128,20 +131,16 @@ ROUTES = [
     ("GET",    "/api/runs/run_a/curves",                    None, ("runs", "run_curves")),
     ("GET",    "/api/runs/run_a/health",                    None, ("runs", "health")),
     ("GET",    "/api/runs/run_a/findings?seed=5",           None, ("findings", "findings")),
-    ("GET",    "/api/runs/run_a/evaluation/5",              None, ("runs", "evaluation")),
-    ("GET",    "/api/runs/run_a/diagnostics/5",             None, ("runs", "diagnostics")),
+    ("GET",    "/api/runs/run_a/evaluation/5",              None, ("runs", "report")),
     ("GET",    "/api/episodes",                             None, ("episodes", "list")),
     ("POST",   "/api/episodes",                             {},   ("episodes", "create")),
     ("GET",    "/api/episodes/e1",                          None, ("episodes", "status")),
     ("GET",    "/api/episodes/e1/scenario",                 None, ("episodes", "scenario")),
     ("POST",   "/api/episodes/e1/agents",                   {},   ("episodes", "add_agents")),
     ("POST",   "/api/episodes/e1/cancel",                   {},   ("episodes", "cancel")),
-    ("GET",    "/api/traces/ep/e1/model~run_a~greedy",      None, ("traces", "read")),
-    ("POST",   "/api/traces/ep/e1/teacher/verdict",         {},   ("verdicts", "verdict")),
-    ("GET",    "/api/traces/diag/run_a/5/2/model?from=3",   None, ("traces", "read")),
-    ("POST",   "/api/traces/diag/run_a/5/2/model/verdict",  {},   ("verdicts", "verdict")),
+    ("GET",    "/api/traces/episode/e1/model~run_a~greedy", None, ("traces", "lane")),
+    ("GET",    "/api/traces/inference/run_a/2000000",       None, ("traces", "inference")),
     ("POST",   "/api/scenario/sample",                      {},   ("lab", "sample")),
-    ("POST",   "/api/scenario/solve",                       {},   ("lab", "solve")),
     ("GET",    "/api/scenarios",                            None, ("scenarios", "list")),
     ("GET",    "/api/scenarios/mine",                       None, ("scenarios", "get")),
     ("PUT",    "/api/scenarios/mine",                       {},   ("scenarios", "put")),
@@ -175,16 +174,20 @@ def test_arguments_are_parsed_from_path_query_and_body(setup):
     request(router, "GET", "/api/runs/run_a/evaluation/1000000/")
     assert log[-1][2] == ("run_a", 1000000)
 
-    request(router, "GET", "/api/traces/diag/run_a/5/2/model_sampled?from=3")
-    ref, from_seq = log[-1][2]
-    assert (ref.kind, ref.run, ref.seed, ref.index, ref.agent_key, from_seq) == ("diag", "run_a", 5, 2, "model_sampled", 3)
+    request(router, "GET", "/api/traces/episode/e1/model%7Erun_a%7Esampled")
+    assert log[-1][2] == ("e1", "model~run_a~sampled")
 
-    request(router, "POST", "/api/traces/ep/e1/model%7Erun_a%7Egreedy/verdict", {"seq": 4, "scope": "full"})
-    ref, body = log[-1][2]
-    assert (ref.kind, ref.episode_id, ref.agent_key, body) == ("ep", "e1", "model~run_a~greedy", {"seq": 4, "scope": "full"})
+    request(router, "GET", "/api/traces/inference/run_a/2000000")
+    assert log[-1][2] == ("run_a", 2000000)
 
-    request(router, "POST", "/api/scenario/sample", {"num_jobs": 5, "seed": 9})
-    assert log[-1][2] == (5, 3, 9)
+    request(router, "POST", "/api/episodes/e1/agents", {"agents": [{"agent": "random"}]})
+    assert log[-1][2] == ("e1", {"agents": [{"agent": "random"}]})
+
+    request(router, "POST", "/api/scenario/sample", {"seed": 9})
+    assert log[-1][2] == (9,)
+
+    request(router, "POST", "/api/scenario/sample", {})
+    assert log[-1][2] == (0,)
 
     request(router, "PUT", "/api/scenarios/mine", {"jobs": []})
     assert log[-1][2] == ("mine", {"jobs": []})
@@ -203,6 +206,7 @@ def test_static_and_health_keep_their_shapes(setup):
 
     assert request(router, "GET", "/api/health").json() == {"osrm": True, "vroom": None}
     assert request(router, "GET", "/api/scenario/templates").json() == {"templates": []}
+    assert request(router, "GET", "/api/episodes").json() == {"episodes": {"service": "episodes", "method": "list"}, "agents": ["model", "random"]}
 
 
 def test_error_statuses(setup):
@@ -214,7 +218,9 @@ def test_error_statuses(setup):
         ("POST",   "/api/scenario/run",               {},            404),
         ("GET",    "/api/scenario/checkpoints",       None,          404),
         ("GET",    "/api/runs/run_a/evaluation/x",    None,          404),
-        ("GET",    "/api/traces/diag/run_a/x/2/model", None,         404),
+        ("GET",    "/api/runs/a/b/curves",            None,          404),
+        ("GET",    "/api/traces/inference/run_a/x",   None,          404),
+        ("GET",    "/api/traces/episode/e1",          None,          404),
         ("GET",    "/api/buildings/16/a/3.json",      None,          404),
         ("GET",    "/runsmedia?path=/etc/passwd",     None,          404),
         ("GET",    "/static/missing.js",              None,          404),
@@ -225,6 +231,7 @@ def test_error_statuses(setup):
         ("POST",   "/api/episodes",                   b"[1, 2]",     400),
         ("GET",    "/api/runs/run_a/findings?seed=x", None,          400),
         ("POST",   "/api/scenario/sample",            {"seed": "x"}, 400),
+        ("POST",   "/api/scenario/sample",            {"seed": -1},  400),
     ]
 
     for command, path, body, status in cases:
@@ -238,7 +245,7 @@ def test_service_errors_map_to_their_status_and_unexpected_ones_to_500(setup):
     router, services, log = setup
 
     services["episodes"].fail = {"status": ApiError(409, "busy"), "create": RuntimeError("boom")}
-    services["traces"].fail   = {"read": ApiError(503, "OSRM unavailable")}
+    services["traces"].fail   = {"lane": ApiError(409, "lane 'model' is running, not finished")}
 
     busy = request(router, "GET", "/api/episodes/e1")
     assert (busy.status, busy.json()) == (409, {"error": "busy"})
@@ -246,11 +253,8 @@ def test_service_errors_map_to_their_status_and_unexpected_ones_to_500(setup):
     boom = request(router, "POST", "/api/episodes", {})
     assert (boom.status, boom.json()) == (500, {"error": "boom"})
 
-    down = request(router, "GET", "/api/traces/ep/e1/teacher")
-    assert (down.status, down.json()) == (503, {"error": "OSRM unavailable"})
-
-    bad_key = request(router, "GET", "/api/traces/ep/e1/bad%20key")
-    assert bad_key.status == 400
+    busy_lane = request(router, "GET", "/api/traces/episode/e1/model")
+    assert (busy_lane.status, busy_lane.json()) == (409, {"error": "lane 'model' is running, not finished"})
 
 
 def test_cross_origin_requests_are_refused(setup):

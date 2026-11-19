@@ -1,18 +1,15 @@
+"""Tests of the saved Lab scenarios: the round trip through the store, replacement, and the refusals of bad names, bad scenarios and unknown names."""
+
 import pytest
 
 from scenario_store import ScenarioStore
-from web_errors import ApiError
-from tests.conftest import make_jobs, make_vehicles
+from web_errors     import ApiError
+from tests.conftest import make_scenario
 
 
-def body():
-    return {
-        "jobs"       : [job.to_dict() for job in make_jobs(3)],
-        "vehicles"   : [vehicle.to_dict() for vehicle in make_vehicles(2)],
-        "depot"      : [-46.63, -23.55],
-        "assignment" : {0: [0, 1]},
-        "template"   : "cheap_detour",
-    }
+def body(num_jobs=3):
+    """Returns a request body holding an assignment-v1 scenario."""
+    return {"scenario": make_scenario(num_jobs=num_jobs, num_vehicles=2).to_dict()}
 
 
 def test_put_get_list_delete_round_trip(paths):
@@ -22,13 +19,8 @@ def test_put_get_list_delete_round_trip(paths):
     assert store.put("first_case", body()) == {"ok": True}
 
     saved = store.get("first_case")
-    assert saved["name"] == "first_case"
-    assert saved["assignment"] == {"0": [0, 1]}
-    assert saved["template"] == "cheap_detour"
-    assert len(saved["jobs"]) == 3
-
-    listed = store.list()
-    assert [(entry["name"], entry["jobs"], entry["vehicles"]) for entry in listed] == [("first_case", 3, 2)]
+    assert saved == {"name": "first_case", "scenario": body()["scenario"]}
+    assert [(entry["name"], entry["jobs"], entry["vehicles"]) for entry in store.list()] == [("first_case", 3, 2)]
 
     assert store.delete("first_case") == {"ok": True}
     assert store.list() == []
@@ -36,18 +28,13 @@ def test_put_get_list_delete_round_trip(paths):
 
 def test_put_replaces_an_existing_scenario(paths):
     store = ScenarioStore(paths.scenarios_dir)
-    store.put("case", body())
+    store.put("case", body(3))
+    store.put("case", body(1))
 
-    smaller = body()
-    smaller["jobs"]       = smaller["jobs"][:1]
-    smaller["assignment"] = None
-    store.put("case", smaller)
-
-    assert len(store.get("case")["jobs"]) == 1
-    assert store.get("case")["assignment"] is None
+    assert len(store.get("case")["scenario"]["jobs"]) == 1
 
 
-def test_bad_names_and_bodies_answer_400(paths):
+def test_bad_names_and_scenarios_answer_400(paths):
     store = ScenarioStore(paths.scenarios_dir)
 
     for name in ("../escape", "has space", "", "x" * 49):
@@ -55,11 +42,13 @@ def test_bad_names_and_bodies_answer_400(paths):
             store.put(name, body())
         assert raised.value.status == 400
 
-    broken = body()
-    broken["jobs"][0].pop("priority")
-    with pytest.raises(ApiError) as raised:
-        store.put("case", broken)
-    assert raised.value.status == 400
+    renumbered = body()
+    renumbered["scenario"]["jobs"][0]["id"] = 9
+
+    for broken in ({}, {"scenario": {**body()["scenario"], "schema": "dynamic-v0"}}, {"scenario": {**body()["scenario"], "depot": None}}, renumbered):
+        with pytest.raises(ApiError) as raised:
+            store.put("case", broken)
+        assert raised.value.status == 400
 
 
 def test_unknown_scenario_answers_404(paths):

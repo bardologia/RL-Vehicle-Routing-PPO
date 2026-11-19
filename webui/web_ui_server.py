@@ -14,16 +14,15 @@ from building_tiles         import BuildingTiles
 from checkpoint_catalog     import CheckpointCatalog
 from config_registry        import ConfigRegistry
 from config_template_store  import ConfigTemplateStore
-from console_runtime        import ConsoleRuntime
+from configuration          import Config
 from energy_meter           import JobEnergyMeter
-from episode_service        import EpisodeService, VerdictService
+from episode_service        import EpisodeService
 from findings               import RunFindings
-from geometry_cache         import GeometryCache
 from job_describer          import JobDescriber
 from launch_layout          import LaunchLayout
 from politeness             import JobPoliteness, JobThrottle
 from process_manager        import ProcessManager, ProcessNuke, ServerDetacher
-from project_paths          import ProjectPaths
+from project_paths          import ProjectPaths, RunLayout
 from request_router         import RequestRouter
 from resource_watchdog      import ResourceWatchdog
 from results_browser        import RunBrowser
@@ -130,15 +129,14 @@ class WebUIServer:
         self.sequences   = SequenceStore(self.paths, self.logger, self.decisions)
         self.sequencer   = SequenceRunner(self.sequences, self.processes, self.launcher, self.logger)
 
-        self.runtime     = ConsoleRuntime(self.paths)
-        self.checkpoints = CheckpointCatalog(self.runtime)
-        self.runs        = RunBrowser(self.paths, self.runtime.layout, self.checkpoints)
+        self.config      = Config()
+        self.run_layout  = RunLayout(self.paths)
+        self.checkpoints = CheckpointCatalog(self.run_layout)
+        self.runs        = RunBrowser(self.paths, self.run_layout, self.checkpoints)
         self.findings    = RunFindings(self.runs, self.checkpoints)
-        self.geometry    = GeometryCache(self.runtime.config.service.osrm_url)
-        self.lab         = ScenarioLab(self.runtime, self.geometry, self.logger)
-        self.episodes    = EpisodeService(self.paths, self.runtime, self.checkpoints, self.runs, self.lab.templates, self.logger)
-        self.traces      = TraceStore(self.runtime.layout, self.geometry, self.episodes)
-        self.verdicts    = VerdictService(self.runtime, self.traces)
+        self.lab         = ScenarioLab(self.config)
+        self.episodes    = EpisodeService(self.paths, self.config, self.checkpoints, self.runs, self.logger)
+        self.traces      = TraceStore(self.run_layout, self.episodes)
         self.scenarios   = ScenarioStore(self.paths.scenarios_dir)
         self.buildings   = BuildingTiles(self.paths.buildings_dir, overpass_endpoints)
 
@@ -147,7 +145,7 @@ class WebUIServer:
             HealthRouter(self.lab),
             RunRouter(self.runs, self.checkpoints, self.findings),
             EpisodeRouter(self.episodes),
-            TraceRouter(self.traces, self.verdicts),
+            TraceRouter(self.traces),
             ScenarioRouter(self.lab, self.scenarios),
             BuildingRouter(self.buildings),
             CatalogRouter(self.paths, self.catalog, self.resolver, self.layout, self.configs, self.launcher),

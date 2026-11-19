@@ -1,219 +1,102 @@
-"""Hand-built Scenario Lab templates with the behaviour a rational agent should show on each."""
+"""Hand-built assignment-v1 scenarios for the Lab, each with the behaviour a good agent should show on it."""
 
 
 class ScenarioTemplates:
-    """Catalog of the scenario templates.
+    """Catalog of small assignment scenarios around Sao Paulo.
 
-    Each template carries prose (`description`, `expected`) and a structured `expectation`: a list of checks judged on the plan an agent leaves at the end of the first round.
+    Every template is {"key", "title", "description", "expected", "scenario"}; the scenario is an assignment-scenario-v1 dict whose jobs are listed in presentation order. A template keeps the console's depot service time and shift unless the point it makes needs a shorter shift.
+
+    Attributes:
+        shift_seconds : Default shift length in seconds, from the console's env section.
+        depot_service : Depot delivery time in seconds, from the console's env section.
     """
 
-    def _check(self, kind, job_id=None, vehicle_id=None, count=None):
-        return {"kind": kind, "job_id": job_id, "vehicle_id": vehicle_id, "count": count}
+    SCHEMA = "assignment-scenario-v1"
+    DEPOT  = [-46.640, -23.545]
 
-    def _job(self, job_id, lon, lat, priority, kind="support"):
+    def __init__(self, env_config):
+        """Keep the shift and depot service time of the console's env section."""
+        self.shift_seconds = int(env_config.shift_seconds)
+        self.depot_service = int(env_config.depot_service)
+
+    def _scenario(self, vehicles, jobs, shift_seconds=None, depot=None):
+        """Return an assignment-scenario-v1 dict from (lon, lat, capacity) vehicles and (lon, lat, service) jobs, ids following list order."""
         return {
-            "id"          : job_id,
-            "location"    : [lon, lat],
-            "kind"        : kind,
-            "setup"       : 0,
-            "service"     : 600 if kind == "support" else 300,
-            "amount"      : 1 if kind == "repossession" else 0,
-            "priority"    : priority,
-            "description" : f"Job {job_id}",
+            "schema"        : self.SCHEMA,
+            "depot"         : list(depot or self.DEPOT),
+            "vehicles"      : [{"id": index, "start": [lon, lat], "capacity": capacity} for index, (lon, lat, capacity) in enumerate(vehicles)],
+            "jobs"          : [{"id": index, "location": [lon, lat], "service": service} for index, (lon, lat, service) in enumerate(jobs)],
+            "shift_seconds" : int(shift_seconds or self.shift_seconds),
+            "depot_service" : self.depot_service,
         }
 
-    def _vehicle(self, vehicle_id, lon, lat, capacity):
+    def _two_neighbourhoods(self):
+        """Two vehicles in opposite neighbourhoods, jobs alternating between them."""
         return {
-            "id"              : vehicle_id,
-            "start"           : [lon, lat],
-            "capacity"        : capacity,
-            "onboard"         : 0,
-            "time_window"     : [28800, 72000],
-            "speed_factor"    : 1.0,
-            "progress_credit" : 0,
-            "description"     : f"Vehicle {vehicle_id}",
-        }
-
-    def _cheap_detour(self):
-        return {
-            "key"         : "cheap_detour",
-            "title"       : "Cheap detour insert",
-            "description" : "One vehicle drives a short support route through Pinheiros. A new client-support call sits directly between its two stops, so serving it costs almost nothing extra.",
-            "expected"    : "INSERT the middle job into the existing route with a small distance penalty.",
-            "expectation" : [self._check("job_on_vehicle", 2, 0)],
-            "depot"       : [-46.640, -23.545],
-            "jobs"        : [
-                self._job(0, -46.685, -23.560, 3),
-                self._job(1, -46.665, -23.555, 3),
-                self._job(2, -46.675, -23.5575, 3),
-            ],
-            "vehicles"   : [self._vehicle(0, -46.700, -23.565, 4)],
-            "assignment" : {0: [0, 1]},
-        }
-
-    def _far_low_priority(self):
-        return {
-            "key"         : "far_low_priority",
-            "title"       : "Far low-priority job",
-            "description" : "The same short Pinheiros route, but the new support call is priority 1 and sits on the far east side of the city. The detour costs more than the job is worth.",
-            "expected"    : "DO_NOTHING: a rational agent refuses the insertion and leaves the job unassigned.",
-            "expectation" : [self._check("job_unassigned", 2), self._check("max_edits", count=0)],
-            "depot"       : [-46.640, -23.545],
-            "jobs"        : [
-                self._job(0, -46.685, -23.560, 3),
-                self._job(1, -46.665, -23.555, 3),
-                self._job(2, -46.440, -23.500, 1),
-            ],
-            "vehicles"   : [self._vehicle(0, -46.700, -23.565, 4)],
-            "assignment" : {0: [0, 1]},
-        }
-
-    def _priority_rescue(self):
-        return {
-            "key"         : "priority_rescue",
-            "title"       : "Priority overrides distance",
-            "description" : "Same route, but the distant call is priority 5. The detour is identical to a refusal case at low priority; the value of the job flips the decision. Lower its priority in the editor and rerun to see the refusal.",
-            "expected"    : "INSERT the priority-5 job despite the long detour.",
-            "expectation" : [self._check("job_on_vehicle", 2, 0)],
-            "depot"       : [-46.640, -23.545],
-            "jobs"        : [
-                self._job(0, -46.685, -23.560, 3),
-                self._job(1, -46.665, -23.555, 3),
-                self._job(2, -46.600, -23.550, 5),
-            ],
-            "vehicles"   : [self._vehicle(0, -46.700, -23.565, 4)],
-            "assignment" : {0: [0, 1]},
-        }
-
-    def _wrong_vehicle(self):
-        return {
-            "key"         : "wrong_vehicle",
-            "title"       : "Job on the wrong vehicle",
-            "description" : "Vehicle 0 works Santana in the north but carries one support call in Mooca, right where vehicle 1 is working. Removing it costs unassigned and priority penalties for one step, which pays off when it lands on the right vehicle.",
-            "expected"    : "REMOVE the Mooca job from vehicle 0, then INSERT it into vehicle 1.",
-            "expectation" : [self._check("job_on_vehicle", 2, 1)],
-            "depot"       : [-46.625, -23.535],
-            "jobs"        : [
-                self._job(0, -46.635, -23.485, 3),
-                self._job(1, -46.625, -23.492, 3),
-                self._job(2, -46.600, -23.552, 2),
-                self._job(3, -46.605, -23.548, 3),
-                self._job(4, -46.595, -23.556, 3),
-            ],
-            "vehicles" : [
-                self._vehicle(0, -46.630, -23.490, 4),
-                self._vehicle(1, -46.598, -23.550, 4),
-            ],
-            "assignment" : {0: [0, 1, 2], 1: [3, 4]},
+            "key"         : "two_neighbourhoods",
+            "title"       : "Two neighbourhoods",
+            "description" : "Vehicle 0 starts in Santana in the north, vehicle 1 in Santo Amaro in the south. The jobs alternate between the two neighbourhoods.",
+            "expected"    : "Every northern job joins vehicle 0 and every southern job vehicle 1. Nearest, greedy insertion and the joint plan agree; a policy that crosses the city pays for it in route hours.",
+            "scenario"    : self._scenario(
+                [(-46.628, -23.497, 4), (-46.703, -23.648, 4)],
+                [(-46.635, -23.490, 300), (-46.700, -23.655, 300), (-46.620, -23.502, 420), (-46.712, -23.642, 300), (-46.640, -23.485, 600), (-46.695, -23.660, 300)],
+            ),
         }
 
     def _multi_trip(self):
+        """One small van and more jobs than it carries."""
         return {
             "key"         : "multi_trip",
-            "title"       : "Multi-trip repossessions",
-            "description" : "One truck with capacity 2 faces four motorcycle repossessions around Pinheiros. The planner must interleave depot drops: collect two, unload at the central, collect two more. Watch the route pass through the depot mid-plan and the onboard load reset as drops execute.",
-            "expected"    : "INSERT all four repossessions; the route includes depot deliveries between pickups.",
-            "expectation" : [self._check("job_assigned", job_id) for job_id in range(4)],
-            "depot"       : [-46.640, -23.545],
-            "jobs"        : [
-                self._job(0, -46.690, -23.560, 3, kind="repossession"),
-                self._job(1, -46.680, -23.552, 3, kind="repossession"),
-                self._job(2, -46.670, -23.565, 4, kind="repossession"),
-                self._job(3, -46.660, -23.548, 3, kind="repossession"),
-            ],
-            "vehicles"   : [self._vehicle(0, -46.700, -23.562, 2)],
-            "assignment" : {0: []},
+            "title"       : "Multi-trip van",
+            "description" : "One van with room for three bikes collects seven bikes around Pinheiros. VROOM plans a depot return whenever the van is full.",
+            "expected"    : "Every job fits; the route visits the depot to unload after each third pickup. With one vehicle every agent produces the same plan, so the step rewards show the cost of each extra trip.",
+            "scenario"    : self._scenario(
+                [(-46.700, -23.562, 3)],
+                [(-46.690, -23.560, 300), (-46.682, -23.552, 300), (-46.672, -23.566, 300), (-46.664, -23.548, 300), (-46.695, -23.570, 300), (-46.678, -23.575, 300), (-46.686, -23.545, 300)],
+            ),
         }
 
-    def _abandon_outlier(self):
+    def _short_shift(self):
+        """Two vehicles on a shift that only a balanced split of the jobs fits."""
         return {
-            "key"         : "abandon_outlier",
-            "title"       : "Abandon the outlier",
-            "description" : "A city vehicle is stuck with one support call out in Jundiai, an hour away. No other vehicle can take it. Dropping it entirely saves more driving than the unassigned penalties cost.",
-            "expected"    : "REMOVE the Jundiai job and leave it unassigned.",
-            "expectation" : [self._check("job_unassigned", 2)],
-            "depot"       : [-46.640, -23.545],
-            "jobs"        : [
-                self._job(0, -46.690, -23.560, 3),
-                self._job(1, -46.675, -23.552, 3),
-                self._job(2, -46.880, -23.200, 1),
-            ],
-            "vehicles"   : [self._vehicle(0, -46.700, -23.565, 4)],
-            "assignment" : {0: [0, 1, 2]},
+            "key"         : "short_shift",
+            "title"       : "Short shift",
+            "description" : "Two vans work a shift of 2 h 20 min. Ten jobs with ten-minute services lie east and west of the centre, so the shift only holds them all when both vans share the work well.",
+            "expected"    : "The joint plan, which sees every job, fits all ten. Greedy insertion and nearest, picking one job at a time, each run one van out of shift and leave a job unassigned at the penalty; an agent that keeps shift in reserve can match the joint plan.",
+            "scenario"    : self._scenario(
+                [(-46.660, -23.550, 5), (-46.620, -23.545, 5)],
+                [(-46.700, -23.560, 600), (-46.580, -23.540, 600), (-46.710, -23.540, 600), (-46.570, -23.555, 600), (-46.690, -23.575, 600), (-46.590, -23.530, 600), (-46.720, -23.555, 600), (-46.575, -23.565, 600), (-46.705, -23.530, 600), (-46.585, -23.550, 600)],
+                shift_seconds = 8400,
+            ),
         }
 
-    def _wake_idle(self):
+    def _idle_van(self):
+        """A first job closer in a straight line to a van that is better left idle."""
         return {
-            "key"         : "wake_idle",
-            "title"       : "Wake the idle vehicle",
-            "description" : "Vehicle 0 is busy in Mooca. Vehicle 1 sits idle in Santo Amaro with two unassigned support calls next to it. Activating an idle vehicle earns the idle bonus on top of the assignments.",
-            "expected"    : "INSERT the nearby jobs into idle vehicle 1, one per step.",
-            "expectation" : [self._check("job_on_vehicle", 3, 1), self._check("job_on_vehicle", 4, 1)],
-            "depot"       : [-46.625, -23.560],
-            "jobs"        : [
-                self._job(0, -46.600, -23.550, 3),
-                self._job(1, -46.595, -23.555, 3),
-                self._job(2, -46.605, -23.545, 3),
-                self._job(3, -46.705, -23.650, 4),
-                self._job(4, -46.710, -23.645, 3),
-            ],
-            "vehicles" : [
-                self._vehicle(0, -46.598, -23.552, 3),
-                self._vehicle(1, -46.708, -23.648, 4),
-            ],
-            "assignment" : {0: [0, 1, 2]},
+            "key"         : "idle_van",
+            "title"       : "Idle van",
+            "description" : "The first job lies between the two vans, closer in a straight line to vehicle 0 in the west. Every later job lies in the east, on vehicle 1's side, and vehicle 1 passes the depot area anyway.",
+            "expected"    : "A van's first job pays its whole drive to the depot, so the best plan leaves vehicle 0 idle: greedy insertion and the joint plan give all five jobs to vehicle 1. Nearest wakes vehicle 0 for the first job and drives about half as many route hours again.",
+            "scenario"    : self._scenario(
+                [(-46.700, -23.550, 5), (-46.580, -23.550, 5)],
+                [(-46.645, -23.552, 300), (-46.590, -23.545, 300), (-46.600, -23.558, 300), (-46.610, -23.548, 300), (-46.595, -23.538, 300)],
+            ),
         }
 
-    def _tangled_routes(self):
+    def _out_of_reach(self):
+        """One job too far to reach within a short shift."""
         return {
-            "key"         : "tangled_routes",
-            "title"       : "Tangled routes",
-            "description" : "Vehicle 0 starts in Santana but serves a Santo Amaro call; vehicle 1 does the opposite. Both cross the whole city for one job. There is no global re-solve operator, so untangling means migrating the jobs one at a time.",
-            "expected"    : "REMOVE and INSERT pairs swap the jobs onto the vehicles in their own neighbourhoods.",
-            "expectation" : [self._check("job_on_vehicle", 0, 1), self._check("job_on_vehicle", 1, 0)],
-            "depot"       : [-46.660, -23.570],
-            "jobs"        : [
-                self._job(0, -46.705, -23.650, 3),
-                self._job(1, -46.632, -23.487, 3),
-            ],
-            "vehicles" : [
-                self._vehicle(0, -46.630, -23.490, 4),
-                self._vehicle(1, -46.706, -23.648, 4),
-            ],
-            "assignment" : {0: [0], 1: [1]},
-        }
-
-    def _all_settled(self):
-        return {
-            "key"         : "all_settled",
-            "title"       : "Nothing to do",
-            "description" : "Two compact support clusters, each served by its own vehicle, nothing unassigned. Any action costs more than it gains; with time moving, the right play is to let the routes execute.",
-            "expected"    : "DO_NOTHING while the vehicles work through their stops.",
-            "expectation" : [self._check("max_edits", count=0)],
-            "depot"       : [-46.640, -23.550],
-            "jobs"        : [
-                self._job(0, -46.690, -23.558, 3),
-                self._job(1, -46.682, -23.562, 3),
-                self._job(2, -46.602, -23.550, 3),
-                self._job(3, -46.596, -23.554, 3),
-            ],
-            "vehicles" : [
-                self._vehicle(0, -46.695, -23.560, 4),
-                self._vehicle(1, -46.600, -23.552, 4),
-            ],
-            "assignment" : {0: [0, 1], 1: [2, 3]},
+            "key"         : "out_of_reach",
+            "title"       : "Out of reach",
+            "description" : "Two vans work a ninety-minute shift around the centre. One job sits in Jundiai, about 50 km away, which no van can reach and return from within the shift.",
+            "expected"    : "The Jundiai job is unassigned for every agent, the joint plan included, and costs the penalty once; the other jobs fit. The step that presents it shows no fitting vehicle in the probes.",
+            "scenario"    : self._scenario(
+                [(-46.650, -23.540, 4), (-46.620, -23.560, 4)],
+                [(-46.660, -23.535, 300), (-46.880, -23.190, 300), (-46.615, -23.565, 300), (-46.645, -23.550, 300)],
+                shift_seconds = 5400,
+            ),
         }
 
     def catalog(self):
-        """Return the nine templates as dicts with key, title, description, expected, expectation, depot, jobs, vehicles and assignment."""
-        return [
-            self._cheap_detour(),
-            self._far_low_priority(),
-            self._priority_rescue(),
-            self._wrong_vehicle(),
-            self._multi_trip(),
-            self._abandon_outlier(),
-            self._wake_idle(),
-            self._tangled_routes(),
-            self._all_settled(),
-        ]
+        """Return the five templates in display order."""
+        return [self._two_neighbourhoods(), self._multi_trip(), self._short_shift(), self._idle_van(), self._out_of_reach()]
