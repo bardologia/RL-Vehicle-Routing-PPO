@@ -4,18 +4,18 @@ import { tooltip, Tooltip } from "../ui/tooltip.js";
 import { Agents, Vehicles } from "./encoding.js";
 
 export class Timeline {
-  static LABEL_W = 208;
-  static VALUE_W = 72;
-  static CELL_MAX = 200;
-  static HEAD_H = 24;
-  static LANE_H = 30;
+  static LABEL_W      = 208;
+  static VALUE_W      = 72;
+  static CELL_MAX     = 200;
+  static HEAD_H       = 24;
+  static LANE_H       = 30;
   static LANE_H_SHORT = 22;
-  static COMPACT = "(max-width: 1500px), (max-height: 860px)";
+  static COMPACT      = "(max-width: 1500px), (max-height: 860px)";
 
   constructor(container, { onSelect }) {
     this.container = container;
-    this.onSelect = onSelect;
-    this.state = null;
+    this.onSelect  = onSelect;
+    this.state     = null;
     container.classList.add("timeline");
     container.addEventListener("click", (event) => {
       const cell = event.target instanceof Element ? event.target.closest("[data-step]") : null;
@@ -41,8 +41,8 @@ export class Timeline {
       const summary = trace.summary;
       return Tooltip.rows(`${esc(Agents.label(laneKey))}: one joint solve`, [["route hours", `${fmtFixed(summary.route_hours, 2)} h`], ["unassigned", summary.unassigned], ["return", fmtSigned(summary.return, 2)]]);
     }
-    const frame = trace.frame(index);
-    const step = frame.step;
+    const frame  = trace.frame(index);
+    const step   = frame.step;
     const chosen = isNum(step.probabilities && step.probabilities[step.vehicle]) ? step.probabilities[step.vehicle] : null;
     return Tooltip.rows(`${esc(Agents.label(laneKey))}: job ${step.job_id} ${step.fitted ? "to" : "does not fit"} vehicle ${step.vehicle}`, [
       ["added travel", step.fitted ? `${fmtMin(step.cost_increase, 1)} min` : "none, unassigned"],
@@ -60,7 +60,7 @@ export class Timeline {
   }
 
   scales(lanes) {
-    let cost = 300;
+    let cost  = 300;
     let hours = 0.5;
     for (const lane of lanes) {
       if (!lane.trace) continue;
@@ -72,15 +72,15 @@ export class Timeline {
 
   laneRow(lane, index, geometry) {
     const { laneH, cell, x0, end, scales, selected } = geometry;
-    const top = index * laneH;
+    const top   = index * laneH;
     const parts = [];
     if (index > 0) parts.push(`<line class="tl-lane" x1="0" x2="${end + Timeline.VALUE_W}" y1="${top}" y2="${top}"></line>`);
     const trace = lane.trace;
     if (!trace) return parts.join("");
-    const glyph = Math.max(4, Math.min(10, cell - 4, laneH * 0.32));
-    const barTop = top + 4 + glyph + 2;
+    const glyph   = Math.max(4, Math.min(10, cell - 4, laneH * 0.32));
+    const barTop  = top + 4 + glyph + 2;
     const barRoom = laneH - (barTop - top) - 3;
-    const hoursY = (value) => top + laneH - 3 - (value / scales.hours) * (laneH - 7);
+    const hoursY  = (value) => top + laneH - 3 - (value / scales.hours) * (laneH - 7);
 
     if (!trace.sequential) {
       const y = hoursY(trace.summary.route_hours);
@@ -92,16 +92,16 @@ export class Timeline {
 
     const points = [];
     for (const frame of trace.frames) {
-      const step = frame.step;
-      const x = x0 + frame.index * cell;
-      const cx = x + cell / 2;
-      const slot = Vehicles.slot(step.vehicle);
-      const hollow = Vehicles.dashed(step.vehicle) || !step.fitted;
+      const step    = frame.step;
+      const x       = x0 + frame.index * cell;
+      const cx      = x + cell / 2;
+      const slot    = Vehicles.slot(step.vehicle);
+      const hollow  = Vehicles.dashed(step.vehicle) || !step.fitted;
       const flagged = step.regret > 1e-9;
       parts.push(`<rect class="tl-veh veh-${slot}${hollow ? " is-hollow" : ""}${step.fitted ? "" : " is-unfit"}${flagged ? " is-regret" : ""}" x="${(cx - glyph / 2).toFixed(1)}" y="${top + 4}" width="${glyph}" height="${glyph}"></rect>`);
       if (step.fitted && step.cost_increase > 0) {
         const height = Math.max(1, (step.cost_increase / scales.cost) * barRoom);
-        const width = Math.max(2, Math.min(14, cell * 0.42));
+        const width  = Math.max(2, Math.min(14, cell * 0.42));
         parts.push(`<rect class="tl-cost" x="${(cx - width / 2).toFixed(1)}" y="${barTop}" width="${width.toFixed(1)}" height="${height.toFixed(1)}"></rect>`);
       }
       points.push(`${cx.toFixed(1)},${hoursY(frame.routeHours).toFixed(1)}`);
@@ -114,14 +114,14 @@ export class Timeline {
 
   laneHead(lane, index, laneH, width) {
     const info = lane.info;
-    let state = "";
+    let state  = "";
     if (info.status === "failed") state = statusChip("FAIL");
     else if (info.status === "running") state = `<span class="muted">recording ${Math.round(info.elapsed_s)} s</span>`;
     else if (info.status === "queued") state = `<span class="muted">queued</span>`;
     else if (info.status === "cancelled") state = `<span class="muted">cancelled</span>`;
-    const total = lane.trace ? lane.trace.summary.return : null;
+    const total   = lane.trace ? lane.trace.summary.return : null;
     const current = this.state.selected.lane === lane.key;
-    const top = Timeline.HEAD_H + index * laneH;
+    const top     = Timeline.HEAD_H + index * laneH;
     return `
       <button type="button" class="timeline__lane lanekey--${Agents.style(lane.key)}${current ? " is-current" : ""}" data-lanehead="${esc(lane.key)}" style="top:${top}px;height:${laneH}px" aria-pressed="${current}" title="${esc(Agents.label(lane.key))}">
         <i class="timeline__stroke"></i><span class="timeline__name">${esc(Agents.label(lane.key))}</span>${state}
@@ -142,20 +142,20 @@ export class Timeline {
   render(state) {
     this.state = state;
     const { lanes, selected, jobs } = state;
-    const width = Math.max(560, Math.floor(this.container.clientWidth));
-    const laneH = window.matchMedia(Timeline.COMPACT).matches ? Timeline.LANE_H_SHORT : Timeline.LANE_H;
-    const columns = Timeline.columns(lanes, jobs);
-    const x0 = Timeline.LABEL_W;
-    const cell = Math.max(6, Math.min(Timeline.CELL_MAX, (width - x0 - Timeline.VALUE_W) / columns));
-    const end = x0 + cell * columns;
-    const svgH = laneH * Math.max(1, lanes.length);
-    const selectedLane = lanes.find((lane) => lane.key === selected.lane);
-    const column = selectedLane && selectedLane.trace && selectedLane.trace.sequential ? selected.index : null;
-    const geometry = { laneH, cell, x0, end, scales: this.scales(lanes), selected };
+    const width                 = Math.max(560, Math.floor(this.container.clientWidth));
+    const laneH                 = window.matchMedia(Timeline.COMPACT).matches ? Timeline.LANE_H_SHORT : Timeline.LANE_H;
+    const columns               = Timeline.columns(lanes, jobs);
+    const x0                    = Timeline.LABEL_W;
+    const cell                  = Math.max(6, Math.min(Timeline.CELL_MAX, (width - x0 - Timeline.VALUE_W) / columns));
+    const end                   = x0 + cell * columns;
+    const svgH                  = laneH * Math.max(1, lanes.length);
+    const selectedLane          = lanes.find((lane) => lane.key === selected.lane);
+    const column                = selectedLane && selectedLane.trace && selectedLane.trace.sequential ? selected.index : null;
+    const geometry              = { laneH, cell, x0, end, scales: this.scales(lanes), selected };
     this.container.style.height = `${Timeline.HEAD_H + svgH + 2}px`;
 
-    const band = column === null ? "" : `<rect class="tl-column" x="${x0 + column * cell}" y="0" width="${cell}" height="${svgH}"></rect>`;
-    const rows = lanes.map((lane, index) => this.laneRow(lane, index, geometry)).join("");
+    const band  = column === null ? "" : `<rect class="tl-column" x="${x0 + column * cell}" y="0" width="${cell}" height="${svgH}"></rect>`;
+    const rows  = lanes.map((lane, index) => this.laneRow(lane, index, geometry)).join("");
     const heads = lanes.map((lane, index) => this.laneHead(lane, index, laneH, width)).join("");
 
     this.container.innerHTML = `

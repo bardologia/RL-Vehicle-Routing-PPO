@@ -4,8 +4,8 @@ import { tooltip, Tooltip } from "./tooltip.js";
 export class Scale {
   constructor(domain, range, log) {
     this.log = Boolean(log);
-    this.d0 = this.log ? Math.log10(domain[0]) : domain[0];
-    this.d1 = this.log ? Math.log10(domain[1]) : domain[1];
+    this.d0  = this.log ? Math.log10(domain[0]) : domain[0];
+    this.d1  = this.log ? Math.log10(domain[1]) : domain[1];
     if (this.d1 === this.d0) this.d1 = this.d0 + 1;
     this.r0 = range[0];
     this.r1 = range[1];
@@ -38,17 +38,17 @@ export class Scale {
   }
 
   static ticks(lo, hi, count = 4) {
-    const span = hi - lo;
-    const raw = span / Math.max(1, count);
+    const span  = hi - lo;
+    const raw   = span / Math.max(1, count);
     const power = 10 ** Math.floor(Math.log10(raw));
-    const step = [1, 2, 5, 10].map((m) => m * power).find((candidate) => span / candidate <= count + 1);
-    const out = [];
+    const step  = [1, 2, 5, 10].map((m) => m * power).find((candidate) => span / candidate <= count + 1);
+    const out   = [];
     for (let tick = Math.ceil(lo / step) * step; tick <= hi + step * 1e-9; tick += step) out.push(Math.abs(tick) < step * 1e-9 ? 0 : tick);
     return out;
   }
 
   static tickText(tick, ticks) {
-    const step = ticks.length > 1 ? Math.abs(ticks[1] - ticks[0]) : Math.abs(tick) || 1;
+    const step   = ticks.length > 1 ? Math.abs(ticks[1] - ticks[0]) : Math.abs(tick) || 1;
     const digits = Math.max(0, Math.min(4, -Math.floor(Math.log10(step) + 1e-9)));
     if (Math.abs(tick) >= 10000) return `${(tick / 1000).toFixed(step >= 1000 ? 0 : 1)}k`;
     return tick.toFixed(digits);
@@ -57,13 +57,20 @@ export class Scale {
 
 class Frame {
   constructor(width, height, margin) {
-    this.width = width;
+    this.width  = width;
     this.height = height;
-    this.m = margin;
-    this.x0 = margin.left;
-    this.x1 = width - margin.right;
-    this.y0 = height - margin.bottom;
-    this.y1 = margin.top;
+    this.m      = margin;
+    this.x0     = margin.left;
+    this.x1     = width - margin.right;
+    this.y0     = height - margin.bottom;
+    this.y1     = margin.top;
+  }
+
+  captions(xCaption, yCaption) {
+    const parts = [];
+    if (yCaption) parts.push(`<text class="ch-note" x="${this.x0}" y="${this.y1 - 8}" text-anchor="start">${esc(yCaption)}</text>`);
+    if (xCaption) parts.push(`<text class="ch-note" x="${this.x1 - 4}" y="${this.y0 - 6}" text-anchor="end">${esc(xCaption)}</text>`);
+    return parts.join("");
   }
 
   axes(x, y, xTicks, yTicks, xCaption, yCaption) {
@@ -77,13 +84,6 @@ class Frame {
       parts.push(`<text class="ch-tick" x="${px}" y="${this.y0 + 16}" text-anchor="middle">${Scale.tickText(tick, xTicks)}</text>`);
     }
     return parts.join("") + this.captions(xCaption, yCaption);
-  }
-
-  captions(xCaption, yCaption) {
-    const parts = [];
-    if (yCaption) parts.push(`<text class="ch-note" x="${this.x0}" y="${this.y1 - 8}" text-anchor="start">${esc(yCaption)}</text>`);
-    if (xCaption) parts.push(`<text class="ch-note" x="${this.x1 - 4}" y="${this.y0 - 6}" text-anchor="end">${esc(xCaption)}</text>`);
-    return parts.join("");
   }
 
   open(extra) {
@@ -106,8 +106,8 @@ function emptyFrame(container, height, text) {
 export class LineChart {
   constructor(container, options = {}) {
     this.container = container;
-    this.options = options;
-    this.data = [];
+    this.options   = options;
+    this.data      = [];
     container.addEventListener("pointermove", (event) => this.hover(event));
     container.addEventListener("pointerleave", () => this.leave());
   }
@@ -128,94 +128,12 @@ export class LineChart {
     return out;
   }
 
-  setOptions(options) {
-    Object.assign(this.options, options);
-    this.render(this.data);
-  }
-
-  render(series) {
-    this.data = series;
-    const { height = 200, xLabel = "", yLabel = "", smoothing = 0, log = false, emptyText = "not logged", caption = "" } = this.options;
-    this.single = LineChart.isSingle(series);
-    const drawn = series.filter((entry) => entry.values.length).map((entry) => ({ ...entry, shown: LineChart.smooth(entry.values, smoothing) }));
-    if (!drawn.length) {
-      emptyFrame(this.container, height, emptyText);
-      this.state = null;
-      return;
-    }
-
-    const keys = drawn.length > 1 ? drawn.map((entry) => `<span><i class="linekey linekey--${entry.style || "solid"}"></i>${esc(entry.label)} <b>${fmtFixed(entry.shown[entry.shown.length - 1], 4)}</b></span>`).join("") : caption ? `<span>${esc(caption)}</span>` : "";
-    const legend = keys ? `<div class="legend legend--chart">${keys}</div>` : "";
-    this.container.innerHTML = legend;
-    const head = legend ? this.container.firstElementChild.offsetHeight : 0;
-
-    const width = measure(this.container, 480);
-    const frame = new Frame(width, Math.max(96, height - head), MARGIN);
-    const allX = drawn.flatMap((entry) => entry.steps);
-    let allY = drawn.flatMap((entry) => entry.shown).filter(isNum);
-    const useLog = log && allY.every((value) => value > 0);
-    const [xLo, xHi] = Scale.extent(allX);
-    let [yLo, yHi] = Scale.extent(allY);
-    if (!useLog) {
-      const pad = (yHi - yLo) * 0.06;
-      yLo -= pad;
-      yHi += pad;
-    }
-    const x = new Scale([xLo, xHi], [frame.x0, frame.x1]);
-    const y = new Scale([yLo, yHi], [frame.y0, frame.y1], useLog);
-    const yTicks = useLog ? LineChart.logTicks(yLo, yHi) : Scale.ticks(yLo, yHi, 4);
-
-    const lines = drawn.map((entry, order) => {
-      const points = entry.steps.map((step, i) => (isNum(entry.shown[i]) ? `${x.map(step).toFixed(1)},${y.map(entry.shown[i]).toFixed(1)}` : null)).filter((point) => point);
-      const single = points.length === 1 ? `<circle class="ch-dot" cx="${points[0].split(",")[0]}" cy="${points[0].split(",")[1]}" r="4"></circle>` : "";
-      return `<polyline class="ch-line ch-line--${entry.style || "solid"}${order > 1 ? " ch-line--minor" : ""} ${entry.className || ""}" points="${points.join(" ")}"></polyline>${single}`;
-    }).join("");
-
-    const dots = drawn.map(() => `<circle class="ch-hover" r="3" cx="0" cy="0" visibility="hidden"></circle>`).join("");
-    this.container.innerHTML = `${legend}${frame.open()}${frame.axes(x, y, Scale.ticks(xLo, xHi, 5), yTicks, "", yLabel)}${xLabel && xLabel !== "step" ? `<text class="ch-note" x="${frame.x1}" y="${frame.y1 - 8}" text-anchor="end">by ${esc(xLabel)}</text>` : ""}${lines}<line class="ch-cross" y1="${frame.y1}" y2="${frame.y0}" x1="0" x2="0" visibility="hidden"></line>${dots}</svg>`;
-    this.state = { frame, x, y, drawn, span: [xLo, xHi] };
-  }
-
   static logTicks(lo, hi) {
     const out = [];
     for (let power = Math.floor(Math.log10(lo)); power <= Math.ceil(Math.log10(hi)); power += 1) {
       if (10 ** power >= lo && 10 ** power <= hi) out.push(10 ** power);
     }
     return out.length ? out : [lo, hi];
-  }
-
-  hover(event) {
-    if (!this.state) return;
-    const { frame, x, y, drawn } = this.state;
-    const svg = this.container.querySelector("svg");
-    const marks = svg.querySelectorAll(".ch-hover");
-    const box = svg.getBoundingClientRect();
-    const px = (event.clientX - box.left) * (frame.width / box.width);
-    if (px < frame.x0 || px > frame.x1) {
-      this.leave();
-      return;
-    }
-    const step = x.invert(px);
-    const rows = [];
-    let snapped = null;
-    drawn.forEach((entry, order) => {
-      let best = 0;
-      for (let i = 1; i < entry.steps.length; i += 1) if (Math.abs(entry.steps[i] - step) < Math.abs(entry.steps[best] - step)) best = i;
-      if (snapped === null) snapped = entry.steps[best];
-      rows.push([esc(entry.label), fmtFixed(entry.shown[best], 4), SERIES_COLOUR[entry.style || "solid"]]);
-      const mark = marks[order];
-      if (isNum(entry.shown[best])) {
-        mark.setAttribute("cx", x.map(entry.steps[best]));
-        mark.setAttribute("cy", y.map(entry.shown[best]));
-        mark.setAttribute("visibility", "visible");
-      } else mark.setAttribute("visibility", "hidden");
-    });
-    const cross = svg.querySelector(".ch-cross");
-    cross.setAttribute("x1", x.map(snapped));
-    cross.setAttribute("x2", x.map(snapped));
-    cross.setAttribute("visibility", "visible");
-    tooltip.show(Tooltip.rows(`${esc(this.options.xLabel || "step")} ${snapped}`, rows), event.clientX, event.clientY);
-    if (this.options.onHover) this.options.onHover(snapped);
   }
 
   cross(step) {
@@ -243,31 +161,113 @@ export class LineChart {
     for (const mark of this.container.querySelectorAll(".ch-hover")) mark.setAttribute("visibility", "hidden");
     if (this.options.onHover) this.options.onHover(null);
   }
+
+  hover(event) {
+    if (!this.state) return;
+    const { frame, x, y, drawn } = this.state;
+    const svg   = this.container.querySelector("svg");
+    const marks = svg.querySelectorAll(".ch-hover");
+    const box   = svg.getBoundingClientRect();
+    const px    = (event.clientX - box.left) * (frame.width / box.width);
+    if (px < frame.x0 || px > frame.x1) {
+      this.leave();
+      return;
+    }
+    const step  = x.invert(px);
+    const rows  = [];
+    let snapped = null;
+    drawn.forEach((entry, order) => {
+      let best = 0;
+      for (let i = 1; i < entry.steps.length; i += 1) if (Math.abs(entry.steps[i] - step) < Math.abs(entry.steps[best] - step)) best = i;
+      if (snapped === null) snapped = entry.steps[best];
+      rows.push([esc(entry.label), fmtFixed(entry.shown[best], 4), SERIES_COLOUR[entry.style || "solid"]]);
+      const mark = marks[order];
+      if (isNum(entry.shown[best])) {
+        mark.setAttribute("cx", x.map(entry.steps[best]));
+        mark.setAttribute("cy", y.map(entry.shown[best]));
+        mark.setAttribute("visibility", "visible");
+      } else mark.setAttribute("visibility", "hidden");
+    });
+    const cross = svg.querySelector(".ch-cross");
+    cross.setAttribute("x1", x.map(snapped));
+    cross.setAttribute("x2", x.map(snapped));
+    cross.setAttribute("visibility", "visible");
+    tooltip.show(Tooltip.rows(`${esc(this.options.xLabel || "step")} ${snapped}`, rows), event.clientX, event.clientY);
+    if (this.options.onHover) this.options.onHover(snapped);
+  }
+
+  render(series) {
+    this.data = series;
+    const { height = 200, xLabel = "", yLabel = "", smoothing = 0, log = false, emptyText = "not logged", caption = "" } = this.options;
+    this.single = LineChart.isSingle(series);
+    const drawn = series.filter((entry) => entry.values.length).map((entry) => ({ ...entry, shown: LineChart.smooth(entry.values, smoothing) }));
+    if (!drawn.length) {
+      emptyFrame(this.container, height, emptyText);
+      this.state = null;
+      return;
+    }
+
+    const keys               = drawn.length > 1 ? drawn.map((entry) => `<span><i class="linekey linekey--${entry.style || "solid"}"></i>${esc(entry.label)} <b>${fmtFixed(entry.shown[entry.shown.length - 1], 4)}</b></span>`).join("") : caption ? `<span>${esc(caption)}</span>` : "";
+    const legend             = keys ? `<div class="legend legend--chart">${keys}</div>` : "";
+    this.container.innerHTML = legend;
+    const head               = legend ? this.container.firstElementChild.offsetHeight : 0;
+
+    const width  = measure(this.container, 480);
+    const frame  = new Frame(width, Math.max(96, height - head), MARGIN);
+    const allX   = drawn.flatMap((entry) => entry.steps);
+    let allY     = drawn.flatMap((entry) => entry.shown).filter(isNum);
+    const useLog = log && allY.every((value) => value > 0);
+    const [xLo, xHi] = Scale.extent(allX);
+    let [yLo, yHi] = Scale.extent(allY);
+    if (!useLog) {
+      const pad = (yHi - yLo) * 0.06;
+      yLo -= pad;
+      yHi += pad;
+    }
+    const x      = new Scale([xLo, xHi], [frame.x0, frame.x1]);
+    const y      = new Scale([yLo, yHi], [frame.y0, frame.y1], useLog);
+    const yTicks = useLog ? LineChart.logTicks(yLo, yHi) : Scale.ticks(yLo, yHi, 4);
+
+    const lines = drawn.map((entry, order) => {
+      const points = entry.steps.map((step, i) => (isNum(entry.shown[i]) ? `${x.map(step).toFixed(1)},${y.map(entry.shown[i]).toFixed(1)}` : null)).filter((point) => point);
+      const single = points.length === 1 ? `<circle class="ch-dot" cx="${points[0].split(",")[0]}" cy="${points[0].split(",")[1]}" r="4"></circle>` : "";
+      return `<polyline class="ch-line ch-line--${entry.style || "solid"}${order > 1 ? " ch-line--minor" : ""} ${entry.className || ""}" points="${points.join(" ")}"></polyline>${single}`;
+    }).join("");
+
+    const dots               = drawn.map(() => `<circle class="ch-hover" r="3" cx="0" cy="0" visibility="hidden"></circle>`).join("");
+    this.container.innerHTML = `${legend}${frame.open()}${frame.axes(x, y, Scale.ticks(xLo, xHi, 5), yTicks, "", yLabel)}${xLabel && xLabel !== "step" ? `<text class="ch-note" x="${frame.x1}" y="${frame.y1 - 8}" text-anchor="end">by ${esc(xLabel)}</text>` : ""}${lines}<line class="ch-cross" y1="${frame.y1}" y2="${frame.y0}" x1="0" x2="0" visibility="hidden"></line>${dots}</svg>`;
+    this.state               = { frame, x, y, drawn, span: [xLo, xHi] };
+  }
+
+  setOptions(options) {
+    Object.assign(this.options, options);
+    this.render(this.data);
+  }
 }
 
 export class IntervalPlot {
   static render(container, rows, { xLabel = "", height, zeroLine = false, signed = false, digits = 2 } = {}) {
-    const format = signed ? fmtSigned : fmtFixed;
-    const width = measure(container, 420);
-    const rowHeight = 26;
-    const total = height || rows.length * rowHeight + 30;
+    const format     = signed ? fmtSigned : fmtFixed;
+    const width      = measure(container, 420);
+    const rowHeight  = 26;
+    const total      = height || rows.length * rowHeight + 30;
     const labelWidth = Math.min(150, 16 + 7 * Math.max(...rows.map((row) => row.label.length)));
-    const frame = new Frame(width, total, { left: labelWidth, right: 64, top: 6, bottom: 24 });
-    const values = rows.flatMap((row) => [row.mean, row.lo, row.hi]).filter(isNum);
+    const frame      = new Frame(width, total, { left: labelWidth, right: 64, top: 6, bottom: 24 });
+    const values     = rows.flatMap((row) => [row.mean, row.lo, row.hi]).filter(isNum);
     let [lo, hi] = Scale.extent(values, zeroLine);
     const pad = (hi - lo) * 0.08;
     lo -= pad;
     hi += pad;
-    const x = new Scale([lo, hi], [frame.x0, frame.x1]);
+    const x     = new Scale([lo, hi], [frame.x0, frame.x1]);
     const ticks = Scale.ticks(lo, hi, 4);
 
-    const grid = ticks.map((tick) => `<line class="ch-grid" x1="${x.map(tick)}" x2="${x.map(tick)}" y1="${frame.y1}" y2="${frame.y0}"></line><text class="ch-tick" x="${x.map(tick)}" y="${frame.y0 + 16}" text-anchor="middle">${Scale.tickText(tick, ticks)}</text>`).join("");
-    const zero = zeroLine && lo < 0 && hi > 0 ? `<line class="ch-zero" x1="${x.map(0)}" x2="${x.map(0)}" y1="${frame.y1}" y2="${frame.y0}"></line>` : "";
+    const grid  = ticks.map((tick) => `<line class="ch-grid" x1="${x.map(tick)}" x2="${x.map(tick)}" y1="${frame.y1}" y2="${frame.y0}"></line><text class="ch-tick" x="${x.map(tick)}" y="${frame.y0 + 16}" text-anchor="middle">${Scale.tickText(tick, ticks)}</text>`).join("");
+    const zero  = zeroLine && lo < 0 && hi > 0 ? `<line class="ch-zero" x1="${x.map(0)}" x2="${x.map(0)}" y1="${frame.y1}" y2="${frame.y0}"></line>` : "";
     const marks = rows.map((row, index) => {
-      const cy = frame.y1 + rowHeight * index + rowHeight / 2;
+      const cy      = frame.y1 + rowHeight * index + rowHeight / 2;
       const whisker = isNum(row.lo) && isNum(row.hi) ? `<line class="ch-whisker ch-agent--${row.style || "model"}" x1="${x.map(row.lo)}" x2="${x.map(row.hi)}" y1="${cy}" y2="${cy}"></line><line class="ch-cap" x1="${x.map(row.lo)}" x2="${x.map(row.lo)}" y1="${cy - 4}" y2="${cy + 4}"></line><line class="ch-cap" x1="${x.map(row.hi)}" x2="${x.map(row.hi)}" y1="${cy - 4}" y2="${cy + 4}"></line>` : "";
-      const dot = isNum(row.mean) ? `<circle class="ch-dot ch-dot--${row.style || "model"}" cx="${x.map(row.mean)}" cy="${cy}" r="4.5"></circle>` : "";
-      const tip = Tooltip.rows(esc(row.label), [["mean", format(row.mean, digits)], isNum(row.lo) ? ["95% interval", `${format(row.lo, digits)} to ${format(row.hi, digits)}`] : null, row.n ? ["n", row.n] : null]);
+      const dot     = isNum(row.mean) ? `<circle class="ch-dot ch-dot--${row.style || "model"}" cx="${x.map(row.mean)}" cy="${cy}" r="4.5"></circle>` : "";
+      const tip     = Tooltip.rows(esc(row.label), [["mean", format(row.mean, digits)], isNum(row.lo) ? ["95% interval", `${format(row.lo, digits)} to ${format(row.hi, digits)}`] : null, row.n ? ["n", row.n] : null]);
       return `<g data-tip="${esc(tip)}"><rect class="ch-hit" x="0" y="${cy - rowHeight / 2}" width="${width}" height="${rowHeight}"></rect><text class="ch-rowlabel" x="${frame.x0 - 10}" y="${cy + 4}" text-anchor="end">${esc(row.label)}</text>${whisker}${dot}<text class="ch-value" x="${frame.x1 + 8}" y="${cy + 4}">${format(row.mean, digits)}</text></g>`;
     }).join("");
 
@@ -290,12 +290,12 @@ export class IntervalStrip {
   static cell(row, strip, { digits = 2 } = {}) {
     if (!isNum(row.mean)) return "";
     const { x, ticks, width } = strip;
-    const cy = IntervalStrip.HEIGHT / 2;
-    const style = row.style || "model";
-    const grid = ticks.map((tick) => `<line class="ch-grid" x1="${x.map(tick)}" x2="${x.map(tick)}" y1="0" y2="${IntervalStrip.HEIGHT}"></line>`).join("");
-    const zero = strip.zero ? `<line class="ch-zero" x1="${x.map(0)}" x2="${x.map(0)}" y1="0" y2="${IntervalStrip.HEIGHT}"></line>` : "";
+    const cy      = IntervalStrip.HEIGHT / 2;
+    const style   = row.style || "model";
+    const grid    = ticks.map((tick) => `<line class="ch-grid" x1="${x.map(tick)}" x2="${x.map(tick)}" y1="0" y2="${IntervalStrip.HEIGHT}"></line>`).join("");
+    const zero    = strip.zero ? `<line class="ch-zero" x1="${x.map(0)}" x2="${x.map(0)}" y1="0" y2="${IntervalStrip.HEIGHT}"></line>` : "";
     const whisker = isNum(row.lo) && isNum(row.hi) ? `<line class="ch-whisker ch-agent--${style}" x1="${x.map(row.lo)}" x2="${x.map(row.hi)}" y1="${cy}" y2="${cy}"></line><line class="ch-cap" x1="${x.map(row.lo)}" x2="${x.map(row.lo)}" y1="${cy - 4}" y2="${cy + 4}"></line><line class="ch-cap" x1="${x.map(row.hi)}" x2="${x.map(row.hi)}" y1="${cy - 4}" y2="${cy + 4}"></line>` : "";
-    const tip = Tooltip.rows(esc(row.label), [["mean", fmtSigned(row.mean, digits)], isNum(row.lo) ? ["95% interval", `${fmtSigned(row.lo, digits)} to ${fmtSigned(row.hi, digits)}`] : null, row.n ? ["n", row.n] : null]);
+    const tip     = Tooltip.rows(esc(row.label), [["mean", fmtSigned(row.mean, digits)], isNum(row.lo) ? ["95% interval", `${fmtSigned(row.lo, digits)} to ${fmtSigned(row.hi, digits)}`] : null, row.n ? ["n", row.n] : null]);
     return `<svg class="chart strip" width="${width}" height="${IntervalStrip.HEIGHT}" viewBox="0 0 ${width} ${IntervalStrip.HEIGHT}" role="img" aria-label="${esc(row.label)}" data-tip="${esc(tip)}">${grid}${zero}${whisker}<circle class="ch-dot ch-dot--${style}" cx="${x.map(row.mean)}" cy="${cy}" r="4.5"></circle></svg>`;
   }
 
@@ -316,22 +316,22 @@ export class ColumnChart {
     const width = measure(container, 360);
     const frame = new Frame(width, height, MARGIN);
     const [lo, hi] = Scale.extent(usable.map((row) => row.value), true);
-    const y = new Scale([lo, hi], [frame.y0, frame.y1]);
-    const band = (frame.x1 - frame.x0) / rows.length;
+    const y      = new Scale([lo, hi], [frame.y0, frame.y1]);
+    const band   = (frame.x1 - frame.x0) / rows.length;
     const yTicks = Scale.ticks(lo, hi, 4);
-    const grid = yTicks.map((tick) => `<line class="ch-grid" x1="${frame.x0}" x2="${frame.x1}" y1="${y.map(tick)}" y2="${y.map(tick)}"></line><text class="ch-tick" x="${frame.x0 - 6}" y="${y.map(tick) + 4}" text-anchor="end">${Scale.tickText(tick, yTicks)}</text>`).join("");
-    const every = Math.max(1, Math.ceil(rows.length / Math.max(1, Math.floor((frame.x1 - frame.x0) / 28))));
-    const bars = rows.map((row, index) => {
-      const cx = frame.x0 + band * (index + 0.5);
+    const grid   = yTicks.map((tick) => `<line class="ch-grid" x1="${frame.x0}" x2="${frame.x1}" y1="${y.map(tick)}" y2="${y.map(tick)}"></line><text class="ch-tick" x="${frame.x0 - 6}" y="${y.map(tick) + 4}" text-anchor="end">${Scale.tickText(tick, yTicks)}</text>`).join("");
+    const every  = Math.max(1, Math.ceil(rows.length / Math.max(1, Math.floor((frame.x1 - frame.x0) / 28))));
+    const bars   = rows.map((row, index) => {
+      const cx    = frame.x0 + band * (index + 0.5);
       const label = index % every === 0 ? `<text class="ch-tick" x="${cx}" y="${frame.y0 + 16}" text-anchor="middle">${esc(row.label)}</text>` : "";
       if (!isNum(row.value)) return label;
-      const top = Math.min(y.map(row.value), y.map(0));
-      const size = Math.max(1, Math.abs(y.map(row.value) - y.map(0)));
+      const top      = Math.min(y.map(row.value), y.map(0));
+      const size     = Math.max(1, Math.abs(y.map(row.value) - y.map(0)));
       const barWidth = Math.max(2, Math.min(36, band - 2));
-      const tip = row.tip || Tooltip.rows(`${esc(xLabel)} ${esc(row.label)}`, [[esc(yLabel), fmtFixed(row.value, digits)], row.n !== undefined ? ["n", row.n] : null]);
+      const tip      = row.tip || Tooltip.rows(`${esc(xLabel)} ${esc(row.label)}`, [[esc(yLabel), fmtFixed(row.value, digits)], row.n !== undefined ? ["n", row.n] : null]);
       return `${label}<rect class="ch-bar${onClick ? " is-link" : ""}" x="${cx - barWidth / 2}" y="${top}" width="${barWidth}" height="${size}" data-index="${index}" data-tip="${esc(tip)}"${onClick ? ` tabindex="0" role="link"` : ""}></rect>`;
     }).join("");
-    const zero = `<line class="ch-zero" x1="${frame.x0}" x2="${frame.x1}" y1="${y.map(0)}" y2="${y.map(0)}"></line>`;
+    const zero   = `<line class="ch-zero" x1="${frame.x0}" x2="${frame.x1}" y1="${y.map(0)}" y2="${y.map(0)}"></line>`;
     const labels = frame.captions("", [yLabel, xLabel].filter((part) => part).join(" by "));
     container.innerHTML = `${frame.open()}${grid}${bars}${zero}${labels}${note ? `<text class="ch-note" x="${frame.x1}" y="${frame.y1 - 8}" text-anchor="end">${esc(note)}</text>` : ""}</svg>`;
     bindTips(container);
@@ -355,24 +355,24 @@ export class Scatter {
       emptyFrame(container, height, "no points");
       return;
     }
-    const width = measure(container, 420);
-    const frame = new Frame(width, height, MARGIN);
+    const width  = measure(container, 420);
+    const frame  = new Frame(width, height, MARGIN);
     const padded = (values) => {
       const [low, high] = Scale.extent(values);
       const pad = (high - low) * 0.06;
       return [low - pad, high + pad];
     };
     const shared = padded(usable.flatMap((point) => [point.x, point.y]));
-    const own = [padded(usable.map((point) => point.x)), padded(usable.map((point) => point.y))];
+    const own    = [padded(usable.map((point) => point.x)), padded(usable.map((point) => point.y))];
     const narrow = own.some((domain) => domain[1] - domain[0] < 0.25 * (shared[1] - shared[0]));
     const [xDomain, yDomain] = narrow ? own : [shared, shared];
-    const x = new Scale(xDomain, [frame.x0, frame.x1]);
-    const y = new Scale(yDomain, [frame.y0, frame.y1]);
+    const x      = new Scale(xDomain, [frame.x0, frame.x1]);
+    const y      = new Scale(yDomain, [frame.y0, frame.y1]);
     const xTicks = Scale.ticks(xDomain[0], xDomain[1], 4);
     const yTicks = Scale.ticks(yDomain[0], yDomain[1], 4);
-    const lo = Math.max(xDomain[0], yDomain[0]);
-    const hi = Math.min(xDomain[1], yDomain[1]);
-    const line = diagonal && hi > lo ? `<line class="ch-diagonal" x1="${x.map(lo)}" y1="${y.map(lo)}" x2="${x.map(hi)}" y2="${y.map(hi)}"></line>` : "";
+    const lo     = Math.max(xDomain[0], yDomain[0]);
+    const hi     = Math.min(xDomain[1], yDomain[1]);
+    const line   = diagonal && hi > lo ? `<line class="ch-diagonal" x1="${x.map(lo)}" y1="${y.map(lo)}" x2="${x.map(hi)}" y2="${y.map(hi)}"></line>` : "";
 
     let binned = "";
     if (bins > 1) {

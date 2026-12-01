@@ -2,10 +2,10 @@ import { esc } from "../format.js";
 
 export class KeySheet {
   constructor(node, keys, scopeLabel) {
-    this.node = node;
-    this.keys = keys;
+    this.node       = node;
+    this.keys       = keys;
     this.scopeLabel = scopeLabel;
-    this.restore = null;
+    this.restore    = null;
     node.addEventListener("click", (event) => {
       if (event.target === node || event.target.closest("[data-action=close]")) this.close();
     });
@@ -38,8 +38,8 @@ export class KeySheet {
 
   open() {
     const { global, scoped } = this.keys.list();
-    const tabs = global.filter((binding) => /^[1-9]$/.test(binding.key));
-    const rest = global.filter((binding) => !/^[1-9]$/.test(binding.key));
+    const tabs          = global.filter((binding) => /^[1-9]$/.test(binding.key));
+    const rest          = global.filter((binding) => !/^[1-9]$/.test(binding.key));
     this.node.innerHTML = `
       <div class="keysheet__box">
         <header class="keysheet__head"><h2>Keys</h2><button type="button" class="btn btn--sm" data-action="close">Close</button></header>
@@ -48,7 +48,7 @@ export class KeySheet {
           <section><h3>${esc(this.scopeLabel())}</h3>${scoped.length ? `<table class="kv">${KeySheet.rows(scoped)}</table>` : `<p class="muted">This view has no keys of its own. Tables take the arrow keys, J and K, and Enter when focused.</p>`}</section>
         </div>
       </div>`;
-    this.restore = document.activeElement;
+    this.restore     = document.activeElement;
     this.node.hidden = false;
     this.node.querySelector("[data-action=close]").focus();
   }

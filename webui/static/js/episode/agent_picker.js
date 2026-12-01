@@ -13,11 +13,11 @@ export class AgentPicker {
   static DEFAULT = { model: true, run: null, sampled: false, random: true, nearest: true, greedy_insertion: true, vroom_joint: true };
 
   constructor(container, { checkpoints, preferredRun, storeKey }) {
-    this.container = container;
-    this.storeKey = storeKey;
+    this.container   = container;
+    this.storeKey    = storeKey;
     this.checkpoints = checkpoints;
-    const loadable = checkpoints.filter((entry) => entry.loadable);
-    const saved = { ...AgentPicker.DEFAULT, ...Store.read(storeKey, {}) };
+    const loadable   = checkpoints.filter((entry) => entry.loadable);
+    const saved      = { ...AgentPicker.DEFAULT, ...Store.read(storeKey, {}) };
     if (preferredRun && loadable.some((entry) => entry.run === preferredRun)) saved.run = preferredRun;
     if (!loadable.some((entry) => entry.run === saved.run)) saved.run = loadable.length ? loadable[0].run : null;
     if (!saved.run) saved.model = false;
@@ -37,9 +37,9 @@ export class AgentPicker {
   }
 
   modelControls() {
-    const state = this.state;
+    const state   = this.state;
     const options = this.checkpoints.map((entry) => `<option value="${esc(entry.run)}"${entry.loadable ? "" : " disabled"}${entry.run === state.run ? " selected" : ""}>${esc(entry.run)}${entry.loadable ? "" : " (does not load)"}</option>`).join("");
-    const mode = (value, label) => `<button type="button" role="radio" data-mode="${value}" aria-checked="${(value === "sampled") === Boolean(state.sampled)}">${label}</button>`;
+    const mode    = (value, label) => `<button type="button" role="radio" data-mode="${value}" aria-checked="${(value === "sampled") === Boolean(state.sampled)}">${label}</button>`;
     return `
       <span class="picker__model"${state.model ? "" : " hidden"}>
         <select class="select" data-role="run" aria-label="Checkpoint">${options}</select>
@@ -47,13 +47,9 @@ export class AgentPicker {
       </span>`;
   }
 
-  render() {
-    this.container.innerHTML = "";
-    this.container.appendChild(el(`
-      <div class="picker">
-        <span class="chips" role="group" aria-label="Agents">${Agents.NAMES.map((name) => this.chip(name)).join("")}</span>
-        ${this.noModel ? `<span class="picker__none">No loadable checkpoint. <a href="#/launch/train">Launch training</a></span>` : this.modelControls()}
-      </div>`));
+  persist() {
+    Store.write(this.storeKey, this.state);
+    this.container.dispatchEvent(new Event("picker-change", { bubbles: true }));
   }
 
   onClick(event) {
@@ -80,11 +76,6 @@ export class AgentPicker {
     this.persist();
   }
 
-  persist() {
-    Store.write(this.storeKey, this.state);
-    this.container.dispatchEvent(new Event("picker-change", { bubbles: true }));
-  }
-
   agents() {
     const out = [];
     for (const name of Agents.NAMES) {
@@ -96,5 +87,14 @@ export class AgentPicker {
       }
     }
     return out;
+  }
+
+  render() {
+    this.container.innerHTML = "";
+    this.container.appendChild(el(`
+      <div class="picker">
+        <span class="chips" role="group" aria-label="Agents">${Agents.NAMES.map((name) => this.chip(name)).join("")}</span>
+        ${this.noModel ? `<span class="picker__none">No loadable checkpoint. <a href="#/launch/train">Launch training</a></span>` : this.modelControls()}
+      </div>`));
   }
 }

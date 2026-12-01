@@ -1,17 +1,17 @@
 export class TraceModel {
   constructor(agentKey, trace) {
     if (trace.schema !== "assignment-trace-v1") throw new Error(`The ${agentKey} lane answered schema ${trace.schema}, not assignment-trace-v1.`);
-    this.agentKey = agentKey;
-    this.agent = trace.agent;
-    this.seed = trace.seed;
-    this.reward = trace.reward;
-    this.scenario = trace.scenario;
-    this.steps = trace.steps;
-    this.plan = trace.plan;
-    this.joint = trace.joint;
-    this.summary = trace.summary;
+    this.agentKey   = agentKey;
+    this.agent      = trace.agent;
+    this.seed       = trace.seed;
+    this.reward     = trace.reward;
+    this.scenario   = trace.scenario;
+    this.steps      = trace.steps;
+    this.plan       = trace.plan;
+    this.joint      = trace.joint;
+    this.summary    = trace.summary;
     this.sequential = trace.agent !== "vroom_joint";
-    this.frames = this.sequential ? this.stepFrames() : [this.planFrame()];
+    this.frames     = this.sequential ? this.stepFrames() : [this.planFrame()];
   }
 
   get length() {
@@ -31,12 +31,12 @@ export class TraceModel {
   }
 
   stepFrames() {
-    const routes = new Map();
+    const routes     = new Map();
     const unassigned = [];
-    let total = 0;
-    let regret = 0;
-    let agreed = 0;
-    const frames = this.steps.map((step) => {
+    let total        = 0;
+    let regret       = 0;
+    let agreed       = 0;
+    const frames     = this.steps.map((step) => {
       if (step.route) routes.set(step.route.vehicle_id, step.route);
       if (!step.fitted) unassigned.push(step.job_id);
       total += step.reward;
@@ -109,7 +109,7 @@ export class PlanStats {
   }
 
   static depotVisits(route) {
-    let visits = 0;
+    let visits   = 0;
     let previous = null;
     for (const stop of route.stops) {
       if (stop.kind === "delivery" && previous !== "delivery") visits += 1;
@@ -150,13 +150,13 @@ export class Polyline {
   static decode(text) {
     if (Polyline.cache.has(text)) return Polyline.cache.get(text);
     const points = [];
-    let index = 0;
-    let lat = 0;
-    let lon = 0;
+    let index    = 0;
+    let lat      = 0;
+    let lon      = 0;
     while (index < text.length) {
       const deltas = [0, 0].map(() => {
         let result = 0;
-        let shift = 0;
+        let shift  = 0;
         let byte;
         do {
           byte = text.charCodeAt(index) - 63;

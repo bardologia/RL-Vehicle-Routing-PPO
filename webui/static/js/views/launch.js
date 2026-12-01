@@ -16,13 +16,13 @@ export class LaunchView {
   ];
 
   constructor(app, root) {
-    this.app = app;
-    this.root = root;
-    this.scripts = null;
-    this.project = null;
-    this.page = null;
-    this.sequences = null;
-    this.current = "";
+    this.app           = app;
+    this.root          = root;
+    this.scripts       = null;
+    this.project       = null;
+    this.page          = null;
+    this.sequences     = null;
+    this.current       = "";
     this.pendingImport = null;
 
     root.appendChild(el(`<div class="view__pad launch-view"><div data-role="host">${skeleton(4)}</div></div>`));
@@ -32,12 +32,6 @@ export class LaunchView {
     });
   }
 
-  head({ title, lead = "", dateline = "", figure = false, figureName = "dispatch" }) {
-    const section = this.current === "script" ? "" : this.current;
-    const nav = `<nav class="segmented launch-nav" aria-label="Launch pages">${LaunchView.PAGES.map((page) => `<a href="#/launch${page.key ? `/${page.key}` : ""}"${page.key === section ? ' aria-current="page"' : ""}>${esc(page.label)}</a>`).join("")}</nav>`;
-    return PageHead.html({ title, lead, controls: nav, dateline, figure: figure ? HairlineFigure.html(figureName) : "", form: "narrow", className: "launch-head" });
-  }
-
   set pendingImport(entry) {
     this.pending = entry;
     if (this.page) this.page.pendingImport = entry;
@@ -45,6 +39,12 @@ export class LaunchView {
 
   get pendingImport() {
     return this.pending;
+  }
+
+  head({ title, lead = "", dateline = "", figure = false, figureName = "dispatch" }) {
+    const section = this.current === "script" ? "" : this.current;
+    const nav     = `<nav class="segmented launch-nav" aria-label="Launch pages">${LaunchView.PAGES.map((page) => `<a href="#/launch${page.key ? `/${page.key}` : ""}"${page.key === section ? ' aria-current="page"' : ""}>${esc(page.label)}</a>`).join("")}</nav>`;
+    return PageHead.html({ title, lead, controls: nav, dateline, figure: figure ? HairlineFigure.html(figureName) : "", form: "narrow", className: "launch-head" });
   }
 
   focusSearch() {
@@ -64,6 +64,10 @@ export class LaunchView {
     return true;
   }
 
+  leave() {
+    if (this.current === "sequences") this.sequences.leave();
+  }
+
   async enter(parts, query) {
     if (!(await this.ensureCatalog())) return;
     const [first, second] = parts;
@@ -72,7 +76,7 @@ export class LaunchView {
 
     if (!first) {
       this.current = "";
-      this.page = null;
+      this.page    = null;
       new ScriptCatalogView(this, this.host).render(this.scripts);
       return;
     }
@@ -97,22 +101,18 @@ export class LaunchView {
 
     const known = this.scripts.some((script) => script.key === first);
     if (!known) {
-      this.current = "";
+      this.current        = "";
       this.host.innerHTML = failView(`There is no entry point called "${first}".`, "", { status: 404 });
       return;
     }
 
-    const reuse = this.current === "script" && this.page && this.page.key === first && this.host.contains(this.page.configHost || null);
+    const reuse  = this.current === "script" && this.page && this.page.key === first && this.host.contains(this.page.configHost || null);
     this.current = "script";
     if (!reuse) this.page = new LaunchPage(this, this.host, this.project);
     if (this.pending) {
       this.page.pendingImport = this.pending;
-      this.pending = null;
+      this.pending            = null;
     }
     await this.page.show(first, second || null, query);
-  }
-
-  leave() {
-    if (this.current === "sequences") this.sequences.leave();
   }
 }

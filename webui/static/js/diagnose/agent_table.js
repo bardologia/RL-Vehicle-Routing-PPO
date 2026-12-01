@@ -18,18 +18,6 @@ export class AgentTable {
     return Boolean(paired) && (paired.low > 0 || paired.high < 0);
   }
 
-  static render(container, report, { set = "full", tail = "" } = {}) {
-    container.innerHTML = AgentTable.html(report, { set, tail, width: AgentTable.MIN, compact: false });
-    const wrapper = container.querySelector(".atable");
-    const table = wrapper.querySelector("table");
-    table.style.width = "max-content";
-    const spare = wrapper.clientWidth - table.offsetWidth;
-    table.style.width = "";
-    if (spare < 0) container.innerHTML = AgentTable.html(report, { set, tail, width: 120, compact: true });
-    else container.innerHTML = AgentTable.html(report, { set, tail, width: Math.round(Math.min(AgentTable.MAX[set], AgentTable.MIN + spare / 2)), compact: false });
-    bindTips(container);
-  }
-
   static rows(report) {
     return AgentTable.present(report).map((key) => {
       const agent = report.agents[key];
@@ -46,20 +34,20 @@ export class AgentTable {
   }
 
   static html(report, { set, tail, width, compact }) {
-    const returnRows = AgentTable.rows(report);
-    const pairedRows = AgentTable.pairedRows(report);
+    const returnRows  = AgentTable.rows(report);
+    const pairedRows  = AgentTable.pairedRows(report);
     const returnStrip = IntervalStrip.scale(returnRows, width, false);
     const pairedStrip = pairedRows.length ? IntervalStrip.scale(pairedRows, width, true) : null;
-    const full = set === "full";
-    const cell = (strip, figures) => (compact ? `<td class="atable__strip">${strip}<div class="atable__under">${figures}</div></td>` : `<td class="atable__strip" style="width:${width + 12}px">${strip}</td><td class="num atable__value">${figures}</td>`);
+    const full        = set === "full";
+    const cell        = (strip, figures) => (compact ? `<td class="atable__strip">${strip}<div class="atable__under">${figures}</div></td>` : `<td class="atable__strip" style="width:${width + 12}px">${strip}</td><td class="num atable__value">${figures}</td>`);
 
     const body = returnRows.map((row) => {
-      const agent = report.agents[row.key];
-      const paired = agent.paired;
+      const agent     = report.agents[row.key];
+      const paired    = agent.paired;
       const pairedRow = pairedRows.find((entry) => entry.key === row.key);
       const separable = AgentTable.separable(paired);
-      const interval = isNum(row.lo) ? `95% interval ${fmtSigned(row.lo)} to ${fmtSigned(row.hi)}` : "one scenario, no interval";
-      const cells = [`<td class="atable__agent">${Agents.chip(row.key)}</td>`];
+      const interval  = isNum(row.lo) ? `95% interval ${fmtSigned(row.lo)} to ${fmtSigned(row.hi)}` : "one scenario, no interval";
+      const cells     = [`<td class="atable__agent">${Agents.chip(row.key)}</td>`];
       cells.push(cell(IntervalStrip.cell(row, returnStrip), `<b data-hint="${interval}" data-hint-title="Mean return">${fmtSigned(row.mean)}</b>`));
       cells.push(paired ? cell(IntervalStrip.cell(pairedRow, pairedStrip), `<b class="${separable ? (paired.mean > 0 ? "gain" : "loss") : "muted"}" data-hint="${separable ? "separable" : "not separable"}: 95% interval ${fmtSigned(paired.low)} to ${fmtSigned(paired.high)}" data-hint-title="${esc(Agents.label(row.key))} minus greedy insertion, paired">${fmtSigned(paired.mean)}</b>`) : cell("", `<span class="faint">baseline</span>`));
       if (full) {
@@ -96,5 +84,17 @@ export class AgentTable {
   static info(report) {
     const meta = report.meta;
     return `<p class="atable__foot">One row per agent on the same ${meta.episodes} held-out scenarios, seeds ${meta.seed} to ${meta.seed + meta.episodes - 1}. Return is minus the route hours minus ${fmtFixed(meta.reward.unassigned_penalty, 1)} per unassigned job, in points; higher is better.</p><p class="atable__foot">Return interval: mean plus or minus the Student t quantile times the standard error. Vs greedy insertion: the agent's return minus greedy insertion's on the same scenario, with a 95% Student t interval; it is not separable when the interval contains 0. W / T / L counts the scenarios the agent wins, ties and loses.</p><p class="atable__foot">Gap: route hours over those of the VROOM joint plan, in percent, averaged over scenarios. An agent that leaves jobs unassigned drives less, so read the gap next to unassigned.</p>`;
+  }
+
+  static render(container, report, { set = "full", tail = "" } = {}) {
+    container.innerHTML = AgentTable.html(report, { set, tail, width: AgentTable.MIN, compact: false });
+    const wrapper = container.querySelector(".atable");
+    const table   = wrapper.querySelector("table");
+    table.style.width = "max-content";
+    const spare = wrapper.clientWidth - table.offsetWidth;
+    table.style.width = "";
+    if (spare < 0) container.innerHTML = AgentTable.html(report, { set, tail, width: 120, compact: true });
+    else container.innerHTML = AgentTable.html(report, { set, tail, width: Math.round(Math.min(AgentTable.MAX[set], AgentTable.MIN + spare / 2)), compact: false });
+    bindTips(container);
   }
 }

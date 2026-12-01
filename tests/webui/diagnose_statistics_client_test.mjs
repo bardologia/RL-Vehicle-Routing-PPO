@@ -60,14 +60,14 @@ let failed = 0;
 for (const [name, run] of cases) {
   try {
     run();
-    console.log(`ok   ${name}`);
+    process.stdout.write(`ok   ${name}\n`);
   } catch (error) {
     failed += 1;
-    console.log(`FAIL ${name}\n     ${error.message}`);
+    process.stdout.write(`FAIL ${name}\n     ${error.message}\n`);
   }
 }
 if (failed) {
-  console.log(`${failed} of ${cases.length} failing`);
+  process.stdout.write(`${failed} of ${cases.length} failing\n`);
   process.exit(1);
 }
-console.log(`all ${cases.length} passing`);
+process.stdout.write(`all ${cases.length} passing\n`);

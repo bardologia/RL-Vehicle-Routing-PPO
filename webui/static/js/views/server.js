@@ -4,7 +4,7 @@ import { StatusBoard } from "../server/status_board.js";
 
 export class ServerView {
   constructor(app, root) {
-    this.app = app;
+    this.app  = app;
     this.root = root;
 
     root.appendChild(el(`
@@ -21,9 +21,9 @@ export class ServerView {
         <div class="server__board" data-role="board">${Orb.panel("Reading the machine", "working")}</div>
       </div>`));
 
-    const mast = root.querySelector(".server-mast");
+    const mast       = root.querySelector(".server-mast");
     this.mastFigures = new MastFigures(mast);
-    this.board = new StatusBoard(app, root.querySelector("[data-role=board]"), {
+    this.board       = new StatusBoard(app, root.querySelector("[data-role=board]"), {
       title: root.querySelector("[data-role=title]"),
       dateline: root.querySelector("[data-role=dateline]"),
       fleet: root.querySelector("[data-role=mast-fleet]"),
@@ -31,11 +31,11 @@ export class ServerView {
     });
   }
 
-  enter() {
-    this.board.start();
-  }
-
   leave() {
     this.board.stop();
+  }
+
+  enter() {
+    this.board.start();
   }
 }

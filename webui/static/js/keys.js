@@ -2,7 +2,7 @@ export class Keys {
   constructor() {
     this.global = [];
     this.scoped = new Map();
-    this.scope = null;
+    this.scope  = null;
     window.addEventListener("keydown", (event) => this.handle(event));
   }
 
@@ -34,11 +34,11 @@ export class Keys {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target;
     const typing = target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
-    const label = Keys.label(event);
+    const label  = Keys.label(event);
     if (typing && label !== "Escape") return;
 
     const bindings = [...(this.scoped.get(this.scope) || []), ...this.global];
-    const match = bindings.find((binding) => binding.key === label);
+    const match    = bindings.find((binding) => binding.key === label);
     if (!match) return;
 
     const handled = match.handler(event);

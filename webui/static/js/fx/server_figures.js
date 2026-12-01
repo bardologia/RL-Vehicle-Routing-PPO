@@ -30,33 +30,10 @@ class GpuShelfFigure extends HairlineFigureBase {
     return 3.3 * Math.min(1.4, (96 / (span + 44)) ** 0.8);
   }
 
-  _layout() {
-    this.g.replaceChildren();
-    this.C      = HL.Cam(45, 0.5, this._scale(this.devices.length));
-    this.length = this.devices.length * (GpuShelfFigure.THICK + GpuShelfFigure.GAP) - GpuShelfFigure.GAP;
-    this._camera(this._extent(), 166);
-    this._plinth(-6, -5, this.length + 6, GpuShelfFigure.DEPTH + 5, 5, 4);
-    this._buildCards();
-  }
-
   _extent() {
     const length = this.length;
     const top    = GpuShelfFigure.HEIGHT + GpuShelfFigure.RANGE[2];
     return [[-6, -5, -4], [length + 6, GpuShelfFigure.DEPTH + 5, -4], [length + 6, -5, -4], [-6, GpuShelfFigure.DEPTH + 5, -4], [0, 0, top], [length, GpuShelfFigure.DEPTH, top]];
-  }
-
-  _buildCards() {
-    this.cards = this.devices.map((device, k) => {
-      const x0            = k * (GpuShelfFigure.THICK + GpuShelfFigure.GAP);
-      const [ring, inner] = HL.rings(x0, 0, x0 + GpuShelfFigure.THICK, GpuShelfFigure.DEPTH, 1.3, 0.6);
-      const group         = HL.mk("g", {}, this.g);
-      const el            = HL.solid(group);
-      const fans          = HL.mk("path", { class: "nf lo" }, group);
-      const led           = HL.flatDot(group, this.C, 0.9, GpuShelfFigure.LIGHT[device.holder]);
-      const lit           = k === this.rest;
-      el.sil.classList.toggle("hi", lit);
-      return { k, x0, ring, inner, el, fans, led, phase: k * 0.7, spin: HL.spring(this._spin(device.util), { k: 6, c: 5, eps: 0.01 }), tw: HL.tween(lit ? this.amount * GpuShelfFigure.REST_LIFT : 0), drawn: NaN, restX: this.P(x0 + GpuShelfFigure.THICK / 2, GpuShelfFigure.DEPTH / 2, 0)[0] };
-    });
   }
 
   _spin(util) {
@@ -64,14 +41,27 @@ class GpuShelfFigure extends HairlineFigureBase {
     return idle + (full - idle) * HL.clamp((util || 0) / 100, 0, 1);
   }
 
-  _tick(dt, now) {
-    this._advance(this.cards, now);
-    for (const card of this.cards) {
-      HL.stepS(card.spin, dt);
-      card.phase = (card.phase + card.spin.x * dt) % (Math.PI * 2);
-      this._drawFans(card, Number.isFinite(card.drawn) ? card.drawn : 0);
-    }
-    return true;
+  _buildCards() {
+    this.cards = this.devices.map((device, k) => {
+      const x0            = k * (GpuShelfFigure.THICK + GpuShelfFigure.GAP);
+      const [ring, inner] = HL.rings(x0, 0, x0 + GpuShelfFigure.THICK, GpuShelfFigure.DEPTH, 1.3, 0.6);
+      const group = HL.mk("g", {}, this.g);
+      const el    = HL.solid(group);
+      const fans  = HL.mk("path", { class: "nf lo" }, group);
+      const led   = HL.flatDot(group, this.C, 0.9, GpuShelfFigure.LIGHT[device.holder]);
+      const lit   = k === this.rest;
+      el.sil.classList.toggle("hi", lit);
+      return { k, x0, ring, inner, el, fans, led, phase: k * 0.7, spin: HL.spring(this._spin(device.util), { k: 6, c: 5, eps: 0.01 }), tw: HL.tween(lit ? this.amount * GpuShelfFigure.REST_LIFT : 0), drawn: NaN, restX: this.P(x0 + GpuShelfFigure.THICK / 2, GpuShelfFigure.DEPTH / 2, 0)[0] };
+    });
+  }
+
+  _layout() {
+    this.g.replaceChildren();
+    this.C      = HL.Cam(45, 0.5, this._scale(this.devices.length));
+    this.length = this.devices.length * (GpuShelfFigure.THICK + GpuShelfFigure.GAP) - GpuShelfFigure.GAP;
+    this._camera(this._extent(), 166);
+    this._plinth(-6, -5, this.length + 6, GpuShelfFigure.DEPTH + 5, 5, 4);
+    this._buildCards();
   }
 
   _draw(card, lift) {
@@ -96,15 +86,38 @@ class GpuShelfFigure extends HairlineFigureBase {
     card.fans.setAttribute("d", d);
   }
 
+  _tick(dt, now) {
+    this._advance(this.cards, now);
+    for (const card of this.cards) {
+      HL.stepS(card.spin, dt);
+      card.phase = (card.phase + card.spin.x * dt) % (Math.PI * 2);
+      this._drawFans(card, Number.isFinite(card.drawn) ? card.drawn : 0);
+    }
+    return true;
+  }
+
   _move(p) {
     this._choose(HairlineFigureBase.nearest(this.cards.map((card) => card.restX), p[0]));
   }
 
   _restCard() {
     const rank = (device) => (device.holder === "mine" ? 1000 : device.holder === "idle" ? 0 : 500) + (device.util || 0);
-    let best = 0;
+    let best   = 0;
     this.devices.forEach((device, k) => { if (rank(device) > rank(this.devices[best])) best = k; });
     return best;
+  }
+
+  _retarget(now) {
+    const anchor = this.chosen === null ? this.rest : this.chosen;
+    const amount = this.cards.length === 1 ? this.amount * GpuShelfFigure.REST_LIFT : this.amount;
+    for (const card of this.cards) {
+      const distance = Math.abs(card.k - anchor);
+      const reach    = Math.max(0, 1 - distance / GpuShelfFigure.REACH) ** 2;
+      const target   = this.chosen === null ? (card.k === this.rest ? amount * GpuShelfFigure.REST_LIFT : 0) : amount * reach;
+      HL.tset(card.tw, target, now, distance * GpuShelfFigure.STAGGER);
+      card.el.sil.classList.toggle("hi", card.k === anchor);
+    }
+    this.loop.wake();
   }
 
   setState(state) {
@@ -124,19 +137,6 @@ class GpuShelfFigure extends HairlineFigureBase {
     const now = performance.now();
     this._retarget(now);
     this._tick(0, now);
-  }
-
-  _retarget(now) {
-    const anchor = this.chosen === null ? this.rest : this.chosen;
-    const amount = this.cards.length === 1 ? this.amount * GpuShelfFigure.REST_LIFT : this.amount;
-    for (const card of this.cards) {
-      const distance = Math.abs(card.k - anchor);
-      const reach    = Math.max(0, 1 - distance / GpuShelfFigure.REACH) ** 2;
-      const target   = this.chosen === null ? (card.k === this.rest ? amount * GpuShelfFigure.REST_LIFT : 0) : amount * reach;
-      HL.tset(card.tw, target, now, distance * GpuShelfFigure.STAGGER);
-      card.el.sil.classList.toggle("hi", card.k === anchor);
-    }
-    this.loop.wake();
   }
 }
 
@@ -197,11 +197,11 @@ class SchedulerFigure extends HairlineFigureBase {
   _buildSteps() {
     const [y0, y1] = SchedulerFigure.STEP_Y;
     this.steps     = Array.from({ length: SchedulerFigure.STEPS }, (_, i) => {
-      const x0            = SchedulerFigure.RACK[0] + i * SchedulerFigure.STEP_W;
-      const top           = SchedulerFigure.TOP - i * SchedulerFigure.DROP;
+      const x0  = SchedulerFigure.RACK[0] + i * SchedulerFigure.STEP_W;
+      const top = SchedulerFigure.TOP - i * SchedulerFigure.DROP;
       const [ring, inner] = HL.rings(x0, y0, x0 + SchedulerFigure.STEP_W, y1, 1.6, 0.8);
-      const layer         = HL.mk("g", {}, this.g);
-      const el            = HL.solid(layer);
+      const layer = HL.mk("g", {}, this.g);
+      const el    = HL.solid(layer);
       HL.put(el, HL.prism(this.P, this.front, ring, inner, 0, top));
       const crates        = HL.mk("g", {}, layer);
       return { i, el, crates, top, centre: [x0 + SchedulerFigure.STEP_W / 2, (y0 + y1) / 2], screenX: this.P(x0 + SchedulerFigure.STEP_W / 2, (y0 + y1) / 2, top)[0] };
@@ -250,28 +250,6 @@ class SchedulerFigure extends HairlineFigureBase {
     return slots;
   }
 
-  setState(state) {
-    const now   = performance.now();
-    const slots = this._slots(state.jobs);
-    for (const [id, crate] of this.crates) {
-      if (slots.has(id) || crate.leaving) continue;
-      crate.leaving = true;
-      HL.tset(crate.grow, 0, now, 0);
-    }
-    for (const [id, slot] of slots) {
-      const crate = this.crates.get(id) || this._crate(id, slot, now);
-      if (crate.leaving) {
-        crate.leaving = false;
-        HL.tset(crate.grow, 1, now, 0);
-      }
-      this._send(crate, slot, now);
-    }
-    const running = state.jobs.filter((job) => job.running).length;
-    this.leds.forEach((led, k) => led.setAttribute("class", k < running ? "dot" : "dot off"));
-    this._order();
-    this._retarget(now);
-  }
-
   _crate(id, slot, now) {
     const group = HL.mk("g", {}, this._layer(this._rank(slot)));
     const pose  = this._pose(slot);
@@ -279,6 +257,11 @@ class SchedulerFigure extends HairlineFigureBase {
     HL.tset(crate.grow, 1, now, 0);
     this.crates.set(id, crate);
     return crate;
+  }
+
+  _at(crate, now) {
+    const t = HL.tval(crate.travel, now);
+    return crate.from.map((v, k) => HL.lerp(v, crate.to[k], t));
   }
 
   _send(crate, slot, now) {
@@ -292,15 +275,19 @@ class SchedulerFigure extends HairlineFigureBase {
     crate.rank   = Math.max(crate.rank, this._rank(slot));
   }
 
-  _at(crate, now) {
-    const t = HL.tval(crate.travel, now);
-    return crate.from.map((v, k) => HL.lerp(v, crate.to[k], t));
-  }
-
   _order() {
     const sockets = [...this.crates.values()].filter((crate) => crate.rank < 0).sort((a, b) => a.to[0] + a.to[1] - (b.to[0] + b.to[1]));
     for (const crate of sockets) this.rackLayer.appendChild(crate.group);
     for (const crate of this.crates.values()) if (crate.rank >= 0) this._layer(crate.rank).appendChild(crate.group);
+  }
+
+  _draw(crate, t, grow, lift) {
+    const [x, y, z]     = crate.from.map((v, k) => HL.lerp(v, crate.to[k], t));
+    const hop    = crate.from === crate.to ? 0 : SchedulerFigure.HOP * Math.sin(Math.PI * t);
+    const base   = z + hop + lift;
+    const height = SchedulerFigure.CRATE_Z * grow;
+    const [ring, inner] = this.ring;
+    HL.put(crate.el, height < 0.2 ? { sil: "", crease: "" } : HL.prism(this._shifted(x, y, 0), this.front, ring, inner, base, base + height));
   }
 
   _tick(dt, now) {
@@ -325,15 +312,6 @@ class SchedulerFigure extends HairlineFigureBase {
       this._draw(crate, t, grow, lift);
     }
     return moving;
-  }
-
-  _draw(crate, t, grow, lift) {
-    const [x, y, z]     = crate.from.map((v, k) => HL.lerp(v, crate.to[k], t));
-    const hop           = crate.from === crate.to ? 0 : SchedulerFigure.HOP * Math.sin(Math.PI * t);
-    const base          = z + hop + lift;
-    const height        = SchedulerFigure.CRATE_Z * grow;
-    const [ring, inner] = this.ring;
-    HL.put(crate.el, height < 0.2 ? { sil: "", crease: "" } : HL.prism(this._shifted(x, y, 0), this.front, ring, inner, base, base + height));
   }
 
   _move(p) {
@@ -363,6 +341,28 @@ class SchedulerFigure extends HairlineFigureBase {
     for (const step of this.steps) step.el.sil.classList.toggle("hi", lit === step.el);
     for (const crate of this.crates.values()) crate.el.sil.classList.toggle("hi", lit === crate.el);
     this.loop.wake();
+  }
+
+  setState(state) {
+    const now   = performance.now();
+    const slots = this._slots(state.jobs);
+    for (const [id, crate] of this.crates) {
+      if (slots.has(id) || crate.leaving) continue;
+      crate.leaving = true;
+      HL.tset(crate.grow, 0, now, 0);
+    }
+    for (const [id, slot] of slots) {
+      const crate = this.crates.get(id) || this._crate(id, slot, now);
+      if (crate.leaving) {
+        crate.leaving = false;
+        HL.tset(crate.grow, 1, now, 0);
+      }
+      this._send(crate, slot, now);
+    }
+    const running = state.jobs.filter((job) => job.running).length;
+    this.leds.forEach((led, k) => led.setAttribute("class", k < running ? "dot" : "dot off"));
+    this._order();
+    this._retarget(now);
   }
 }
 
@@ -411,7 +411,7 @@ class WatchdogFigure extends HairlineFigureBase {
   }
 
   _buildPlinth() {
-    const ring  = WatchdogFigure.RING;
+    const ring   = WatchdogFigure.RING;
     const patrol = Array.from({ length: 97 }, (_, k) => this.P(ring * Math.cos((2 * Math.PI * k) / 96), ring * Math.sin((2 * Math.PI * k) / 96), 0));
     HL.put(HL.solid(this.g), HL.prism(this.P, this.front, HL.circ(WatchdogFigure.PLINTH, 96), HL.circ(WatchdogFigure.PLINTH - 2.2, 96), -3, 0));
     HL.mk("path", { d: HL.open(patrol), class: "dash nf" }, this.g);
@@ -452,45 +452,24 @@ class WatchdogFigure extends HairlineFigureBase {
     return Math.atan2(WatchdogFigure.POLE + WatchdogFigure.PIVOT, WatchdogFigure.RING);
   }
 
-  _tick(dt, now) {
-    for (const target of this.targets) {
-      const level = HL.tval(target.level, now);
-      if (level === target.drawn) continue;
-      target.drawn = level;
-      this._drawTarget(target, level);
-    }
-    this._steer(dt, now);
-    HL.stepS(this.pitch, dt);
-    this._drawCamera(this.turn.x, this.pitch.x);
-    this._drawBeam();
-    this._spotTargets();
-    return true;
-  }
-
   _drawTarget(target, level) {
     const [base, rise, cap] = WatchdogFigure.RISE;
-    const h                 = base + rise * Math.min(cap, level);
-    const rings             = [3.2, 1.6].map((radius) => HL.poly(HL.circ(radius, 32).map((q) => target.P(q.u, q.v, h)))).join("");
+    const h     = base + rise * Math.min(cap, level);
+    const rings = [3.2, 1.6].map((radius) => HL.poly(HL.circ(radius, 32).map((q) => target.P(q.u, q.v, h)))).join("");
     HL.put(target.puck, HL.prism(target.P, this.front, this.ring, this.inner, 0, h));
     target.rings.setAttribute("d", rings);
     HL.place(target.dot, target.P(0, 0, h));
   }
 
-  _steer(dt, now) {
-    this._catch(now);
-    const goal = this._goal();
-    if (goal !== null) {
-      this.turn.t = this.turn.x + this._wrap(goal - this.turn.x);
-      HL.stepS(this.turn, dt);
-      return;
-    }
+  _goal() {
+    if (!this.armed) return this.turn.x;
+    if (this.chosen !== null) return this.targets[this.chosen].a;
+    if (this.hold !== null) return this.targets[this.hold.k].a;
+    return null;
+  }
 
-    const [floor, width] = WatchdogFigure.LINGER;
-    const near           = Math.min(...this.targets.map((target) => Math.abs(this._wrap(target.a - this.turn.x))));
-    const speed          = this.amount * (floor + (1 - floor) * HL.clamp(near / width, 0, 1));
-    this.turn.x         += speed * dt;
-    this.turn.t          = this.turn.x;
-    this.turn.v          = speed;
+  _wrap(angle) {
+    return Math.atan2(Math.sin(angle), Math.cos(angle));
   }
 
   _catch(now) {
@@ -505,15 +484,29 @@ class WatchdogFigure extends HairlineFigureBase {
     if (caught) this.hold = { k: caught.k, until: now + WatchdogFigure.HOLD_MS };
   }
 
-  _goal() {
-    if (!this.armed) return this.turn.x;
-    if (this.chosen !== null) return this.targets[this.chosen].a;
-    if (this.hold !== null) return this.targets[this.hold.k].a;
-    return null;
+  _steer(dt, now) {
+    this._catch(now);
+    const goal = this._goal();
+    if (goal !== null) {
+      this.turn.t = this.turn.x + this._wrap(goal - this.turn.x);
+      HL.stepS(this.turn, dt);
+      return;
+    }
+
+    const [floor, width] = WatchdogFigure.LINGER;
+    const near  = Math.min(...this.targets.map((target) => Math.abs(this._wrap(target.a - this.turn.x))));
+    const speed = this.amount * (floor + (1 - floor) * HL.clamp(near / width, 0, 1));
+    this.turn.x         += speed * dt;
+    this.turn.t = this.turn.x;
+    this.turn.v = speed;
   }
 
-  _wrap(angle) {
-    return Math.atan2(Math.sin(angle), Math.cos(angle));
+  _cameraAt(yaw, pitch) {
+    const forward = [Math.cos(yaw) * Math.cos(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch)];
+    const right   = [-Math.sin(yaw), Math.cos(yaw), 0];
+    const up      = [Math.cos(yaw) * Math.sin(pitch), Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch)];
+    const z0      = WatchdogFigure.POLE + WatchdogFigure.PIVOT;
+    return (u, v, w) => this.P(u * right[0] + v * up[0] + w * forward[0], u * right[1] + v * up[1] + w * forward[1], z0 + v * up[2] + w * forward[2]);
   }
 
   _drawCamera(yaw, pitch) {
@@ -526,14 +519,6 @@ class WatchdogFigure extends HairlineFigureBase {
     this.tip = at(0, 0, front + length);
     HL.place(this.eye, this.tip);
     if (this.lensGroup.parentNode !== home) home.appendChild(this.lensGroup);
-  }
-
-  _cameraAt(yaw, pitch) {
-    const forward = [Math.cos(yaw) * Math.cos(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch)];
-    const right   = [-Math.sin(yaw), Math.cos(yaw), 0];
-    const up      = [Math.cos(yaw) * Math.sin(pitch), Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch)];
-    const z0      = WatchdogFigure.POLE + WatchdogFigure.PIVOT;
-    return (u, v, w) => this.P(u * right[0] + v * up[0] + w * forward[0], u * right[1] + v * up[1] + w * forward[1], z0 + v * up[2] + w * forward[2]);
   }
 
   _drawBeam() {
@@ -556,6 +541,14 @@ class WatchdogFigure extends HairlineFigureBase {
     this.cone.setAttribute("class", locked ? "nf hi" : "dash nf");
   }
 
+  _paint() {
+    for (const target of this.targets) {
+      target.puck.sil.classList.toggle("hi", target.k === this.seen);
+      target.dot.setAttribute("class", this.alerts[target.k] ? "dot" : target.k === this.seen ? "dot m" : "dot off");
+    }
+    this.eye.setAttribute("class", this.armed ? "dot" : "dot off");
+  }
+
   _spotTargets() {
     const reach = (WatchdogFigure.SPOT + 0.6 * WatchdogFigure.PUCK) / WatchdogFigure.RING;
     const hit   = this.targets.find((target) => Math.abs(this._wrap(target.a - this.turn.x)) < reach);
@@ -565,12 +558,19 @@ class WatchdogFigure extends HairlineFigureBase {
     this._paint();
   }
 
-  _paint() {
+  _tick(dt, now) {
     for (const target of this.targets) {
-      target.puck.sil.classList.toggle("hi", target.k === this.seen);
-      target.dot.setAttribute("class", this.alerts[target.k] ? "dot" : target.k === this.seen ? "dot m" : "dot off");
+      const level = HL.tval(target.level, now);
+      if (level === target.drawn) continue;
+      target.drawn = level;
+      this._drawTarget(target, level);
     }
-    this.eye.setAttribute("class", this.armed ? "dot" : "dot off");
+    this._steer(dt, now);
+    HL.stepS(this.pitch, dt);
+    this._drawCamera(this.turn.x, this.pitch.x);
+    this._drawBeam();
+    this._spotTargets();
+    return true;
   }
 
   _move(p) {
@@ -578,6 +578,12 @@ class WatchdogFigure extends HairlineFigureBase {
     if (Math.hypot(x, y) < 8) return;
     const angle = Math.atan2(y, x);
     this._choose(HairlineFigureBase.nearest(this.targets.map((target) => Math.abs(this._wrap(target.a - angle))), 0));
+  }
+
+  _retarget() {
+    this.pitch.t = this.armed ? this._aimPitch() : WatchdogFigure.DROOP;
+    this._paint();
+    this.loop.wake();
   }
 
   setState(state) {
@@ -588,33 +594,27 @@ class WatchdogFigure extends HairlineFigureBase {
     state.gauges.forEach((reading, k) => HL.tset(this.targets[k].level, Math.max(0, reading.level) / reading.limit, now, 0));
     this._retarget();
   }
-
-  _retarget() {
-    this.pitch.t = this.armed ? this._aimPitch() : WatchdogFigure.DROOP;
-    this._paint();
-    this.loop.wake();
-  }
 }
 
 
 class NukeFigure extends HairlineFigureBase {
-  static RANGE      = [3, 5, 8];
-  static PLINTH     = [-17, -11, 12, 11];
-  static BOX        = [-10, 4, 4, 3.5, 6];
-  static ROD        = [0.9, 8];
-  static HANDLE     = [4, 0.9, 1.5];
-  static DRUM       = [3, -2, 6.5, 12];
-  static BANDS      = [0.42, 0.56];
-  static TREFOIL    = [1.1, 2, 4.8, 30];
-  static CLOUD      = [2.6, 8.5, 11, 16];
-  static WAVE       = [6.5, 24];
-  static WIRE       = [[-6, 5], [-1.5, 8.5], [3, 4.6]];
-  static PRESS_MS   = 260;
-  static PULSE_MS   = 450;
-  static WAVE_MS    = 1000;
-  static HOLD_MS    = 2200;
-  static BLINK_MS   = 1600;
-  static ids        = 0;
+  static RANGE    = [3, 5, 8];
+  static PLINTH   = [-17, -11, 12, 11];
+  static BOX      = [-10, 4, 4, 3.5, 6];
+  static ROD      = [0.9, 8];
+  static HANDLE   = [4, 0.9, 1.5];
+  static DRUM     = [3, -2, 6.5, 12];
+  static BANDS    = [0.42, 0.56];
+  static TREFOIL  = [1.1, 2, 4.8, 30];
+  static CLOUD    = [2.6, 8.5, 11, 16];
+  static WAVE     = [6.5, 24];
+  static WIRE     = [[-6, 5], [-1.5, 8.5], [3, 4.6]];
+  static PRESS_MS = 260;
+  static PULSE_MS = 450;
+  static WAVE_MS  = 1000;
+  static HOLD_MS  = 2200;
+  static BLINK_MS = 1600;
+  static ids      = 0;
 
   constructor({ stage, svg }, value) {
     super(svg, value, 7.4);
@@ -625,7 +625,7 @@ class NukeFigure extends HairlineFigureBase {
     this.wave     = null;
     this.cloud    = HL.tween(0, 700);
     this.plunger  = HL.spring(1, { k: 50, c: 11, eps: 0.002 });
-    const pts = this._extent();
+    const pts     = this._extent();
     this._camera(pts, 320 - this._height(pts) / 2 - 6);
     this._buildPlinth(svg);
     this._buildWire();
@@ -641,12 +641,12 @@ class NukeFigure extends HairlineFigureBase {
     const [r0, d0, r1, d1]  = NukeFigure.PLINTH;
     const [br, bd, , , bh]  = NukeFigure.BOX;
     const [dr, dd, R, H]    = NukeFigure.DRUM;
-    const lift              = NukeFigure.RANGE[2];
-    const top               = bh + 1.5 + NukeFigure.ROD[1] + NukeFigure.HANDLE[2] + lift;
-    const cap               = NukeFigure.CLOUD[1];
-    const crown             = H + NukeFigure.CLOUD[3];
-    const floor             = [[r0, d0], [r1, d0], [r0, d1], [r1, d1]].map(([r, d]) => [...this._onScreen(r, d), -3]);
-    const cloud             = [[dr - cap, dd], [dr + cap, dd], [dr, dd - cap], [dr, dd + cap]].map(([r, d]) => [...this._onScreen(r, d), crown]);
+    const lift  = NukeFigure.RANGE[2];
+    const top   = bh + 1.5 + NukeFigure.ROD[1] + NukeFigure.HANDLE[2] + lift;
+    const cap   = NukeFigure.CLOUD[1];
+    const crown = H + NukeFigure.CLOUD[3];
+    const floor = [[r0, d0], [r1, d0], [r0, d1], [r1, d1]].map(([r, d]) => [...this._onScreen(r, d), -3]);
+    const cloud = [[dr - cap, dd], [dr + cap, dd], [dr, dd - cap], [dr, dd + cap]].map(([r, d]) => [...this._onScreen(r, d), crown]);
     return floor.concat([[...this._onScreen(br, bd), top], [...this._onScreen(dr, dd), H + lift]], cloud);
   }
 
@@ -678,8 +678,8 @@ class NukeFigure extends HairlineFigureBase {
 
   _alongWire(f) {
     const { pts, cum } = this.wire;
-    const s            = HL.clamp(f, 0, 1) * cum[cum.length - 1];
-    let i              = 1;
+    const s = HL.clamp(f, 0, 1) * cum[cum.length - 1];
+    let i   = 1;
     while (i < cum.length - 1 && cum[i] < s) i++;
     const t = (s - cum[i - 1]) / (cum[i] - cum[i - 1]);
     return [HL.lerp(pts[i - 1][0], pts[i][0], t), HL.lerp(pts[i - 1][1], pts[i][1], t)];
@@ -688,9 +688,9 @@ class NukeFigure extends HairlineFigureBase {
   _buildDrum() {
     const [r, d, R] = NukeFigure.DRUM;
     const [x, y]    = this._onScreen(r, d);
-    const group     = HL.mk("g", {}, this.g);
-    const el        = HL.solid(group);
-    this.drum = { k: 1, x, y, el, sils: [el], ring: HL.circ(R, 48), inner: HL.circ(R - 1, 48), bands: HL.mk("path", { class: "dash nf" }, group), trefoil: HL.mk("path", { class: "nf" }, group), hub: HL.mk("path", { class: "nf" }, group), live: false, tw: HL.tween(0), drawn: null, restX: this.P(x, y, 0)[0] };
+    const group = HL.mk("g", {}, this.g);
+    const el    = HL.solid(group);
+    this.drum   = { k: 1, x, y, el, sils: [el], ring: HL.circ(R, 48), inner: HL.circ(R - 1, 48), bands: HL.mk("path", { class: "dash nf" }, group), trefoil: HL.mk("path", { class: "nf" }, group), hub: HL.mk("path", { class: "nf" }, group), live: false, tw: HL.tween(0), drawn: null, restX: this.P(x, y, 0)[0] };
   }
 
   _buildDetonator() {
@@ -700,24 +700,14 @@ class NukeFigure extends HairlineFigureBase {
     const el     = HL.solid(group);
     const rod    = HL.solid(group);
     const handle = HL.solid(group);
-    this.det = { k: 0, x, y, el, rod, handle, sils: [el, rod, handle], lamp: HL.flatDot(group, this.C, 0.8, "dot m"), cls: "dot m", tw: HL.tween(0), drawn: null, restX: this.P(x, y, 0)[0] };
+    this.det     = { k: 0, x, y, el, rod, handle, sils: [el, rod, handle], lamp: HL.flatDot(group, this.C, 0.8, "dot m"), cls: "dot m", tw: HL.tween(0), drawn: null, restX: this.P(x, y, 0)[0] };
   }
 
   _buildCloud() {
-    const group = HL.mk("g", {}, this.g);
-    this.stem   = HL.solid(group);
-    this.cap    = HL.solid(group);
+    const group     = HL.mk("g", {}, this.g);
+    this.stem       = HL.solid(group);
+    this.cap        = HL.solid(group);
     this.cloudDrawn = null;
-  }
-
-  _tick(dt, now) {
-    this._sequence(now);
-    HL.stepS(this.plunger, dt);
-    this._drawDrum(now);
-    this._drawDetonator(now);
-    this._drawCloud(now);
-    this._drawWave(now);
-    return true;
   }
 
   _sequence(now) {
@@ -756,8 +746,8 @@ class NukeFigure extends HairlineFigureBase {
       drum.drawn = key;
       const [, , , H]          = NukeFigure.DRUM;
       const [hub, ri, ro, half] = NukeFigure.TREFOIL;
-      const P                   = this._shifted(drum.x, drum.y, lift);
-      const face                = HL.run(drum.ring, this.front);
+      const P    = this._shifted(drum.x, drum.y, lift);
+      const face = HL.run(drum.ring, this.front);
       HL.put(drum.el, HL.prism(P, this.front, drum.ring, drum.inner, 0, H));
       drum.bands.setAttribute("d", NukeFigure.BANDS.map((at) => HL.open(HL.ringAt(P, face, H * at))).join(""));
       drum.trefoil.setAttribute("d", [90, 210, 330].map((a0) => {
@@ -792,8 +782,8 @@ class NukeFigure extends HairlineFigureBase {
       const [, , w, dd, h] = NukeFigure.BOX;
       const [rr, stroke]   = NukeFigure.ROD;
       const [hl, ht, hz]   = NukeFigure.HANDLE;
-      const P              = this._shifted(det.x, det.y, lift);
-      const top            = h + 1.5 + stroke * press;
+      const P   = this._shifted(det.x, det.y, lift);
+      const top = h + 1.5 + stroke * press;
       HL.put(det.el, HL.prism(P, this.front, this._screenBox(-w, -dd, w, dd, 1.2), this._screenBox(-w + 0.8, -dd + 0.8, w - 0.8, dd - 0.8, 0.8), 0, h));
       HL.put(det.rod, HL.prism(P, this.front, HL.circ(rr, 24), null, h, top));
       HL.put(det.handle, HL.prism(P, this.front, this._screenBox(-hl, -ht, hl, ht, 0.7), this._screenBox(-hl + 0.4, -ht + 0.4, hl - 0.4, ht - 0.4, 0.4), top, top + hz));
@@ -819,10 +809,10 @@ class NukeFigure extends HairlineFigureBase {
     }
     const [, , , H]                 = NukeFigure.DRUM;
     const [stemR, capR, rise0, rise1] = NukeFigure.CLOUD;
-    const P                         = this._shifted(this.drum.x, this.drum.y, lift);
-    const swell                     = 0.35 + 0.65 * g;
-    const z0                        = H + rise0 * g;
-    const z1                        = H + rise1 * g;
+    const P     = this._shifted(this.drum.x, this.drum.y, lift);
+    const swell = 0.35 + 0.65 * g;
+    const z0    = H + rise0 * g;
+    const z1    = H + rise1 * g;
     HL.put(this.stem, HL.prism(P, this.front, HL.circ(stemR * swell, 24), null, H, z0 + 1));
     HL.put(this.cap, HL.prism(P, this.front, HL.circ(capR * swell, 40), HL.circ((capR - 1.5) * swell, 40), z0, z1));
   }
@@ -840,8 +830,27 @@ class NukeFigure extends HairlineFigureBase {
     this.ripple.setAttribute("d", HL.poly(HL.ringAt(P, HL.circ(HL.lerp(w0, w1, s), 72), 0.2)));
   }
 
+  _tick(dt, now) {
+    this._sequence(now);
+    HL.stepS(this.plunger, dt);
+    this._drawDrum(now);
+    this._drawDetonator(now);
+    this._drawCloud(now);
+    this._drawWave(now);
+    return true;
+  }
+
   _move(p) {
     this._choose(this.parts[HairlineFigureBase.nearest(this.parts.map((part) => part.restX), p[0])].k);
+  }
+
+  _retarget(now) {
+    for (const part of this.parts) {
+      const on = this.chosen === part.k;
+      HL.tset(part.tw, on ? this.amount : 0, now, 0);
+      for (const el of part.sils) el.sil.classList.toggle("hi", on);
+    }
+    this.loop.wake();
   }
 
   setState(state) {
@@ -860,15 +869,6 @@ class NukeFigure extends HairlineFigureBase {
       }
     } else {
       this.released = now;
-    }
-    this.loop.wake();
-  }
-
-  _retarget(now) {
-    for (const part of this.parts) {
-      const on = this.chosen === part.k;
-      HL.tset(part.tw, on ? this.amount : 0, now, 0);
-      for (const el of part.sils) el.sil.classList.toggle("hi", on);
     }
     this.loop.wake();
   }
@@ -900,30 +900,30 @@ class CoresFigure extends HairlineFigureBase {
 
   _layout() {
     this.g.replaceChildren();
-    const n     = this.count;
-    this.cols   = Math.max(1, Math.ceil(Math.sqrt(n * 2)));
-    this.rows   = Math.max(1, Math.ceil(n / this.cols));
-    this.width  = this.cols * CoresFigure.CELL;
-    this.depth  = this.rows * CoresFigure.CELL;
-    const peak  = CoresFigure.BASE + CoresFigure.RISE + CoresFigure.RANGE[2];
-    const pts   = [[-4, -4, -4], [this.width + 4, this.depth + 4, -4], [this.width + 4, -4, -4], [-4, this.depth + 4, -4], [0, 0, peak], [this.width, this.depth, peak]];
-    this.C.S    = 1;
-    const unit  = HL.proj(this.C);
-    const xs    = pts.map(([x, y, z]) => unit(x, y, z)[0]);
-    const ys    = pts.map(([x, y, z]) => unit(x, y, z)[1]);
-    this.C.S    = Math.min(CoresFigure.SPAN[0] / (Math.max(...xs) - Math.min(...xs)), CoresFigure.SPAN[1] / (Math.max(...ys) - Math.min(...ys)));
+    const n    = this.count;
+    this.cols  = Math.max(1, Math.ceil(Math.sqrt(n * 2)));
+    this.rows  = Math.max(1, Math.ceil(n / this.cols));
+    this.width = this.cols * CoresFigure.CELL;
+    this.depth = this.rows * CoresFigure.CELL;
+    const peak = CoresFigure.BASE + CoresFigure.RISE + CoresFigure.RANGE[2];
+    const pts  = [[-4, -4, -4], [this.width + 4, this.depth + 4, -4], [this.width + 4, -4, -4], [-4, this.depth + 4, -4], [0, 0, peak], [this.width, this.depth, peak]];
+    this.C.S   = 1;
+    const unit = HL.proj(this.C);
+    const xs   = pts.map(([x, y, z]) => unit(x, y, z)[0]);
+    const ys   = pts.map(([x, y, z]) => unit(x, y, z)[1]);
+    this.C.S   = Math.min(CoresFigure.SPAN[0] / (Math.max(...xs) - Math.min(...xs)), CoresFigure.SPAN[1] / (Math.max(...ys) - Math.min(...ys)));
     this._camera(pts, 166);
     this._plinth(-4, -4, this.width + 4, this.depth + 4, 7, 4);
     const z       = this._height(CoresFigure.BUSY);
     const corners = [[-2, -2], [this.width + 2, -2], [this.width + 2, this.depth + 2], [-2, this.depth + 2]];
     HL.mk("path", { d: HL.poly(corners.map(([x, y]) => this.P(x, y, z))), class: "dash nf" }, this.g);
-    const inset = (CoresFigure.CELL - CoresFigure.FOOT) / 2;
+    const inset  = (CoresFigure.CELL - CoresFigure.FOOT) / 2;
     this.pillars = [];
     for (let k = 0; k < n; k++) {
-      const i             = k % this.cols;
-      const j             = Math.floor(k / this.cols);
-      const x0            = i * CoresFigure.CELL + inset;
-      const y0            = j * CoresFigure.CELL + inset;
+      const i  = k % this.cols;
+      const j  = Math.floor(k / this.cols);
+      const x0 = i * CoresFigure.CELL + inset;
+      const y0 = j * CoresFigure.CELL + inset;
       const [ring, inner] = HL.rings(x0, y0, x0 + CoresFigure.FOOT, y0 + CoresFigure.FOOT, 1.8, 0.7);
       const at            = this.P(x0 + CoresFigure.FOOT / 2, y0 + CoresFigure.FOOT / 2, 0);
       this.pillars.push({ k, i, j, ring, inner, at, h: HL.tween(this._height(this.loads[k] || 0), 520), tw: HL.tween(0), drawn: null, busy: null, el: null });
@@ -933,7 +933,7 @@ class CoresFigure extends HairlineFigureBase {
   }
 
   _tick(dt, now) {
-    let moving = false;
+    let moving   = false;
     const busyAt = this._height(CoresFigure.BUSY) - 1e-6;
     for (const pillar of this.pillars) {
       const h    = HL.tval(pillar.h, now);
@@ -966,6 +966,15 @@ class CoresFigure extends HairlineFigureBase {
     if (best) this._choose(best.k);
   }
 
+  _retarget(now) {
+    for (const pillar of this.pillars) {
+      const on = this.chosen === pillar.k;
+      HL.tset(pillar.tw, on ? this.amount : 0, now, 0);
+      pillar.el.sil.classList.toggle("hi", on);
+    }
+    this.loop.wake();
+  }
+
   setState(state) {
     if (!Array.isArray(state.cores)) throw new Error("cores figure: state.cores must be an array of busy percentages");
     const loads = state.cores.map((u) => HL.clamp(Number(u) || 0, 0, 100));
@@ -977,15 +986,6 @@ class CoresFigure extends HairlineFigureBase {
       this._layout();
     } else {
       for (const pillar of this.pillars) HL.tset(pillar.h, this._height(loads[pillar.k]), now, pillar.k * 12);
-    }
-    this.loop.wake();
-  }
-
-  _retarget(now) {
-    for (const pillar of this.pillars) {
-      const on = this.chosen === pillar.k;
-      HL.tset(pillar.tw, on ? this.amount : 0, now, 0);
-      pillar.el.sil.classList.toggle("hi", on);
     }
     this.loop.wake();
   }
@@ -1035,16 +1035,16 @@ class GpuWireFigure extends HairlineFigureBase {
   _extent() {
     const [x0, y0, x1, y1]         = GpuWireFigure.PLINTH;
     const [cx0, cy0, cx1, cy1, ch] = GpuWireFigure.CARD;
-    const lift                     = GpuWireFigure.RANGE[2];
-    const mid                      = (cx0 + cx1) / 2;
+    const lift = GpuWireFigure.RANGE[2];
+    const mid  = (cx0 + cx1) / 2;
     return [[x0, y0, -3], [x1, y1, -3], [x1, y0, -3], [x0, y1, -3], [cx0, cy0, ch + lift], [cx1, cy1, ch + lift], [mid, GpuWireFigure.INLET, GpuWireFigure.HEIGHT], [mid, 0, GpuWireFigure.HEIGHT]];
   }
 
   _buildWire() {
     const [cx0, , cx1, , ch] = GpuWireFigure.CARD;
-    const mid                = (cx0 + cx1) / 2;
-    const pts                = [[mid, GpuWireFigure.INLET, GpuWireFigure.HEIGHT], [mid, 0, GpuWireFigure.HEIGHT], [mid, 0, ch + 0.5]];
-    const cum                = [0];
+    const mid = (cx0 + cx1) / 2;
+    const pts = [[mid, GpuWireFigure.INLET, GpuWireFigure.HEIGHT], [mid, 0, GpuWireFigure.HEIGHT], [mid, 0, ch + 0.5]];
+    const cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]));
     this.wire = { pts, cum };
     HL.mk("path", { d: HL.open(pts.map(([x, y, z]) => this.P(x, y, z))), class: "nf lo" }, this.g);
@@ -1053,8 +1053,8 @@ class GpuWireFigure extends HairlineFigureBase {
 
   _alongWire(f) {
     const { pts, cum } = this.wire;
-    const s            = HL.clamp(f, 0, 1) * cum[cum.length - 1];
-    let i              = 1;
+    const s = HL.clamp(f, 0, 1) * cum[cum.length - 1];
+    let i   = 1;
     while (i < cum.length - 1 && cum[i] < s) i++;
     const t = (s - cum[i - 1]) / (cum[i] - cum[i - 1]);
     return [0, 1, 2].map((k) => HL.lerp(pts[i - 1][k], pts[i][k], t));
@@ -1066,18 +1066,8 @@ class GpuWireFigure extends HairlineFigureBase {
     const group                    = HL.mk("g", {}, this.g);
     HL.put(HL.solid(group), HL.prism(this.P, this.front, ...HL.rings(sx0, sy0, sx1, sy1, 0.9, 0.5), 0, sh));
     const [ring, inner] = HL.rings(x0, y0, x1, y1, 1.1, 0.5);
-    const el            = HL.solid(group);
+    const el  = HL.solid(group);
     this.card = { k: 0, ring, inner, el, fans: HL.mk("path", { class: "nf lo" }, group), led: HL.flatDot(group, this.C, 0.9, "dot off"), lift: 0, tw: HL.tween(0), drawn: NaN, restX: this.P((x0 + x1) / 2, (y0 + y1) / 2, 0)[0] };
-  }
-
-  _tick(dt, now) {
-    HL.stepS(this.spin, dt);
-    HL.stepS(this.flow, dt);
-    this.angle = (this.angle + this.spin.x * dt) % (Math.PI * 2);
-    this._advance(this.parts, now);
-    this._drawFans();
-    this._flow(dt, now);
-    return true;
   }
 
   _draw(card, lift) {
@@ -1090,9 +1080,9 @@ class GpuWireFigure extends HairlineFigureBase {
   _drawFans() {
     const card           = this.card;
     const [, y0, x1, y1] = GpuWireFigure.CARD;
-    const mid            = (y0 + y1) / 2;
-    const at             = (cy, cz, a, radius) => this.P(x1, cy + radius * Math.cos(a), cz + radius * Math.sin(a));
-    let d                = "";
+    const mid = (y0 + y1) / 2;
+    const at  = (cy, cz, a, radius) => this.P(x1, cy + radius * Math.cos(a), cz + radius * Math.sin(a));
+    let d     = "";
     for (const [fy, fz, R] of GpuWireFigure.FANS) {
       const cy = mid + fy;
       const cz = card.lift + fz;
@@ -1130,8 +1120,25 @@ class GpuWireFigure extends HairlineFigureBase {
     }
   }
 
+  _tick(dt, now) {
+    HL.stepS(this.spin, dt);
+    HL.stepS(this.flow, dt);
+    this.angle = (this.angle + this.spin.x * dt) % (Math.PI * 2);
+    this._advance(this.parts, now);
+    this._drawFans();
+    this._flow(dt, now);
+    return true;
+  }
+
   _move() {
     this._choose(0);
+  }
+
+  _retarget(now) {
+    const on = this.chosen === 0;
+    HL.tset(this.card.tw, on ? this.amount : 0, now, 0);
+    this.card.el.sil.classList.toggle("hi", on);
+    this.loop.wake();
   }
 
   setState(state) {
@@ -1141,13 +1148,6 @@ class GpuWireFigure extends HairlineFigureBase {
     this.energy = Number.isFinite(state.power) ? HL.clamp(state.power, 0, 1) : util;
     this.spin.t = this._spinFor(util);
     this.flow.t = this.energy;
-    this.loop.wake();
-  }
-
-  _retarget(now) {
-    const on = this.chosen === 0;
-    HL.tset(this.card.tw, on ? this.amount : 0, now, 0);
-    this.card.el.sil.classList.toggle("hi", on);
     this.loop.wake();
   }
 }
@@ -1192,8 +1192,8 @@ class GuillotineFigure extends HairlineFigureBase {
     const [sx0, sy0, sx1, sy1, sh] = GuillotineFigure.SERVER;
     const [pw, ph]          = GuillotineFigure.POST;
     const [pa, pb]          = GuillotineFigure.POSTS;
-    const crown             = ph + GuillotineFigure.BAR;
-    const lift              = GuillotineFigure.RANGE[2];
+    const crown = ph + GuillotineFigure.BAR;
+    const lift  = GuillotineFigure.RANGE[2];
     return [[x0, y0, -3], [x1, y1, -3], [x1, y0, -3], [x0, y1, -3], [-pw, pa - pw, crown], [pw, pb + pw, crown], [sx0, sy0, sh + lift], [sx1, sy1, sh + lift]];
   }
 
@@ -1201,29 +1201,16 @@ class GuillotineFigure extends HairlineFigureBase {
     const [pw, ph] = GuillotineFigure.POST;
     const [pa, pb] = GuillotineFigure.POSTS;
     HL.put(HL.solid(this.g), HL.prism(this.P, this.front, ...HL.rings(-pw, pa - pw, pw, pa + pw, 0.4, 0.2), 0, ph));
-    const group  = HL.mk("g", {}, this.g);
-    const left   = HL.solid(group);
-    const bladeG = HL.mk("g", {}, group);
-    const right  = HL.solid(group);
-    this.server  = { k: 0, left, right, vents: HL.mk("path", { class: "nf lo" }, group), led: HL.flatDot(group, this.C, 0.9, "dot m"), tw: HL.tween(0), drawn: NaN, restX: this.P(0, 0, 0)[0] };
+    const group    = HL.mk("g", {}, this.g);
+    const left     = HL.solid(group);
+    const bladeG   = HL.mk("g", {}, group);
+    const right    = HL.solid(group);
+    this.server    = { k: 0, left, right, vents: HL.mk("path", { class: "nf lo" }, group), led: HL.flatDot(group, this.C, 0.9, "dot m"), tw: HL.tween(0), drawn: NaN, restX: this.P(0, 0, 0)[0] };
     this.server.el = right;
     this.bladeEl   = HL.solid(bladeG);
     this.bladeEdge = HL.mk("path", { class: "nf lo" }, bladeG);
     HL.put(HL.solid(this.g), HL.prism(this.P, this.front, ...HL.rings(-pw, pb - pw, pw, pb + pw, 0.4, 0.2), 0, ph));
     HL.put(HL.solid(this.g), HL.prism(this.P, this.front, ...HL.rings(-pw, pa - pw, pw, pb + pw, 0.4, 0.2), ph, ph + GuillotineFigure.BAR));
-  }
-
-  _tick(dt, now) {
-    this._phase(now);
-    const lift = HL.tval(this.server.tw, now);
-    const gap  = HL.tval(this.gap, now);
-    const key  = `${lift.toFixed(2)}:${gap.toFixed(3)}:${this.blade.toFixed(2)}`;
-    if (key !== this.drawn) {
-      this.drawn = key;
-      this._drawServer(lift, gap);
-      this._drawBlade(this.blade);
-    }
-    return true;
   }
 
   _phase(now) {
@@ -1273,13 +1260,21 @@ class GuillotineFigure extends HairlineFigureBase {
     this.bladeEdge.setAttribute("d", HL.seg(near[0], near[1]));
   }
 
-  _move() {
-    this._choose(0);
+  _tick(dt, now) {
+    this._phase(now);
+    const lift = HL.tval(this.server.tw, now);
+    const gap  = HL.tval(this.gap, now);
+    const key  = `${lift.toFixed(2)}:${gap.toFixed(3)}:${this.blade.toFixed(2)}`;
+    if (key !== this.drawn) {
+      this.drawn = key;
+      this._drawServer(lift, gap);
+      this._drawBlade(this.blade);
+    }
+    return true;
   }
 
-  setState(state) {
-    this.down = !!state.down;
-    this.loop.wake();
+  _move() {
+    this._choose(0);
   }
 
   _retarget(now) {
@@ -1287,6 +1282,11 @@ class GuillotineFigure extends HairlineFigureBase {
     HL.tset(this.server.tw, on ? this.amount : 0, now, 0);
     this.server.left.sil.classList.toggle("hi", on);
     this.server.right.sil.classList.toggle("hi", on);
+    this.loop.wake();
+  }
+
+  setState(state) {
+    this.down = !!state.down;
     this.loop.wake();
   }
 }
@@ -1307,17 +1307,6 @@ class DeskCalendarFigure extends HairlineFigureBase {
   static STEP_MS = 2600;
   static HOLD_MS = 6000;
 
-  static sample() {
-    return Array.from({ length: 30 }, (_, day) => ({
-      slots: Array.from({ length: DeskCalendarFigure.SLOTS }, (_, slot) => {
-        const weekday = day % 7 < 5;
-        const mine    = weekday && slot >= 2 && slot <= 4 ? 0.55 + 0.3 * Math.sin(day + slot) : 0.25 + 0.2 * Math.sin(day * 1.7 + slot);
-        const others  = 0.15 + 0.15 * Math.cos(day * 0.9 + slot * 1.3);
-        return { mine: HL.clamp(mine, 0, 0.85), others: HL.clamp(others, 0, 1 - HL.clamp(mine, 0, 0.85)) };
-      }),
-    }));
-  }
-
   constructor({ stage, svg }, value) {
     super(svg, value, 5.0);
     this.days  = DeskCalendarFigure.sample();
@@ -1331,11 +1320,33 @@ class DeskCalendarFigure extends HairlineFigureBase {
     this._retarget();
   }
 
+  static sample() {
+    return Array.from({ length: 30 }, (_, day) => ({
+      slots: Array.from({ length: DeskCalendarFigure.SLOTS }, (_, slot) => {
+        const weekday = day % 7 < 5;
+        const mine    = weekday && slot >= 2 && slot <= 4 ? 0.55 + 0.3 * Math.sin(day + slot) : 0.25 + 0.2 * Math.sin(day * 1.7 + slot);
+        const others  = 0.15 + 0.15 * Math.cos(day * 0.9 + slot * 1.3);
+        return { mine: HL.clamp(mine, 0, 0.85), others: HL.clamp(others, 0, 1 - HL.clamp(mine, 0, 0.85)) };
+      }),
+    }));
+  }
+
   _extent() {
     const half  = DeskCalendarFigure.WIDTH / 2 + 3;
     const depth = this.ridge * Math.tan(DeskCalendarFigure.SLOPE) + 4;
     const box   = [[-half, -depth], [half, -depth], [-half, depth], [half, depth]].map(([x, y]) => [x, y, -2.5]);
     return box.concat([[-half, 0, this.ridge + DeskCalendarFigure.LENGTH], [half, 0, this.ridge + DeskCalendarFigure.LENGTH]]);
+  }
+
+  _buildFace(parent) {
+    const group  = HL.mk("g", {}, parent);
+    const header = HL.mk("path", { class: "nf lo" }, group);
+    const bars   = Array.from({ length: DeskCalendarFigure.SLOTS }, () => ({
+      track  : HL.mk("path", { class: "nf lo" }, group),
+      others : HL.mk("path", { class: "nf" }, group),
+      mine   : HL.mk("path", { class: "nf hi" }, group),
+    }));
+    return { group, header, bars };
   }
 
   _build() {
@@ -1356,27 +1367,6 @@ class DeskCalendarFigure extends HairlineFigureBase {
     this.rings      = HL.mk("path", { class: "nf" }, this.g);
   }
 
-  _buildFace(parent) {
-    const group  = HL.mk("g", {}, parent);
-    const header = HL.mk("path", { class: "nf lo" }, group);
-    const bars   = Array.from({ length: DeskCalendarFigure.SLOTS }, () => ({
-      track  : HL.mk("path", { class: "nf lo" }, group),
-      others : HL.mk("path", { class: "nf" }, group),
-      mine   : HL.mk("path", { class: "nf hi" }, group),
-    }));
-    return { group, header, bars };
-  }
-
-  _tick(dt, now) {
-    this._ambient(now);
-    HL.stepS(this.pos, dt);
-    if (this.pos.x !== this.drawn) {
-      this.drawn = this.pos.x;
-      this._draw(this.pos.x);
-    }
-    return true;
-  }
-
   _ambient(now) {
     if (this.chosen !== null || now < this.next) return;
     const last = this.days.length - 1;
@@ -1387,6 +1377,44 @@ class DeskCalendarFigure extends HairlineFigureBase {
     }
     this.pos.t = Math.round(this.pos.t) + 1;
     this.next  = now + (this.pos.t >= last ? DeskCalendarFigure.HOLD_MS : DeskCalendarFigure.STEP_MS);
+  }
+
+  _pageAt(theta) {
+    const down   = [Math.sin(theta), -Math.cos(theta)];
+    const normal = [Math.cos(theta), Math.sin(theta)];
+    return (u, v, n) => this.P(u, v * down[0] + n * normal[0], this.ridge + v * down[1] + n * normal[1]);
+  }
+
+  _box(at, u0, u1, v0, v1, n0, n1) {
+    const corners = [];
+    for (const u of [u0, u1]) for (const v of [v0, v1]) for (const n of [n0, n1]) corners.push(at(u, v, n));
+    return HL.poly(HL.hull(corners));
+  }
+
+  _drawFace(face, at, n, day) {
+    const half             = DeskCalendarFigure.WIDTH / 2;
+    const [first, pitch, h] = DeskCalendarFigure.BARS;
+    const u0   = -half + DeskCalendarFigure.INSET;
+    const span = 2 * (half - DeskCalendarFigure.INSET);
+    const rect = (a, b, v) => (b - a < 0.3 ? "" : HL.poly([at(a, v, n), at(b, v, n), at(b, v + h, n), at(a, v + h, n)]));
+    face.header.setAttribute("d", HL.seg(at(-half + 1.4, 3, n), at(half - 1.4, 3, n)));
+    day.slots.forEach((slot, s) => {
+      const v    = first + s * pitch;
+      const mine = u0 + span * HL.clamp(slot.mine, 0, 1);
+      const both = u0 + span * HL.clamp(slot.mine + slot.others, 0, 1);
+      face.bars[s].track.setAttribute("d", rect(u0, u0 + span, v));
+      face.bars[s].mine.setAttribute("d", rect(u0, mine, v));
+      face.bars[s].others.setAttribute("d", rect(mine, both, v));
+    });
+  }
+
+  _clearFace(face) {
+    face.header.setAttribute("d", "");
+    for (const bar of face.bars) {
+      bar.track.setAttribute("d", "");
+      bar.mine.setAttribute("d", "");
+      bar.others.setAttribute("d", "");
+    }
   }
 
   _draw(pos) {
@@ -1422,42 +1450,14 @@ class DeskCalendarFigure extends HairlineFigureBase {
     this.rings.setAttribute("d", DeskCalendarFigure.RINGS.map((u) => HL.poly(Array.from({ length: 20 }, (_, k) => this.P(u, 1.3 * Math.cos((2 * Math.PI * k) / 20), this.ridge + 0.4 + 1.3 * Math.sin((2 * Math.PI * k) / 20))))).join(""));
   }
 
-  _pageAt(theta) {
-    const down   = [Math.sin(theta), -Math.cos(theta)];
-    const normal = [Math.cos(theta), Math.sin(theta)];
-    return (u, v, n) => this.P(u, v * down[0] + n * normal[0], this.ridge + v * down[1] + n * normal[1]);
-  }
-
-  _box(at, u0, u1, v0, v1, n0, n1) {
-    const corners = [];
-    for (const u of [u0, u1]) for (const v of [v0, v1]) for (const n of [n0, n1]) corners.push(at(u, v, n));
-    return HL.poly(HL.hull(corners));
-  }
-
-  _drawFace(face, at, n, day) {
-    const half             = DeskCalendarFigure.WIDTH / 2;
-    const [first, pitch, h] = DeskCalendarFigure.BARS;
-    const u0               = -half + DeskCalendarFigure.INSET;
-    const span             = 2 * (half - DeskCalendarFigure.INSET);
-    const rect             = (a, b, v) => (b - a < 0.3 ? "" : HL.poly([at(a, v, n), at(b, v, n), at(b, v + h, n), at(a, v + h, n)]));
-    face.header.setAttribute("d", HL.seg(at(-half + 1.4, 3, n), at(half - 1.4, 3, n)));
-    day.slots.forEach((slot, s) => {
-      const v     = first + s * pitch;
-      const mine  = u0 + span * HL.clamp(slot.mine, 0, 1);
-      const both  = u0 + span * HL.clamp(slot.mine + slot.others, 0, 1);
-      face.bars[s].track.setAttribute("d", rect(u0, u0 + span, v));
-      face.bars[s].mine.setAttribute("d", rect(u0, mine, v));
-      face.bars[s].others.setAttribute("d", rect(mine, both, v));
-    });
-  }
-
-  _clearFace(face) {
-    face.header.setAttribute("d", "");
-    for (const bar of face.bars) {
-      bar.track.setAttribute("d", "");
-      bar.mine.setAttribute("d", "");
-      bar.others.setAttribute("d", "");
+  _tick(dt, now) {
+    this._ambient(now);
+    HL.stepS(this.pos, dt);
+    if (this.pos.x !== this.drawn) {
+      this.drawn = this.pos.x;
+      this._draw(this.pos.x);
     }
+    return true;
   }
 
   _move(p) {
@@ -1467,19 +1467,19 @@ class DeskCalendarFigure extends HairlineFigureBase {
     this._choose(Math.round(HL.clamp((p[0] - x0) / (x1 - x0), 0, 1) * (this.days.length - 1)));
   }
 
+  _retarget() {
+    this.pos.k = this.amount;
+    this.pos.c = 2 * Math.sqrt(this.amount);
+    if (this.chosen !== null) this.pos.t = this.chosen;
+    this.loop.wake();
+  }
+
   setState(state) {
     if (!Array.isArray(state.days) || !state.days.length) throw new Error("calendar figure: state.days must list at least one day");
     this.days  = state.days;
     this.drawn = NaN;
     if (this.pos.t > this.days.length - 1) this.pos.t = this.days.length - 1;
     this._retarget();
-  }
-
-  _retarget() {
-    this.pos.k = this.amount;
-    this.pos.c = 2 * Math.sqrt(this.amount);
-    if (this.chosen !== null) this.pos.t = this.chosen;
-    this.loop.wake();
   }
 }
 

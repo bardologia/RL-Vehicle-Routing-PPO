@@ -17,15 +17,19 @@ import { Segmented, Tabs } from "../ui/tabs.js";
 
 const SECTIONS = [
   { value: "summary", label: "Summary" },
-  { value: "health", label: "Training health" },
-  { value: "curves", label: "Curves" },
-  { value: "logs", label: "Logs" },
-  { value: "files", label: "Files" },
+  { value: "health",  label: "Training health" },
+  { value: "curves",  label: "Curves" },
+  { value: "logs",    label: "Logs" },
+  { value: "files",   label: "Files" },
 ];
 
+const RUNS_TIMING = Object.freeze({
+  followPollMs: 3000,
+});
+
 const SECTION_FIGURES = { summary: "checkpoint", health: "training", curves: "training", logs: "terminal", files: "cabinet" };
-const STYLES = ["solid", "dashed", "dotted"];
-const PAGE = 24;
+const STYLES          = ["solid", "dashed", "dotted"];
+const PAGE            = 24;
 
 export class RunStatus {
   static word(run) {
@@ -68,15 +72,15 @@ export class CurveSet {
   }
 
   static build(tags) {
-    const names = Object.keys(tags).sort();
-    const used = new Set();
+    const names   = Object.keys(tags).sort();
+    const used    = new Set();
     const entries = [];
     for (const tag of names) {
       if (used.has(tag)) continue;
-      const cut = tag.lastIndexOf("/") + 1;
+      const cut  = tag.lastIndexOf("/") + 1;
       const leaf = tag.slice(cut);
       if (leaf.startsWith("old_") || leaf.startsWith("new_")) {
-        const stem = leaf.slice(4);
+        const stem   = leaf.slice(4);
         const oldTag = `${tag.slice(0, cut)}old_${stem}`;
         const newTag = `${tag.slice(0, cut)}new_${stem}`;
         if (tags[oldTag] && tags[newTag]) {
@@ -95,22 +99,22 @@ export class CurveSet {
 
 export class RunsView {
   constructor(app, root) {
-    this.app = app;
-    this.root = root;
-    this.runs = [];
-    this.run = null;
-    this.detail = null;
-    this.section = "summary";
-    this.filter = "";
-    this.token = 0;
-    this.cache = {};
-    this.charts = [];
-    this.smoothing = Store.read("runs.smoothing", 0.6);
-    this.curveState = { search: "", page: 0, log: false, overlay: "" };
-    this.logState = { file: null, search: "", follow: false };
+    this.app         = app;
+    this.root        = root;
+    this.runs        = [];
+    this.run         = null;
+    this.detail      = null;
+    this.section     = "summary";
+    this.filter      = "";
+    this.token       = 0;
+    this.cache       = {};
+    this.charts      = [];
+    this.smoothing   = Store.read("runs.smoothing", 0.6);
+    this.curveState  = { search: "", page: 0, log: false, overlay: "" };
+    this.logState    = { file: null, search: "", follow: false };
     this.followTimer = null;
-    this.shell = null;
-    this.slotNames = [];
+    this.shell       = null;
+    this.slotNames   = [];
 
     root.appendChild(el(`
       <div class="runs">
@@ -120,8 +124,8 @@ export class RunsView {
         </aside>
         <div class="runs__main" data-role="main"></div>
       </div>`));
-    this.list = root.querySelector("[data-role=list]");
-    this.main = root.querySelector("[data-role=main]");
+    this.list   = root.querySelector("[data-role=list]");
+    this.main   = root.querySelector("[data-role=main]");
     this.search = root.querySelector("[data-role=search]");
     this.search.addEventListener("input", () => {
       this.filter = this.search.value.trim().toLowerCase();
@@ -147,6 +151,10 @@ export class RunsView {
     });
   }
 
+  get pins() {
+    return Store.read("runs.pins", []);
+  }
+
   focusSearch() {
     const inner = this.main.querySelector("input[type=search]");
     (inner || this.search).focus();
@@ -157,70 +165,8 @@ export class RunsView {
     this.followTimer = null;
   }
 
-  async enter(parts) {
-    const token = (this.token += 1);
-    try {
-      this.runs = (await api.get("/api/runs")).runs;
-    } catch (error) {
-      this.shell = null;
-      this.main.innerHTML = `<div class="view__pad">${failView("The run list could not be loaded.", error.message, error)}</div>`;
-      return;
-    }
-    if (token !== this.token) return;
-
-    const context = this.app.context;
-    const name = parts[0] || (this.runs.some((run) => run.name === context.run) ? context.run : null) || (this.runs[0] ? this.runs[0].name : null);
-    const section = SECTIONS.some((entry) => entry.value === parts[1]) ? parts[1] : "summary";
-    if (!name) {
-      this.renderRail();
-      this.shell = null;
-      this.main.innerHTML = `<div class="view__pad">${emptyBlock("The runs directory is empty. A training run of the default 80 updates takes about 20 minutes.", `<a class="btn btn--primary" href="#/launch/train">Launch train</a>`, EMPTY_FIGURES.checkpoints)}</div>`;
-      return;
-    }
-    if (parts[0] !== name || parts[1] !== section) {
-      this.app.router.replace(Links.runs(name, section));
-      return;
-    }
-
-    const changed = name !== this.run;
-    this.run = name;
-    this.section = section;
-    this.renderRail();
-    if (changed) {
-      this.detail = null;
-      this.cache = {};
-      this.curveState.page = 0;
-      this.logState.file = null;
-      this.openFolders = [];
-      this.ensureShell();
-      this.shell.title.textContent = name;
-      this.shell.date.innerHTML = "";
-      this.shell.controls.innerHTML = "";
-      this.shell.kpis.innerHTML = "";
-      this.shell.tabs.innerHTML = "";
-      this.shell.section.innerHTML = skeleton(5);
-      this.writeShelf();
-    }
-    try {
-      if (!this.runs.some((run) => run.name === name)) throw new ApiError(404, `unknown run '${name}'`);
-      this.detail = await api.get(`/api/runs/${encodeURIComponent(name)}`);
-    } catch (error) {
-      if (token !== this.token) return;
-      this.detail = null;
-      this.shell = null;
-      this.main.innerHTML = `<div class="view__pad">${failView(error.status === 404 ? `There is no run named "${name}".` : `Run "${name}" could not be loaded.`, error.message, error)}<p class="runs__back"><a class="btn" href="#/runs">Open the newest run</a></p></div>`;
-      return;
-    }
-    if (token !== this.token) return;
-    const info = this.runs.find((run) => run.name === name);
-    if (info && info.reports.length) this.app.setContext(name, info.reports[0].seed);
-    else this.app.setContext(name, null);
-    this.renderShell(info);
-    await this.renderSection(token);
-  }
-
   renderRail() {
-    const shown = this.runs.filter((run) => !this.filter || run.name.toLowerCase().includes(this.filter));
+    const shown         = this.runs.filter((run) => !this.filter || run.name.toLowerCase().includes(this.filter));
     this.list.innerHTML = shown.length ? shown.map((run) => `
       <a class="runs__item" href="${esc(Links.runs(run.name, this.section))}"${run.name === this.run ? ' aria-current="true"' : ""}>
         <span class="runs__line">${RunStatus.dot(run)}<span class="runs__name">${esc(run.name)}</span><span class="runs__age" data-hint="${esc(`updated ${fmtAge(run.mtime)}: the newest file in the run folder`)}">${esc(fmtAge(run.mtime).replace(/ ago$/, ""))}</span></span>
@@ -249,37 +195,6 @@ export class RunsView {
     }
     if (intensity === undefined) figure.removeAttribute("intensity");
     else figure.setAttribute("intensity", intensity.toFixed(2));
-  }
-
-  writeShelf() {
-    const name = SECTION_FIGURES[this.section] || "checkpoint";
-    const detail = this.detail;
-    const count = name === "cabinet" && detail ? Math.min(1, detail.files.length / 60) : undefined;
-    this.headFigure(name, count);
-    if (name === "training") this.writeTraining();
-    if (name !== "checkpoint") return;
-    const shelf = FigureStates.checkpoints(this.runs, this.run);
-    this.slotNames = shelf.names;
-    FigureStates.write(this.shell.figure, shelf.state);
-  }
-
-  renderShell(info) {
-    const detail = this.detail;
-    const seed = detail.reports[0];
-    this.ensureShell();
-    this.shell.title.textContent = detail.name;
-    this.shell.date.innerHTML = `<span data-role="dateline">${esc(RunsView.dateline(detail, info))}</span>${RunStatus.chip(detail)}`;
-    this.shell.kpis.innerHTML = RunsView.progressKpis(detail);
-    this.shell.controls.innerHTML = `${seed !== undefined ? `<a class="btn btn--primary" href="${esc(Links.diagnose(detail.name, seed))}">Open in Diagnose</a>` : ""}${detail.loadable ? `<button type="button" class="btn btn--sm btn--quiet" data-action="actions" aria-haspopup="dialog" aria-expanded="false">Actions</button>` : ""}<span class="runs__findings" data-role="findings"></span>`;
-    this.writeHeadFindings(detail);
-    this.writeShelf();
-    new Tabs(this.shell.tabs, SECTIONS.map((entry) => ({ ...entry, count: entry.value === "logs" ? detail.logs.length : entry.value === "files" ? detail.files.length : undefined })), this.section, (value) => this.app.router.go(Links.runs(this.run, value)));
-    this.body = this.shell.section;
-    this.actionItems = detail.loadable ? [
-      { label: "Record episode", href: "#/episode" },
-      { label: "Evaluate", href: Links.evaluate(detail.name) },
-      { label: "Infer one scenario", href: Links.infer(detail.name) },
-    ] : [];
   }
 
   static dateline(detail, info) {
@@ -312,6 +227,10 @@ export class RunsView {
     try {
       findings = await this.cached("findings", `/api/runs/${encodeURIComponent(detail.name)}/findings`);
     } catch (error) {
+      if (this.shell && this.detail === detail) {
+        const host = this.shell.controls.querySelector("[data-role=findings]");
+        if (host) host.innerHTML = errorBlock("Findings could not be loaded.", error.message);
+      }
       return;
     }
     if (!this.shell || this.detail !== detail) return;
@@ -319,24 +238,6 @@ export class RunsView {
     if (!host) return;
     const scope = detail.reports.length ? `Rules over the newest report, seed ${detail.reports[0]}, the checkpoint and the training curves.` : "Rules over the checkpoint and the training curves. Report rules need an evaluation.";
     host.innerHTML = FindingsList.strip(findings.findings, { inline: false, scope, actions: { report: detail.loadable ? `<a class="btn btn--sm" href="${esc(Links.evaluate(detail.name))}">Evaluate this run</a>` : "" } });
-  }
-
-  async renderSection(token) {
-    clearInterval(this.followTimer);
-    this.followTimer = null;
-    this.charts = [];
-    const body = this.body;
-    body.innerHTML = skeleton(4);
-    try {
-      if (this.section === "summary") await this.renderSummary(token);
-      else if (this.section === "health") await this.renderHealth(token);
-      else if (this.section === "curves") await this.renderCurves(token);
-      else if (this.section === "logs") this.renderLogs();
-      else this.renderFiles();
-    } catch (error) {
-      if (token !== this.token) return;
-      body.innerHTML = errorBlock(`The ${this.section} section of "${this.run}" could not be loaded.`, error.message);
-    }
   }
 
   trainingValues() {
@@ -358,13 +259,52 @@ export class RunsView {
     FigureStates.write(figure, FigureStates.training(this.trainingValues(), live));
   }
 
+  writeShelf() {
+    const name   = SECTION_FIGURES[this.section] || "checkpoint";
+    const detail = this.detail;
+    const count  = name === "cabinet" && detail ? Math.min(1, detail.files.length / 60) : undefined;
+    this.headFigure(name, count);
+    if (name === "training") this.writeTraining();
+    if (name !== "checkpoint") return;
+    const shelf    = FigureStates.checkpoints(this.runs, this.run);
+    this.slotNames = shelf.names;
+    FigureStates.write(this.shell.figure, shelf.state);
+  }
+
+  renderShell(info) {
+    const detail = this.detail;
+    const seed   = detail.reports[0];
+    this.ensureShell();
+    this.shell.title.textContent  = detail.name;
+    this.shell.date.innerHTML     = `<span data-role="dateline">${esc(RunsView.dateline(detail, info))}</span>${RunStatus.chip(detail)}`;
+    this.shell.kpis.innerHTML     = RunsView.progressKpis(detail);
+    this.shell.controls.innerHTML = `${seed !== undefined ? `<a class="btn btn--primary" href="${esc(Links.diagnose(detail.name, seed))}">Open in Diagnose</a>` : ""}${detail.loadable ? `<button type="button" class="btn btn--sm btn--quiet" data-action="actions" aria-haspopup="dialog" aria-expanded="false">Actions</button>` : ""}<span class="runs__findings" data-role="findings"></span>`;
+    this.writeHeadFindings(detail);
+    this.writeShelf();
+    new Tabs(this.shell.tabs, SECTIONS.map((entry) => ({ ...entry, count: entry.value === "logs" ? detail.logs.length : entry.value === "files" ? detail.files.length : undefined })), this.section, (value) => this.app.router.go(Links.runs(this.run, value)));
+    this.body        = this.shell.section;
+    this.actionItems = detail.loadable ? [
+      { label: "Record episode", href: "#/episode" },
+      { label: "Evaluate", href: Links.evaluate(detail.name) },
+      { label: "Infer one scenario", href: Links.infer(detail.name) },
+    ] : [];
+  }
+
   panel(title, help, bodyHtml, extra, note) {
     return panelHtml(title, bodyHtml, { info: infoText(help), note, attrs: extra });
   }
 
+  drawAgentTables() {
+    if (this.section !== "summary" || !this.reports) return;
+    this.reports.forEach((report, index) => {
+      const node = this.body.querySelector(`[data-role=agents][data-report="${index}"]`);
+      if (node) AgentTable.render(node, report);
+    });
+  }
+
   async renderSummary(token) {
-    const detail = this.detail;
-    const base = `/api/runs/${encodeURIComponent(this.run)}`;
+    const detail  = this.detail;
+    const base    = `/api/runs/${encodeURIComponent(this.run)}`;
     const reports = await Promise.all(detail.reports.map((seed) => this.cached(`evaluation.${seed}`, `${base}/evaluation/${seed}`)));
     if (token !== this.token) return;
 
@@ -373,7 +313,7 @@ export class RunsView {
 
     reports.forEach((report, index) => {
       const meta = report.meta;
-      const run = [["checkpoint", meta.checkpoint_filename], ["update", meta.update_index], ["episodes trained", meta.episode_index], ["training seeds", `${meta.training_seeds[0]} to ${meta.training_seeds[1] - 1}`], ["scenarios", meta.episodes], ["seed", meta.seed], ["picks", meta.greedy ? "greedy" : "sampled"], ["workers", meta.workers], ["seconds", Math.round(meta.seconds)]];
+      const run  = [["checkpoint", meta.checkpoint_filename], ["update", meta.update_index], ["episodes trained", meta.episode_index], ["training seeds", `${meta.training_seeds[0]} to ${meta.training_seeds[1] - 1}`], ["scenarios", meta.episodes], ["seed", meta.seed], ["picks", meta.greedy ? "greedy" : "sampled"], ["workers", meta.workers], ["seconds", Math.round(meta.seconds)]];
       parts.push(`<section class="panel" data-region="evaluation">${panelHead("Evaluation", { note: `seed ${meta.seed}, ${plural(meta.episodes, "scenario")}, ${meta.greedy ? "greedy" : "sampled"}`, info: AgentTable.info(report), actions: `<a class="btn btn--sm btn--quiet" href="${esc(Links.diagnose(this.run, meta.seed))}">Diagnose</a>` })}<div class="panel__body"><div data-role="agents" data-report="${index}"></div>
         <details class="disclosure runs__settings"><summary>Report settings: run, reward, environment</summary><div class="runs__meta3">
           <div><h4 class="ctl__label">Run</h4>${kvTable(run.map(([key, value]) => [key, esc(String(value))]))}</div>
@@ -387,16 +327,8 @@ export class RunsView {
     if (docs.length) parts.push(this.panel("Model documents", "Written by the training script.", docs.map(([file, text]) => `<details class="disclosure" data-doc="${esc(file)}"><summary>${esc(file)}</summary>${MarkdownTable.render(text)}</details>`).join(""), "", `${plural(docs.length, "file")}`));
 
     this.body.innerHTML = parts.join("");
-    this.reports = reports;
+    this.reports        = reports;
     this.drawAgentTables();
-  }
-
-  drawAgentTables() {
-    if (this.section !== "summary" || !this.reports) return;
-    this.reports.forEach((report, index) => {
-      const node = this.body.querySelector(`[data-role=agents][data-report="${index}"]`);
-      if (node) AgentTable.render(node, report);
-    });
   }
 
   smoothingControl() {
@@ -450,7 +382,7 @@ export class RunsView {
         sparse.push({ title: chart.title, hint: `${chart.title}: one logged value per tag${steps.length === 1 ? `, step ${steps[0]}` : ""}`, reads: shown.map((entry) => ({ label: entry.label, value: `${fmtFixed(entry.values[0], 3)}${chart.unit ? ` ${chart.unit}` : ""}`, note: steps.length === 1 ? "" : `step ${entry.steps[0]}` })).concat(steps.length === 1 ? [{ label: "step", value: String(steps[0]) }] : []) });
         return;
       }
-      const split = series.length > 3;
+      const split  = series.length > 3;
       const frames = split ? series.map((entry, s) => `<div class="runs__multi"><h4 class="ctl__label">${esc(entry.label)}</h4><div data-chart="${index}" data-series="${s}"></div></div>`).join("") : `<div data-chart="${index}"></div>`;
       const points = chart.series.length ? Math.max(...chart.series.map((entry) => entry.steps.length)) : 0;
       const merged = series.filter((entry) => entry.merged.length > 1).map((entry) => `${entry.merged.join(", ")} are identical`).join("; ");
@@ -475,49 +407,14 @@ export class RunsView {
     });
   }
 
-  async renderCurves(token) {
-    if (!this.detail.has_events) {
-      this.body.innerHTML = this.panel("Curves", "", emptyBlock("No TensorBoard events in this run."));
-      return;
-    }
-    const curves = await this.cached("curves", `/api/runs/${encodeURIComponent(this.run)}/curves`);
-    if (token !== this.token) return;
-    this.curveEntries = CurveSet.build(curves.tags);
-    const others = this.runs.filter((run) => run.has_events && run.name !== this.run);
-    this.body.innerHTML = `
-      <div class="runs__controls">
-        <label class="runs__search">${icon("search")}<input class="input" type="search" placeholder="Search tags" aria-label="Search tags" data-role="curve-search" value="${esc(this.curveState.search)}"></label>
-        <span class="runs__count" data-role="page-count"></span>
-        <span class="ctl"><span class="ctl__label">Scale</span><span data-role="curve-scale"></span></span>
-        ${this.smoothingControl()}
-        <label class="ctl"><span class="ctl__label">Overlay</span><select class="select" data-role="curve-overlay" aria-label="Overlay run"><option value="">none</option>${others.map((run) => `<option value="${esc(run.name)}"${run.name === this.curveState.overlay ? " selected" : ""}>${esc(run.name)}</option>`).join("")}</select></label>
-        <span class="diag__spacer"></span>
-        <span class="runs__pager" data-role="pager"><button type="button" class="btn btn--sm" data-action="page-prev">Previous</button><span data-role="page-label" class="muted"></span><button type="button" class="btn btn--sm" data-action="page-next">Next</button></span>
-        ${this.controlsInfo()}
-      </div>
-      <div data-role="curve-error"></div>
-      <div data-role="curve-reads"></div>
-      <div data-role="curve-grid"></div>`;
-    new Segmented(this.body.querySelector("[data-role=curve-scale]"), [{ value: "linear", label: "linear" }, { value: "log", label: "log" }], this.curveState.log ? "log" : "linear", (value) => {
-      this.curveState.log = value === "log";
-      for (const chart of this.charts) chart.setOptions({ log: this.curveState.log });
-    }, "Scale");
-    this.writeTraining();
-    await this.drawCurves();
-  }
-
-  get pins() {
-    return Store.read("runs.pins", []);
-  }
-
   static leaf(key) {
     const cut = key.indexOf("/");
     return cut < 0 ? key : key.slice(cut + 1);
   }
 
   async drawCurves() {
-    const tags = this.cache.curves.tags;
-    const state = this.curveState;
+    const tags      = this.cache.curves.tags;
+    const state     = this.curveState;
     const errorNode = this.body.querySelector("[data-role=curve-error]");
     errorNode.innerHTML = "";
     let overlay = null;
@@ -529,13 +426,13 @@ export class RunsView {
       }
     }
 
-    const pins = this.pins;
-    const needle = state.search.toLowerCase();
+    const pins    = this.pins;
+    const needle  = state.search.toLowerCase();
     const matched = this.curveEntries.filter((entry) => !needle || entry.series.some((series) => series.tag.toLowerCase().includes(needle)));
-    const single = matched.filter((entry) => entry.series.every((series) => tags[series.tag].values.length <= 1));
+    const single  = matched.filter((entry) => entry.series.every((series) => tags[series.tag].values.length <= 1));
     const charted = matched.filter((entry) => !single.includes(entry));
     const ordered = [...charted.filter((entry) => pins.includes(entry.key)), ...charted.filter((entry) => !pins.includes(entry.key))];
-    const pages = Math.max(1, Math.ceil(ordered.length / PAGE));
+    const pages   = Math.max(1, Math.ceil(ordered.length / PAGE));
     state.page = Math.max(0, Math.min(pages - 1, state.page));
     const shown = ordered.slice(state.page * PAGE, (state.page + 1) * PAGE);
 
@@ -557,17 +454,17 @@ export class RunsView {
     }
     this.body.querySelector("[data-role=curve-reads]").innerHTML = RunsView.readsHtml([...groups].filter(([, reads]) => reads.length).map(([group, reads]) => ({ title: group, hint: `Tags under ${group}/ with a single logged value`, reads })));
 
-    const grid = this.body.querySelector("[data-role=curve-grid]");
+    const grid  = this.body.querySelector("[data-role=curve-grid]");
     this.charts = [];
     if (!shown.length) {
       grid.innerHTML = single.length ? "" : `<p class="muted">No tag contains "${esc(state.search)}".</p>`;
       return;
     }
     let lastGroup = null;
-    const html = [];
+    const html    = [];
     shown.forEach((entry, index) => {
       const pinned = pins.includes(entry.key);
-      const group = pinned ? "Pinned" : CurveSet.group(entry.key);
+      const group  = pinned ? "Pinned" : CurveSet.group(entry.key);
       if (group !== lastGroup) {
         if (lastGroup !== null) html.push("</div>");
         html.push(`<div class="sechead runs__group"><h2>${esc(group)}</h2></div><div class="runs__charts">`);
@@ -592,6 +489,73 @@ export class RunsView {
     });
   }
 
+  async renderCurves(token) {
+    if (!this.detail.has_events) {
+      this.body.innerHTML = this.panel("Curves", "", emptyBlock("No TensorBoard events in this run."));
+      return;
+    }
+    const curves = await this.cached("curves", `/api/runs/${encodeURIComponent(this.run)}/curves`);
+    if (token !== this.token) return;
+    this.curveEntries   = CurveSet.build(curves.tags);
+    const others        = this.runs.filter((run) => run.has_events && run.name !== this.run);
+    this.body.innerHTML = `
+      <div class="runs__controls">
+        <label class="runs__search">${icon("search")}<input class="input" type="search" placeholder="Search tags" aria-label="Search tags" data-role="curve-search" value="${esc(this.curveState.search)}"></label>
+        <span class="runs__count" data-role="page-count"></span>
+        <span class="ctl"><span class="ctl__label">Scale</span><span data-role="curve-scale"></span></span>
+        ${this.smoothingControl()}
+        <label class="ctl"><span class="ctl__label">Overlay</span><select class="select" data-role="curve-overlay" aria-label="Overlay run"><option value="">none</option>${others.map((run) => `<option value="${esc(run.name)}"${run.name === this.curveState.overlay ? " selected" : ""}>${esc(run.name)}</option>`).join("")}</select></label>
+        <span class="diag__spacer"></span>
+        <span class="runs__pager" data-role="pager"><button type="button" class="btn btn--sm" data-action="page-prev">Previous</button><span data-role="page-label" class="muted"></span><button type="button" class="btn btn--sm" data-action="page-next">Next</button></span>
+        ${this.controlsInfo()}
+      </div>
+      <div data-role="curve-error"></div>
+      <div data-role="curve-reads"></div>
+      <div data-role="curve-grid"></div>`;
+    new Segmented(this.body.querySelector("[data-role=curve-scale]"), [{ value: "linear", label: "linear" }, { value: "log", label: "log" }], this.curveState.log ? "log" : "linear", (value) => {
+      this.curveState.log = value === "log";
+      for (const chart of this.charts) chart.setOptions({ log: this.curveState.log });
+    }, "Scale");
+    this.writeTraining();
+    await this.drawCurves();
+  }
+
+  fillLog(jump) {
+    const state = this.logState;
+    const node  = this.body.querySelector("[data-role=log]");
+    const log   = this.detail.logs.find((entry) => entry.name === state.file);
+    const count = LogText.fill(node, log.text, state.search);
+    this.body.querySelector("[data-role=log-count]").textContent = state.search ? plural(count, "match") : "";
+    this.body.querySelector("[data-role=log-file]").closest(".ctl").dataset.hint = `${plural(log.text.split("\n").length, "line")}, the last 256 KB of ${log.name}`;
+    if (state.follow) node.scrollTop = node.scrollHeight;
+    else if (jump && state.search) {
+      const mark = node.querySelector("mark");
+      if (mark) mark.scrollIntoView({ block: "center" });
+    }
+  }
+
+  syncFollow() {
+    clearInterval(this.followTimer);
+    this.followTimer = null;
+    if (!this.logState.follow) return;
+    this.followTimer = setInterval(async () => {
+      const run = this.run;
+      let detail;
+      try {
+        detail = await api.get(`/api/runs/${encodeURIComponent(run)}`);
+      } catch (error) {
+        if (run === this.run && this.section === "logs") {
+          const count = this.body.querySelector("[data-role=log-count]");
+          if (count) count.textContent = "poll error";
+        }
+        return;
+      }
+      if (run !== this.run || this.section !== "logs") return;
+      this.detail = detail;
+      this.fillLog(false);
+    }, RUNS_TIMING.followPollMs);
+  }
+
   renderLogs() {
     const logs = this.detail.logs;
     if (!logs.length) {
@@ -613,38 +577,6 @@ export class RunsView {
     this.syncFollow();
   }
 
-  fillLog(jump) {
-    const state = this.logState;
-    const node = this.body.querySelector("[data-role=log]");
-    const log = this.detail.logs.find((entry) => entry.name === state.file);
-    const count = LogText.fill(node, log.text, state.search);
-    this.body.querySelector("[data-role=log-count]").textContent = state.search ? plural(count, "match") : "";
-    this.body.querySelector("[data-role=log-file]").closest(".ctl").dataset.hint = `${plural(log.text.split("\n").length, "line")}, the last 256 KB of ${log.name}`;
-    if (state.follow) node.scrollTop = node.scrollHeight;
-    else if (jump && state.search) {
-      const mark = node.querySelector("mark");
-      if (mark) mark.scrollIntoView({ block: "center" });
-    }
-  }
-
-  syncFollow() {
-    clearInterval(this.followTimer);
-    this.followTimer = null;
-    if (!this.logState.follow) return;
-    this.followTimer = setInterval(async () => {
-      const run = this.run;
-      let detail;
-      try {
-        detail = await api.get(`/api/runs/${encodeURIComponent(run)}`);
-      } catch (error) {
-        return;
-      }
-      if (run !== this.run || this.section !== "logs") return;
-      this.detail = detail;
-      this.fillLog(false);
-    }, 3000);
-  }
-
   renderFiles() {
     const files = this.detail.files;
     const total = files.reduce((sum, file) => sum + file.size, 0);
@@ -654,20 +586,38 @@ export class RunsView {
     }
     const groups = new Map();
     for (const file of files) {
-      const cut = file.rel.lastIndexOf("/");
+      const cut    = file.rel.lastIndexOf("/");
       const folder = cut < 0 ? "" : file.rel.slice(0, cut + 1);
       if (!groups.has(folder)) groups.set(folder, []);
       groups.get(folder).push({ ...file, name: file.rel.slice(cut + 1) });
     }
-    const open = new Set(this.openFolders || []);
+    const open   = new Set(this.openFolders || []);
     const bodies = [...groups].sort(([a], [b]) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b))).map(([folder, entries]) => {
       const rows = entries.map((file) => `<tr><td class="mono files__name">${esc(file.name)}</td><td class="num">${esc(fmtBytes(file.size))}</td></tr>`).join("");
       if (!folder) return `<tbody>${rows}</tbody>`;
-      const size = entries.reduce((sum, file) => sum + file.size, 0);
+      const size  = entries.reduce((sum, file) => sum + file.size, 0);
       const shown = open.has(folder);
       return `<tbody class="files__group${shown ? " is-open" : ""}" data-folder="${esc(folder)}"><tr class="files__head"><td class="mono"><button type="button" class="files__toggle" data-action="folder" aria-expanded="${shown}">${icon("chevron-right")}<span>${esc(folder)}</span></button></td><td class="num">${plural(entries.length, "file")}, ${esc(fmtBytes(size))}</td></tr>${rows}</tbody>`;
     }).join("");
     this.body.innerHTML = panelHtml("Files", `<div class="dtable dtable--dense dtable--static files"><table><thead><tr><th>Path</th><th class="num">Size</th></tr></thead>${bodies}</table></div>`, { note: `${plural(files.length, "file")}, ${fmtBytes(total)}`, info: infoText(`Every file under runs/${this.run}. A folder row opens its files.`), flush: true, className: "files__panel" });
+  }
+
+  async renderSection(token) {
+    clearInterval(this.followTimer);
+    this.followTimer = null;
+    this.charts      = [];
+    const body       = this.body;
+    body.innerHTML = skeleton(4);
+    try {
+      if (this.section === "summary") await this.renderSummary(token);
+      else if (this.section === "health") await this.renderHealth(token);
+      else if (this.section === "curves") await this.renderCurves(token);
+      else if (this.section === "logs") this.renderLogs();
+      else this.renderFiles();
+    } catch (error) {
+      if (token !== this.token) return;
+      body.innerHTML = errorBlock(`The ${this.section} section of "${this.run}" could not be loaded.`, error.message);
+    }
   }
 
   onClick(event) {
@@ -690,7 +640,7 @@ export class RunsView {
       this.root.scrollTop = 0;
     } else if (action === "pin") {
       const pins = this.pins;
-      const key = button.dataset.key;
+      const key  = button.dataset.key;
       Store.write("runs.pins", pins.includes(key) ? pins.filter((pin) => pin !== key) : [...pins, key]);
       this.drawCurves();
     } else if (action === "folder") {
@@ -720,7 +670,7 @@ export class RunsView {
       for (const chart of this.charts) chart.setOptions({ smoothing: this.smoothing });
     } else if (role === "curve-search" && event.type === "input") {
       this.curveState.search = input.value.trim();
-      this.curveState.page = 0;
+      this.curveState.page   = 0;
       this.drawCurves();
     } else if (role === "curve-overlay" && event.type === "change") {
       this.curveState.overlay = input.value;
@@ -732,5 +682,67 @@ export class RunsView {
       this.logState.search = input.value.trim();
       this.fillLog(true);
     }
+  }
+
+  async enter(parts) {
+    const token = (this.token += 1);
+    try {
+      this.runs = (await api.get("/api/runs")).runs;
+    } catch (error) {
+      this.shell          = null;
+      this.main.innerHTML = `<div class="view__pad">${failView("The run list could not be loaded.", error.message, error)}</div>`;
+      return;
+    }
+    if (token !== this.token) return;
+
+    const context = this.app.context;
+    const name    = parts[0] || (this.runs.some((run) => run.name === context.run) ? context.run : null) || (this.runs[0] ? this.runs[0].name : null);
+    const section = SECTIONS.some((entry) => entry.value === parts[1]) ? parts[1] : "summary";
+    if (!name) {
+      this.renderRail();
+      this.shell          = null;
+      this.main.innerHTML = `<div class="view__pad">${emptyBlock("The runs directory is empty. A training run of the default 80 updates takes about 20 minutes.", `<a class="btn btn--primary" href="#/launch/train">Launch train</a>`, EMPTY_FIGURES.checkpoints)}</div>`;
+      return;
+    }
+    if (parts[0] !== name || parts[1] !== section) {
+      this.app.router.replace(Links.runs(name, section));
+      return;
+    }
+
+    const changed = name !== this.run;
+    this.run      = name;
+    this.section  = section;
+    this.renderRail();
+    if (changed) {
+      this.detail          = null;
+      this.cache           = {};
+      this.curveState.page = 0;
+      this.logState.file   = null;
+      this.openFolders     = [];
+      this.ensureShell();
+      this.shell.title.textContent  = name;
+      this.shell.date.innerHTML     = "";
+      this.shell.controls.innerHTML = "";
+      this.shell.kpis.innerHTML     = "";
+      this.shell.tabs.innerHTML     = "";
+      this.shell.section.innerHTML  = skeleton(5);
+      this.writeShelf();
+    }
+    try {
+      if (!this.runs.some((run) => run.name === name)) throw new ApiError(404, `unknown run '${name}'`);
+      this.detail = await api.get(`/api/runs/${encodeURIComponent(name)}`);
+    } catch (error) {
+      if (token !== this.token) return;
+      this.detail         = null;
+      this.shell          = null;
+      this.main.innerHTML = `<div class="view__pad">${failView(error.status === 404 ? `There is no run named "${name}".` : `Run "${name}" could not be loaded.`, error.message, error)}<p class="runs__back"><a class="btn" href="#/runs">Open the newest run</a></p></div>`;
+      return;
+    }
+    if (token !== this.token) return;
+    const info = this.runs.find((run) => run.name === name);
+    if (info && info.reports.length) this.app.setContext(name, info.reports[0].seed);
+    else this.app.setContext(name, null);
+    this.renderShell(info);
+    await this.renderSection(token);
   }
 }

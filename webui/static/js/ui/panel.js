@@ -2,14 +2,18 @@ import { el, esc } from "../format.js";
 import { Popover } from "./popover.js";
 import { emptyBlock, errorBlock, skeleton } from "./status.js";
 
+const PANEL_CONFIG = Object.freeze({
+  targetHighlightMs: 2400,
+});
+
 export class Panel {
   constructor({ title, note, info, actions, flush, className, attrs } = {}) {
-    this.title = title || "";
-    this.root = el(panelHtml(this.title, "", { note, info, actions, flush, className, attrs }));
-    this.body = this.root.querySelector(".panel__body");
-    this.noteNode = this.root.querySelector(".panel__note");
+    this.title       = title || "";
+    this.root        = el(panelHtml(this.title, "", { note, info, actions, flush, className, attrs }));
+    this.body        = this.root.querySelector(".panel__body");
+    this.noteNode    = this.root.querySelector(".panel__note");
     this.actionsNode = this.root.querySelector("[data-role=panel-actions]");
-    this.infoNode = this.root.querySelector("[data-role=panel-info]");
+    this.infoNode    = this.root.querySelector("[data-role=panel-info]");
   }
 
   setNote(text) {
@@ -60,4 +64,11 @@ export function panelHtml(title, bodyHtml, { note, info, actions, flush, classNa
       ${title ? panelHead(title, { note, info, actions }) : ""}
       <div class="panel__body">${bodyHtml}</div>
     </section>`;
+}
+
+export function focusTarget(element) {
+  if (!element) return;
+  element.scrollIntoView({ block: "start", behavior: "auto" });
+  element.classList.add("is-target");
+  setTimeout(() => element.classList.remove("is-target"), PANEL_CONFIG.targetHighlightMs);
 }

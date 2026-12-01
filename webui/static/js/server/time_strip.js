@@ -47,7 +47,7 @@ export class CanvasFrame {
   static tick(ctx, text, x, w, y, last, align) {
     const width = ctx.measureText(text).width;
     const right = Math.min(w - 1, align === "left" ? x + width : x + width / 2);
-    const left = right - width;
+    const left  = right - width;
     if (left < last + 8) return last;
     ctx.textAlign = "left";
     ctx.fillText(text, left, y);
@@ -117,7 +117,7 @@ export class Spark {
 }
 
 export class TimeStrip {
-  static AXIS_H = 18;
+  static AXIS_H      = 18;
   static GAP_BUCKETS = 2.5;
 
   static points(samples, key) {
@@ -125,7 +125,7 @@ export class TimeStrip {
   }
 
   static niceMax(value) {
-    const exp = Math.pow(10, Math.floor(Math.log10(value)));
+    const exp  = Math.pow(10, Math.floor(Math.log10(value)));
     const step = [1, 2, 2.5, 5, 10].find((m) => m * exp >= value);
     return step * exp;
   }
@@ -156,6 +156,111 @@ export class TimeStrip {
     return ticks;
   }
 
+  static nearest(points, t, reach) {
+    let best = null;
+    let gap  = Infinity;
+    for (const point of points) {
+      if (!Number.isFinite(point.v)) continue;
+      const d = Math.abs(point.t - t);
+      if (d < gap) {
+        gap = d;
+        best = point.v;
+      }
+    }
+    return gap <= reach ? best : null;
+  }
+
+  static readout(ctx, cursorX, view, tracks, unit, frame) {
+    if (cursorX < frame.left) return;
+    const t = frame.start + ((cursorX - frame.left) / (frame.w - frame.left - 4)) * view.window_s;
+    const x = Math.round(frame.px(t)) + 0.5;
+    ctx.strokeStyle = `rgba(${INK.ink}, 0.35)`;
+    ctx.beginPath();
+    ctx.moveTo(x, frame.top);
+    ctx.lineTo(x, frame.top + frame.plotH);
+    ctx.stroke();
+
+    const date  = new Date(t * 1000);
+    const stamp = view.window_s > 86400 ? `${CanvasFrame.day(date)} ${CanvasFrame.clock(date)}` : CanvasFrame.clock(date);
+    const lines = [{ text: stamp, color: INK.ink }];
+    for (const track of tracks) {
+      const near = TimeStrip.nearest(track.points, t, (view.bucket_s || 300) * TimeStrip.GAP_BUCKETS);
+      lines.push({ text: `${track.label} ${near == null ? "no record" : TimeStrip.format(near) + unit}`, color: track.color });
+    }
+    ctx.font = CanvasFrame.font(600, 11);
+    const boxW = Math.max(...lines.map((line) => ctx.measureText(line.text).width)) + 14;
+    const boxH = lines.length * 15 + 8;
+    const boxX = x + 8 + boxW > frame.w ? x - 8 - boxW : x + 8;
+    ctx.fillStyle = "rgba(9, 13, 17, 0.94)";
+    ctx.fillRect(boxX, frame.top + 2, boxW, boxH);
+    ctx.strokeStyle = `rgba(${INK.ink}, 0.2)`;
+    ctx.strokeRect(boxX + 0.5, frame.top + 2.5, boxW - 1, boxH - 1);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    lines.forEach((line, i) => {
+      ctx.fillStyle = `rgb(${line.color})`;
+      ctx.fillText(line.text, boxX + 7, frame.top + 7 + i * 15);
+    });
+  }
+
+  static segments(points, gapS) {
+    const runs = [];
+    let run    = [];
+    for (const point of points) {
+      if (!Number.isFinite(point.v)) {
+        run = [];
+        continue;
+      }
+      const last = run[run.length - 1];
+      if (last && point.t - last.t > gapS) run = [];
+      if (!run.length) runs.push(run);
+      run.push(point);
+    }
+    return runs;
+  }
+
+  static trace(ctx, track, px, py, base, gapS) {
+    for (const segment of TimeStrip.segments(track.points, gapS)) {
+      if (segment.length > 1) {
+        ctx.beginPath();
+        ctx.moveTo(px(segment[0].t), base);
+        segment.forEach((point) => ctx.lineTo(px(point.t), py(point.v)));
+        ctx.lineTo(px(segment[segment.length - 1].t), base);
+        ctx.closePath();
+        ctx.fillStyle = `rgba(${track.color}, 0.1)`;
+        ctx.fill();
+      }
+      ctx.beginPath();
+      segment.forEach((point, i) => {
+        if (i === 0) ctx.moveTo(px(point.t), py(point.v));
+        else ctx.lineTo(px(point.t), py(point.v));
+      });
+      ctx.strokeStyle = `rgba(${track.color}, 0.92)`;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      if (segment.length === 1) {
+        ctx.beginPath();
+        ctx.arc(px(segment[0].t), py(segment[0].v), 2, 0, Math.PI * 2);
+        ctx.fillStyle = `rgb(${track.color})`;
+        ctx.fill();
+      }
+    }
+  }
+
+  static wire(canvas) {
+    if (canvas.stripWired) return;
+    canvas.stripWired = true;
+    const redraw = () => TimeStrip.draw(canvas, canvas.strip.view, canvas.strip.tracks, canvas.strip.opts);
+    canvas.addEventListener("pointermove", (event) => {
+      canvas.cursor = event.clientX - canvas.getBoundingClientRect().left;
+      redraw();
+    });
+    canvas.addEventListener("pointerleave", () => {
+      canvas.cursor = null;
+      redraw();
+    });
+  }
+
   static draw(canvas, view, tracks, opts) {
     canvas.strip = { view, tracks, opts };
     TimeStrip.wire(canvas);
@@ -164,18 +269,18 @@ export class TimeStrip {
     const { ctx, w, h } = frame;
 
     const values = tracks.flatMap((track) => track.points.map((point) => point.v)).filter((v) => Number.isFinite(v));
-    const yMax = opts.yMax > 0 ? opts.yMax : TimeStrip.niceMax(Math.max(1, ...values));
-    const unit = opts.unit || "";
-    const gapS = (view.bucket_s || 300) * TimeStrip.GAP_BUCKETS;
+    const yMax   = opts.yMax > 0 ? opts.yMax : TimeStrip.niceMax(Math.max(1, ...values));
+    const unit   = opts.unit || "";
+    const gapS   = (view.bucket_s || 300) * TimeStrip.GAP_BUCKETS;
 
     ctx.font = CanvasFrame.font(600, 11);
     const ticksY = [0, yMax / 4, yMax / 2, (3 * yMax) / 4, yMax];
-    const left = Math.ceil(Math.max(...ticksY.map((v) => ctx.measureText(TimeStrip.format(v)).width))) + 10;
-    const top = 8;
-    const plotH = h - TimeStrip.AXIS_H - top;
-    const start = view.now - view.window_s;
-    const px = (t) => left + ((t - start) / view.window_s) * (w - left - 4);
-    const py = (v) => top + plotH - Math.min(1, Math.max(0, v / yMax)) * plotH;
+    const left   = Math.ceil(Math.max(...ticksY.map((v) => ctx.measureText(TimeStrip.format(v)).width))) + 10;
+    const top    = 8;
+    const plotH  = h - TimeStrip.AXIS_H - top;
+    const start  = view.now - view.window_s;
+    const px     = (t) => left + ((t - start) / view.window_s) * (w - left - 4);
+    const py     = (v) => top + plotH - Math.min(1, Math.max(0, v / yMax)) * plotH;
 
     ctx.fillStyle = "rgba(9, 13, 17, 0.6)";
     ctx.fillRect(left, top, w - left - 2, plotH);
@@ -220,138 +325,24 @@ export class TimeStrip {
     if (!values.length) CanvasFrame.empty(ctx, w, h, "nothing recorded in this window yet");
     if (canvas.cursor != null && values.length) TimeStrip.readout(ctx, canvas.cursor, view, tracks, unit, { left, top, plotH, w, px, start });
   }
-
-  static wire(canvas) {
-    if (canvas.stripWired) return;
-    canvas.stripWired = true;
-    const redraw = () => TimeStrip.draw(canvas, canvas.strip.view, canvas.strip.tracks, canvas.strip.opts);
-    canvas.addEventListener("pointermove", (event) => {
-      canvas.cursor = event.clientX - canvas.getBoundingClientRect().left;
-      redraw();
-    });
-    canvas.addEventListener("pointerleave", () => {
-      canvas.cursor = null;
-      redraw();
-    });
-  }
-
-  static nearest(points, t, reach) {
-    let best = null;
-    let gap = Infinity;
-    for (const point of points) {
-      if (!Number.isFinite(point.v)) continue;
-      const d = Math.abs(point.t - t);
-      if (d < gap) {
-        gap = d;
-        best = point.v;
-      }
-    }
-    return gap <= reach ? best : null;
-  }
-
-  static readout(ctx, cursorX, view, tracks, unit, frame) {
-    if (cursorX < frame.left) return;
-    const t = frame.start + ((cursorX - frame.left) / (frame.w - frame.left - 4)) * view.window_s;
-    const x = Math.round(frame.px(t)) + 0.5;
-    ctx.strokeStyle = `rgba(${INK.ink}, 0.35)`;
-    ctx.beginPath();
-    ctx.moveTo(x, frame.top);
-    ctx.lineTo(x, frame.top + frame.plotH);
-    ctx.stroke();
-
-    const date = new Date(t * 1000);
-    const stamp = view.window_s > 86400 ? `${CanvasFrame.day(date)} ${CanvasFrame.clock(date)}` : CanvasFrame.clock(date);
-    const lines = [{ text: stamp, color: INK.ink }];
-    for (const track of tracks) {
-      const near = TimeStrip.nearest(track.points, t, (view.bucket_s || 300) * TimeStrip.GAP_BUCKETS);
-      lines.push({ text: `${track.label} ${near == null ? "no record" : TimeStrip.format(near) + unit}`, color: track.color });
-    }
-    ctx.font = CanvasFrame.font(600, 11);
-    const boxW = Math.max(...lines.map((line) => ctx.measureText(line.text).width)) + 14;
-    const boxH = lines.length * 15 + 8;
-    const boxX = x + 8 + boxW > frame.w ? x - 8 - boxW : x + 8;
-    ctx.fillStyle = "rgba(9, 13, 17, 0.94)";
-    ctx.fillRect(boxX, frame.top + 2, boxW, boxH);
-    ctx.strokeStyle = `rgba(${INK.ink}, 0.2)`;
-    ctx.strokeRect(boxX + 0.5, frame.top + 2.5, boxW - 1, boxH - 1);
-    ctx.textAlign = "left";
-    ctx.textBaseline = "top";
-    lines.forEach((line, i) => {
-      ctx.fillStyle = `rgb(${line.color})`;
-      ctx.fillText(line.text, boxX + 7, frame.top + 7 + i * 15);
-    });
-  }
-
-  static segments(points, gapS) {
-    const runs = [];
-    let run = [];
-    for (const point of points) {
-      if (!Number.isFinite(point.v)) {
-        run = [];
-        continue;
-      }
-      const last = run[run.length - 1];
-      if (last && point.t - last.t > gapS) run = [];
-      if (!run.length) runs.push(run);
-      run.push(point);
-    }
-    return runs;
-  }
-
-  static trace(ctx, track, px, py, base, gapS) {
-    for (const segment of TimeStrip.segments(track.points, gapS)) {
-      if (segment.length > 1) {
-        ctx.beginPath();
-        ctx.moveTo(px(segment[0].t), base);
-        segment.forEach((point) => ctx.lineTo(px(point.t), py(point.v)));
-        ctx.lineTo(px(segment[segment.length - 1].t), base);
-        ctx.closePath();
-        ctx.fillStyle = `rgba(${track.color}, 0.1)`;
-        ctx.fill();
-      }
-      ctx.beginPath();
-      segment.forEach((point, i) => {
-        if (i === 0) ctx.moveTo(px(point.t), py(point.v));
-        else ctx.lineTo(px(point.t), py(point.v));
-      });
-      ctx.strokeStyle = `rgba(${track.color}, 0.92)`;
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-      if (segment.length === 1) {
-        ctx.beginPath();
-        ctx.arc(px(segment[0].t), py(segment[0].v), 2, 0, Math.PI * 2);
-        ctx.fillStyle = `rgb(${track.color})`;
-        ctx.fill();
-      }
-    }
-  }
 }
 
 export class ActivityTimeline {
   static ROW_MIN = 30;
   static ROW_MAX = 80;
   static ROW_GAP = 8;
-  static AXIS_H = 18;
+  static AXIS_H  = 18;
   static LABEL_W = 48;
 
   constructor(canvas, readout) {
-    this.canvas = canvas;
+    this.canvas  = canvas;
     this.readout = readout;
-    this.idle = readout.textContent;
-    this.state = null;
-    this.geom = null;
-    this.rows = [];
+    this.idle    = readout.textContent;
+    this.state   = null;
+    this.geom    = null;
+    this.rows    = [];
     canvas.addEventListener("pointermove", (event) => this.hover(event));
     canvas.addEventListener("pointerleave", () => this.blur());
-  }
-
-  render(state) {
-    this.state = state;
-    const rows = Math.max(1, state.gpus.length);
-    const gaps = ActivityTimeline.AXIS_H + (rows - 1) * ActivityTimeline.ROW_GAP;
-    this.canvas.parentElement.style.minHeight = `${gaps + rows * ActivityTimeline.ROW_MIN}px`;
-    this.canvas.parentElement.style.maxHeight = `${gaps + rows * ActivityTimeline.ROW_MAX}px`;
-    this.draw();
   }
 
   segments(bucket) {
@@ -362,6 +353,61 @@ export class ActivityTimeline {
     return segs;
   }
 
+  hourTicks() {
+    const g     = this.geom;
+    const ticks = [];
+    for (let t = Math.ceil(g.start / 3600) * 3600; t <= g.now; t += 3600) {
+      const date = new Date(t * 1000);
+      if (date.getHours() % 3 === 0) ticks.push({ t, label: CanvasFrame.clock(date) });
+    }
+    return ticks;
+  }
+
+  axis(ctx, w, bottom) {
+    const g = this.geom;
+    ctx.font = CanvasFrame.font(600, 11);
+    ctx.textBaseline = "top";
+    const ticks = g.window > 86400 ? TimeStrip.ticks({ now: g.now, window_s: g.window }, g.plotW) : this.hourTicks();
+    let last    = -Infinity;
+    for (const { t, label } of ticks) {
+      const x = Math.round(g.plotX + ((t - g.start) / g.window) * g.plotW) + 0.5;
+      ctx.strokeStyle = `rgba(${INK.ink}, 0.12)`;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, bottom);
+      ctx.stroke();
+      if (!label) continue;
+      ctx.fillStyle = `rgb(${INK.faint})`;
+      last = CanvasFrame.tick(ctx, label, x, w, bottom + 5, last, "center");
+    }
+  }
+
+  blur() {
+    this.readout.textContent = this.idle;
+  }
+
+  hover(event) {
+    if (!this.geom || !this.rows.length) return;
+    const box = this.canvas.getBoundingClientRect();
+    const x   = event.clientX - box.left;
+    const y   = event.clientY - box.top;
+    const row = this.rows.find((r) => y >= r.y && y <= r.y + r.h);
+    if (!row || x < this.geom.plotX) {
+      this.blur();
+      return;
+    }
+    const when   = this.geom.start + ((x - this.geom.plotX) / this.geom.plotW) * this.geom.window;
+    const bucket = row.gpu.buckets.find((b) => when >= b.t && when < b.t + this.geom.bucket);
+    const date   = new Date(Math.round(when) * 1000);
+    const clock  = this.geom.window > 86400 ? `${CanvasFrame.day(date)} ${CanvasFrame.clock(date)}` : CanvasFrame.clock(date);
+    if (!bucket) {
+      this.readout.textContent = `${clock} · gpu ${row.gpu.index} · no record`;
+      return;
+    }
+    const who                = bucket.holders.join(", ");
+    this.readout.textContent = bucket.busy > 0 ? `${clock} · gpu ${row.gpu.index} · busy ${Math.round(100 * bucket.busy)}% · util ${Math.round(bucket.util)}% · ${who || "owner unknown"}` : `${clock} · gpu ${row.gpu.index} · idle`;
+  }
+
   draw() {
     if (!this.state) return;
     const frame = CanvasFrame.fit(this.canvas);
@@ -369,8 +415,8 @@ export class ActivityTimeline {
     const { ctx, w, h } = frame;
     const state = this.state;
     const plotX = ActivityTimeline.LABEL_W;
-    this.geom = { start: state.now - state.window_s, now: state.now, window: state.window_s, bucket: state.bucket_s, plotX, plotW: Math.max(1, w - plotX - 2) };
-    this.rows = [];
+    this.geom   = { start: state.now - state.window_s, now: state.now, window: state.window_s, bucket: state.bucket_s, plotX, plotW: Math.max(1, w - plotX - 2) };
+    this.rows   = [];
     if (!state.gpus.length) {
       CanvasFrame.empty(ctx, w, h, "no GPU activity recorded yet");
       return;
@@ -390,8 +436,8 @@ export class ActivityTimeline {
       ctx.fillText(`gpu ${gpu.index}`, 0, y + rowH / 2);
       for (const bucket of gpu.buckets) {
         if (bucket.t + this.geom.bucket < this.geom.start) continue;
-        const x0 = plotX + ((bucket.t - this.geom.start) / this.geom.window) * this.geom.plotW;
-        const bw = Math.max(1.5, (this.geom.bucket / this.geom.window) * this.geom.plotW);
+        const x0   = plotX + ((bucket.t - this.geom.start) / this.geom.window) * this.geom.plotW;
+        const bw   = Math.max(1.5, (this.geom.bucket / this.geom.window) * this.geom.plotW);
         const segs = this.segments(bucket);
         segs.forEach((seg, s) => {
           const sh = rowH / segs.length;
@@ -406,91 +452,37 @@ export class ActivityTimeline {
     this.axis(ctx, w, state.gpus.length * rowH + gaps);
   }
 
-  hourTicks() {
-    const g = this.geom;
-    const ticks = [];
-    for (let t = Math.ceil(g.start / 3600) * 3600; t <= g.now; t += 3600) {
-      const date = new Date(t * 1000);
-      if (date.getHours() % 3 === 0) ticks.push({ t, label: CanvasFrame.clock(date) });
-    }
-    return ticks;
-  }
-
-  axis(ctx, w, bottom) {
-    const g = this.geom;
-    ctx.font = CanvasFrame.font(600, 11);
-    ctx.textBaseline = "top";
-    const ticks = g.window > 86400 ? TimeStrip.ticks({ now: g.now, window_s: g.window }, g.plotW) : this.hourTicks();
-    let last = -Infinity;
-    for (const { t, label } of ticks) {
-      const x = Math.round(g.plotX + ((t - g.start) / g.window) * g.plotW) + 0.5;
-      ctx.strokeStyle = `rgba(${INK.ink}, 0.12)`;
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, bottom);
-      ctx.stroke();
-      if (!label) continue;
-      ctx.fillStyle = `rgb(${INK.faint})`;
-      last = CanvasFrame.tick(ctx, label, x, w, bottom + 5, last, "center");
-    }
-  }
-
-  hover(event) {
-    if (!this.geom || !this.rows.length) return;
-    const box = this.canvas.getBoundingClientRect();
-    const x = event.clientX - box.left;
-    const y = event.clientY - box.top;
-    const row = this.rows.find((r) => y >= r.y && y <= r.y + r.h);
-    if (!row || x < this.geom.plotX) {
-      this.blur();
-      return;
-    }
-    const when = this.geom.start + ((x - this.geom.plotX) / this.geom.plotW) * this.geom.window;
-    const bucket = row.gpu.buckets.find((b) => when >= b.t && when < b.t + this.geom.bucket);
-    const date = new Date(Math.round(when) * 1000);
-    const clock = this.geom.window > 86400 ? `${CanvasFrame.day(date)} ${CanvasFrame.clock(date)}` : CanvasFrame.clock(date);
-    if (!bucket) {
-      this.readout.textContent = `${clock} · gpu ${row.gpu.index} · no record`;
-      return;
-    }
-    const who = bucket.holders.join(", ");
-    this.readout.textContent = bucket.busy > 0 ? `${clock} · gpu ${row.gpu.index} · busy ${Math.round(100 * bucket.busy)}% · util ${Math.round(bucket.util)}% · ${who || "owner unknown"}` : `${clock} · gpu ${row.gpu.index} · idle`;
-  }
-
-  blur() {
-    this.readout.textContent = this.idle;
+  render(state) {
+    this.state = state;
+    const rows = Math.max(1, state.gpus.length);
+    const gaps = ActivityTimeline.AXIS_H + (rows - 1) * ActivityTimeline.ROW_GAP;
+    this.canvas.parentElement.style.minHeight = `${gaps + rows * ActivityTimeline.ROW_MIN}px`;
+    this.canvas.parentElement.style.maxHeight = `${gaps + rows * ActivityTimeline.ROW_MAX}px`;
+    this.draw();
   }
 }
 
 export class HeatmapCalendar {
-  static SLOT_H = 10;
+  static SLOT_H  = 10;
   static ROW_GAP = 16;
   static LABEL_W = 48;
-  static AXIS_H = 18;
-  static SLOTS = 6;
+  static AXIS_H  = 18;
+  static SLOTS   = 6;
 
   constructor(canvas, readout) {
-    this.canvas = canvas;
+    this.canvas  = canvas;
     this.readout = readout;
-    this.idle = readout.textContent;
-    this.state = null;
-    this.cells = [];
+    this.idle    = readout.textContent;
+    this.state   = null;
+    this.cells   = [];
     canvas.addEventListener("pointermove", (event) => this.hover(event));
     canvas.addEventListener("pointerleave", () => this.blur());
-  }
-
-  render(state) {
-    this.state = state;
-    const rows = Math.max(1, state.gpus.length);
-    const tall = HeatmapCalendar.AXIS_H + rows * (HeatmapCalendar.SLOTS * HeatmapCalendar.SLOT_H + HeatmapCalendar.ROW_GAP);
-    this.canvas.style.height = `${Math.max(96, tall)}px`;
-    this.draw();
   }
 
   days() {
     const first = new Date((this.state.now - this.state.window_s) * 1000);
     first.setHours(0, 0, 0, 0);
-    const days = [];
+    const days   = [];
     const cursor = new Date(first);
     while (cursor.getTime() / 1000 <= this.state.now) {
       days.push(cursor.getTime() / 1000);
@@ -501,6 +493,44 @@ export class HeatmapCalendar {
 
   slot(t) {
     return Math.min(HeatmapCalendar.SLOTS - 1, Math.floor(new Date(t * 1000).getHours() / 4));
+  }
+
+  figureDays() {
+    const gpus  = this.state.gpus;
+    const first = this.days();
+    const days  = first.map(() => Array.from({ length: HeatmapCalendar.SLOTS }, () => ({ mine: 0, others: 0 })));
+    for (const gpu of gpus) {
+      for (const bucket of gpu.buckets) {
+        const day = Math.floor((bucket.t - first[0]) / 86400);
+        if (day < 0 || day >= days.length) continue;
+        const slot = days[day][this.slot(bucket.t)];
+        slot.mine += bucket.mine / gpus.length;
+        slot.others += bucket.others / gpus.length;
+      }
+    }
+    return days.map((slots) => ({ slots: slots.map((slot) => ({ mine: Math.round(slot.mine * 100) / 100, others: Math.round(slot.others * 100) / 100 })) }));
+  }
+
+  blur() {
+    this.readout.textContent = this.idle;
+  }
+
+  hover(event) {
+    if (!this.cells.length) return;
+    const box  = this.canvas.getBoundingClientRect();
+    const x    = event.clientX - box.left;
+    const y    = event.clientY - box.top;
+    const cell = this.cells.find((c) => x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h);
+    if (!cell) {
+      this.blur();
+      return;
+    }
+    const start = new Date(cell.bucket.t * 1000);
+    start.setHours(this.slot(cell.bucket.t) * 4, 0, 0, 0);
+    const end                = new Date(start.getTime() + 4 * 3600 * 1000);
+    const label              = `${CanvasFrame.day(start)} ${CanvasFrame.clock(start)} to ${CanvasFrame.clock(end)}`;
+    const who                = cell.bucket.holders.join(", ");
+    this.readout.textContent = cell.bucket.busy > 0 ? `${label} · gpu ${cell.gpu.index} · busy ${Math.round(100 * cell.bucket.busy)}% · you ${Math.round(100 * cell.bucket.mine)}% · others ${Math.round(100 * cell.bucket.others)}%${who ? ` · ${who}` : ""}` : `${label} · gpu ${cell.gpu.index} · idle`;
   }
 
   draw() {
@@ -515,12 +545,12 @@ export class HeatmapCalendar {
       return;
     }
 
-    const days = this.days();
+    const days  = this.days();
     const plotX = HeatmapCalendar.LABEL_W;
     const plotW = Math.max(1, w - plotX - 2);
     const cellW = plotW / days.length;
     const slotH = HeatmapCalendar.SLOT_H;
-    const rowH = HeatmapCalendar.SLOTS * slotH;
+    const rowH  = HeatmapCalendar.SLOTS * slotH;
     gpus.forEach((gpu, row) => {
       const y0 = row * (rowH + HeatmapCalendar.ROW_GAP);
       ctx.fillStyle = `rgb(${INK.faint})`;
@@ -551,7 +581,7 @@ export class HeatmapCalendar {
     ctx.font = CanvasFrame.font(600, 11);
     ctx.textBaseline = "top";
     const every = Math.max(1, Math.ceil((days.length * 46) / plotW));
-    let last = -Infinity;
+    let last    = -Infinity;
     days.forEach((t, index) => {
       if (index % every !== 0) return;
       const x = plotX + index * cellW;
@@ -560,41 +590,11 @@ export class HeatmapCalendar {
     });
   }
 
-  figureDays() {
-    const gpus = this.state.gpus;
-    const first = this.days();
-    const days = first.map(() => Array.from({ length: HeatmapCalendar.SLOTS }, () => ({ mine: 0, others: 0 })));
-    for (const gpu of gpus) {
-      for (const bucket of gpu.buckets) {
-        const day = Math.floor((bucket.t - first[0]) / 86400);
-        if (day < 0 || day >= days.length) continue;
-        const slot = days[day][this.slot(bucket.t)];
-        slot.mine += bucket.mine / gpus.length;
-        slot.others += bucket.others / gpus.length;
-      }
-    }
-    return days.map((slots) => ({ slots: slots.map((slot) => ({ mine: Math.round(slot.mine * 100) / 100, others: Math.round(slot.others * 100) / 100 })) }));
-  }
-
-  hover(event) {
-    if (!this.cells.length) return;
-    const box = this.canvas.getBoundingClientRect();
-    const x = event.clientX - box.left;
-    const y = event.clientY - box.top;
-    const cell = this.cells.find((c) => x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h);
-    if (!cell) {
-      this.blur();
-      return;
-    }
-    const start = new Date(cell.bucket.t * 1000);
-    start.setHours(this.slot(cell.bucket.t) * 4, 0, 0, 0);
-    const end = new Date(start.getTime() + 4 * 3600 * 1000);
-    const label = `${CanvasFrame.day(start)} ${CanvasFrame.clock(start)} to ${CanvasFrame.clock(end)}`;
-    const who = cell.bucket.holders.join(", ");
-    this.readout.textContent = cell.bucket.busy > 0 ? `${label} · gpu ${cell.gpu.index} · busy ${Math.round(100 * cell.bucket.busy)}% · you ${Math.round(100 * cell.bucket.mine)}% · others ${Math.round(100 * cell.bucket.others)}%${who ? ` · ${who}` : ""}` : `${label} · gpu ${cell.gpu.index} · idle`;
-  }
-
-  blur() {
-    this.readout.textContent = this.idle;
+  render(state) {
+    this.state               = state;
+    const rows               = Math.max(1, state.gpus.length);
+    const tall               = HeatmapCalendar.AXIS_H + rows * (HeatmapCalendar.SLOTS * HeatmapCalendar.SLOT_H + HeatmapCalendar.ROW_GAP);
+    this.canvas.style.height = `${Math.max(96, tall)}px`;
+    this.draw();
   }
 }

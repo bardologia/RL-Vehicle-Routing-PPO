@@ -8,10 +8,10 @@ export class Recording {
   static POLL_MS = 600;
 
   constructor(episodeId) {
-    this.id = episodeId;
-    this.status = null;
-    this.lanes = [];
-    this.timer = null;
+    this.id      = episodeId;
+    this.status  = null;
+    this.lanes   = [];
+    this.timer   = null;
     this.stopped = false;
   }
 
@@ -29,10 +29,10 @@ export class Recording {
 
   apply(status) {
     this.status = status;
-    this.lanes = Agents.sort(Object.keys(status.lanes)).map((key) => {
-      const info = status.lanes[key];
+    this.lanes  = Agents.sort(Object.keys(status.lanes)).map((key) => {
+      const info     = status.lanes[key];
       const existing = this.lane(key);
-      const keep = existing && info.status === "finished" && existing.info.status === "finished" ? existing : null;
+      const keep     = existing && info.status === "finished" && existing.info.status === "finished" ? existing : null;
       return { key, info, trace: keep ? keep.trace : null, error: keep ? keep.error : null };
     });
   }
@@ -54,10 +54,16 @@ export class Recording {
     return this.loadTraces();
   }
 
+  stop() {
+    this.stopped = true;
+    clearTimeout(this.timer);
+    this.timer = null;
+  }
+
   watch(onChange, onError) {
     this.stop();
     this.stopped = false;
-    const tick = async () => {
+    const tick   = async () => {
       this.timer = null;
       let changed;
       try {
@@ -71,12 +77,6 @@ export class Recording {
       if (this.running) this.timer = setTimeout(tick, Recording.POLL_MS);
     };
     this.timer = setTimeout(tick, Recording.POLL_MS);
-  }
-
-  stop() {
-    this.stopped = true;
-    clearTimeout(this.timer);
-    this.timer = null;
   }
 
   async addAgents(agents) {

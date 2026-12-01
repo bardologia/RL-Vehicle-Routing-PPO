@@ -4,21 +4,21 @@ import { Popover } from "./popover.js";
 export class DataTable {
   constructor(container, { columns, rowKey, onSelect, onOpen, onHover, dense, storeKey, sort, emptyText, rowClass, rowLink, sets, menuHost }) {
     this.container = container;
-    this.columns = columns;
-    this.rowKey = rowKey;
-    this.onSelect = onSelect;
-    this.onOpen = onOpen;
-    this.onHover = onHover;
-    this.storeKey = storeKey;
+    this.columns   = columns;
+    this.rowKey    = rowKey;
+    this.onSelect  = onSelect;
+    this.onOpen    = onOpen;
+    this.onHover   = onHover;
+    this.storeKey  = storeKey;
     this.emptyText = emptyText || "No rows.";
-    this.rowClass = rowClass;
-    this.rowLink = rowLink;
-    this.sets = sets || null;
-    this.set = sets ? Store.read(`${storeKey}.set`, sets[0].value) : null;
-    this.rows = [];
-    this.selected = null;
-    this.sort = sort || null;
-    this.hidden = new Set(storeKey ? Store.read(`${storeKey}.hidden`, columns.filter((column) => column.hidden).map((column) => column.key)) : columns.filter((column) => column.hidden).map((column) => column.key));
+    this.rowClass  = rowClass;
+    this.rowLink   = rowLink;
+    this.sets      = sets || null;
+    this.set       = sets ? Store.read(`${storeKey}.set`, sets[0].value) : null;
+    this.rows      = [];
+    this.selected  = null;
+    this.sort      = sort || null;
+    this.hidden    = new Set(storeKey ? Store.read(`${storeKey}.hidden`, columns.filter((column) => column.hidden).map((column) => column.key)) : columns.filter((column) => column.hidden).map((column) => column.key));
 
     container.classList.add("dtable");
     if (dense !== false) container.classList.add("dtable--dense");
@@ -39,17 +39,6 @@ export class DataTable {
     return this.columns.filter((column) => !this.hidden.has(column.key) && (!this.set || !column.sets || column.sets.includes(this.set)));
   }
 
-  setColumnSet(value) {
-    this.set = value;
-    if (this.storeKey) Store.write(`${this.storeKey}.set`, value);
-    this.render();
-  }
-
-  setRows(rows) {
-    this.rows = rows;
-    this.render();
-  }
-
   setSelected(key, scroll) {
     this.selected = key === null || key === undefined ? null : String(key);
     for (const row of this.container.querySelectorAll("tbody tr[data-key]")) {
@@ -62,12 +51,12 @@ export class DataTable {
   sortedRows() {
     if (!this.sort) return this.rows;
     const column = this.columns.find((entry) => entry.key === this.sort.key);
-    const value = column.sortValue || ((row) => row[column.key]);
-    const sign = this.sort.descending ? -1 : 1;
+    const value  = column.sortValue || ((row) => row[column.key]);
+    const sign   = this.sort.descending ? -1 : 1;
     return [...this.rows].sort((a, b) => {
-      const left = value(a);
-      const right = value(b);
-      const leftMissing = left === null || left === undefined;
+      const left         = value(a);
+      const right        = value(b);
+      const leftMissing  = left === null || left === undefined;
       const rightMissing = right === null || right === undefined;
       if (leftMissing || rightMissing) return leftMissing === rightMissing ? 0 : leftMissing ? 1 : -1;
       if (isNum(left) && isNum(right)) return sign * (left - right);
@@ -76,7 +65,7 @@ export class DataTable {
   }
 
   cell(column, row) {
-    const raw = row[column.key];
+    const raw     = row[column.key];
     const classes = [];
     if (column.numeric) classes.push("num");
     if (column.className) classes.push(column.className);
@@ -93,31 +82,6 @@ export class DataTable {
     return `<td class="${classes.join(" ")}">${inner}</td>`;
   }
 
-  render() {
-    const columns = this.visibleColumns;
-    const head = columns.map((column) => {
-      const sorted = this.sort && this.sort.key === column.key;
-      const label = `<span>${esc(column.label)}</span>${column.unit ? `<small>${esc(column.unit)}</small>` : ""}`;
-      const title = column.title || column.full ? ` title="${esc(column.title || column.full)}"` : "";
-      if (column.sortable === false) return `<th class="${column.numeric ? "num" : ""}"${title}>${label}</th>`;
-      return `<th class="${column.numeric ? "num" : ""}" aria-sort="${sorted ? (this.sort.descending ? "descending" : "ascending") : "none"}"${title}><button type="button" data-sort="${esc(column.key)}">${label}${sorted ? icon(this.sort.descending ? "chevron-down" : "chevron-up") : ""}</button></th>`;
-    }).join("");
-
-    const rows = this.sortedRows();
-    const body = rows.length ? rows.map((row) => {
-      const key = String(this.rowKey(row));
-      const extra = this.rowClass ? this.rowClass(row) : "";
-      return `<tr data-key="${esc(key)}" aria-selected="${key === this.selected}"${extra ? ` class="${extra}"` : ""}>${columns.map((column) => this.cell(column, row)).join("")}</tr>`;
-    }).join("") : `<tr class="dtable__empty"><td colspan="${columns.length}">${esc(this.emptyText)}</td></tr>`;
-
-    const inline = !this.menuHost && this.columns.some((column) => column.hideable);
-    const menu = inline ? this.menuButton(" dtable__menu") : "";
-    const reopen = inline && this.menuOpen();
-
-    this.container.innerHTML = `${menu}<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
-    if (reopen) Popover.reanchor(this.container.querySelector("[data-columns]"));
-  }
-
   menuButton(extra = "") {
     return `<button type="button" class="tbtn tbtn--sm${extra}" data-columns aria-haspopup="dialog" aria-expanded="false" aria-label="Choose columns" title="Columns">${icon("columns")}</button>`;
   }
@@ -131,9 +95,81 @@ export class DataTable {
     return `<div class="dtable__menulist">${hideable.map((column) => `<label><input type="checkbox" data-column="${esc(column.key)}"${this.hidden.has(column.key) ? "" : " checked"}><span>${esc(column.full || column.label)}</span></label>`).join("")}</div>`;
   }
 
-  toggleColumns(anchor) {
-    const node = Popover.toggle(anchor, this.columnsHtml(), { label: "Columns", className: "popover--menu" });
-    if (node) node.addEventListener("change", (event) => this.onColumn(event));
+  rowOf(event) {
+    const row = event.target instanceof Element ? event.target.closest("tbody tr[data-key]") : null;
+    return row ? row.dataset.key : null;
+  }
+
+  find(key) {
+    return this.rows.find((row) => String(this.rowKey(row)) === key);
+  }
+
+  onDouble(event) {
+    const key = this.rowOf(event);
+    if (key !== null && this.onOpen) this.onOpen(this.find(key));
+  }
+
+  onPointer(event) {
+    if (!this.onHover) return;
+    const key = this.rowOf(event);
+    this.onHover(key === null ? null : this.find(key));
+  }
+
+  onKey(event) {
+    const rows = this.sortedRows();
+    if (!rows.length) return;
+    const step = event.key === "ArrowDown" || event.key === "j" ? 1 : event.key === "ArrowUp" || event.key === "k" ? -1 : 0;
+    if (step) {
+      const index = rows.findIndex((row) => String(this.rowKey(row)) === this.selected);
+      const next  = rows[Math.max(0, Math.min(rows.length - 1, index + step))];
+      this.setSelected(this.rowKey(next), true);
+      if (this.onSelect) this.onSelect(next);
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (event.key === "Enter" && this.selected !== null && (this.onOpen || this.rowLink)) {
+      if (this.onOpen) this.onOpen(this.find(this.selected));
+      else window.location.hash = this.rowLink(this.find(this.selected));
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
+  render() {
+    const columns = this.visibleColumns;
+    const head    = columns.map((column) => {
+      const sorted = this.sort && this.sort.key === column.key;
+      const label  = `<span>${esc(column.label)}</span>${column.unit ? `<small>${esc(column.unit)}</small>` : ""}`;
+      const title  = column.title || column.full ? ` title="${esc(column.title || column.full)}"` : "";
+      if (column.sortable === false) return `<th class="${column.numeric ? "num" : ""}"${title}>${label}</th>`;
+      return `<th class="${column.numeric ? "num" : ""}" aria-sort="${sorted ? (this.sort.descending ? "descending" : "ascending") : "none"}"${title}><button type="button" data-sort="${esc(column.key)}">${label}${sorted ? icon(this.sort.descending ? "chevron-down" : "chevron-up") : ""}</button></th>`;
+    }).join("");
+
+    const rows = this.sortedRows();
+    const body = rows.length ? rows.map((row) => {
+      const key   = String(this.rowKey(row));
+      const extra = this.rowClass ? this.rowClass(row) : "";
+      return `<tr data-key="${esc(key)}" aria-selected="${key === this.selected}"${extra ? ` class="${extra}"` : ""}>${columns.map((column) => this.cell(column, row)).join("")}</tr>`;
+    }).join("") : `<tr class="dtable__empty"><td colspan="${columns.length}">${esc(this.emptyText)}</td></tr>`;
+
+    const inline = !this.menuHost && this.columns.some((column) => column.hideable);
+    const menu   = inline ? this.menuButton(" dtable__menu") : "";
+    const reopen = inline && this.menuOpen();
+
+    this.container.innerHTML = `${menu}<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+    if (reopen) Popover.reanchor(this.container.querySelector("[data-columns]"));
+  }
+
+  setColumnSet(value) {
+    this.set = value;
+    if (this.storeKey) Store.write(`${this.storeKey}.set`, value);
+    this.render();
+  }
+
+  setRows(rows) {
+    this.rows = rows;
+    this.render();
   }
 
   onColumn(event) {
@@ -145,13 +181,9 @@ export class DataTable {
     this.render();
   }
 
-  rowOf(event) {
-    const row = event.target instanceof Element ? event.target.closest("tbody tr[data-key]") : null;
-    return row ? row.dataset.key : null;
-  }
-
-  find(key) {
-    return this.rows.find((row) => String(this.rowKey(row)) === key);
+  toggleColumns(anchor) {
+    const node = Popover.toggle(anchor, this.columnsHtml(), { label: "Columns", className: "popover--menu" });
+    if (node) node.addEventListener("change", (event) => this.onColumn(event));
   }
 
   onClick(event) {
@@ -173,38 +205,6 @@ export class DataTable {
     this.setSelected(key);
     if (this.onSelect) this.onSelect(this.find(key));
     if (this.rowLink) window.location.hash = this.rowLink(this.find(key));
-  }
-
-  onDouble(event) {
-    const key = this.rowOf(event);
-    if (key !== null && this.onOpen) this.onOpen(this.find(key));
-  }
-
-  onPointer(event) {
-    if (!this.onHover) return;
-    const key = this.rowOf(event);
-    this.onHover(key === null ? null : this.find(key));
-  }
-
-  onKey(event) {
-    const rows = this.sortedRows();
-    if (!rows.length) return;
-    const step = event.key === "ArrowDown" || event.key === "j" ? 1 : event.key === "ArrowUp" || event.key === "k" ? -1 : 0;
-    if (step) {
-      const index = rows.findIndex((row) => String(this.rowKey(row)) === this.selected);
-      const next = rows[Math.max(0, Math.min(rows.length - 1, index + step))];
-      this.setSelected(this.rowKey(next), true);
-      if (this.onSelect) this.onSelect(next);
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-    if (event.key === "Enter" && this.selected !== null && (this.onOpen || this.rowLink)) {
-      if (this.onOpen) this.onOpen(this.find(this.selected));
-      else window.location.hash = this.rowLink(this.find(this.selected));
-      event.preventDefault();
-      event.stopPropagation();
-    }
   }
 }
 

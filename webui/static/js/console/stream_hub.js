@@ -2,11 +2,11 @@ import { api } from "../api.js";
 
 export class StreamSubscription {
   constructor(hub, jobId, unit, handler) {
-    this.hub = hub;
-    this.jobId = jobId;
-    this.unit = unit;
+    this.hub     = hub;
+    this.jobId   = jobId;
+    this.unit    = unit;
     this.handler = handler;
-    this.closed = false;
+    this.closed  = false;
   }
 
   get key() {
@@ -20,10 +20,10 @@ export class StreamSubscription {
 
 export class StreamKey {
   constructor(jobId, unit) {
-    this.jobId = jobId;
-    this.unit = unit;
+    this.jobId  = jobId;
+    this.unit   = unit;
     this.lastId = -1;
-    this.subs = new Set();
+    this.subs   = new Set();
   }
 
   get viewers() {
@@ -37,6 +37,19 @@ export class StreamKey {
 
 export class StreamHub {
   static RETRY_MS = 3000;
+
+  constructor() {
+    this.channel = StreamHub.channelId();
+    this.source  = null;
+    this.open    = false;
+    this.boot    = null;
+    this.keys    = new Map();
+    this.retry   = null;
+  }
+
+  get connected() {
+    return this.open;
+  }
 
   static instance() {
     if (!StreamHub.page) StreamHub.page = new StreamHub();
@@ -52,61 +65,45 @@ export class StreamHub {
     return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   }
 
-  constructor() {
-    this.channel = StreamHub.channelId();
-    this.source = null;
-    this.open = false;
-    this.boot = null;
-    this.keys = new Map();
-    this.retry = null;
+  static parseFrame(raw) {
+    try {
+      return JSON.parse(raw);
+    } catch (error) {
+      if (error instanceof SyntaxError) return null;
+      throw error;
+    }
   }
 
-  get connected() {
-    return this.open;
+  _announced(key, res) {
+    if (res.ok || res.stale || this.keys.get(StreamHub.keyOf(key.jobId, key.unit)) !== key) return;
+    key.deliver({ type: "unavailable", error: res.error || "subscription refused" });
   }
 
-  subscribe(jobId, unit, handler) {
-    const sub = new StreamSubscription(this, jobId, unit, handler);
-    const fresh = !this.keys.has(sub.key);
-    if (fresh) this.keys.set(sub.key, new StreamKey(jobId, unit));
-
-    const key = this.keys.get(sub.key);
-    key.subs.add(sub);
-
-    if (!this.source) this._connect();
-    else if (this.open && fresh) this._announce(key);
-    return sub;
+  _announce(key) {
+    api.post(`/api/stream/${this.channel}/subscribe`, { job_id: key.jobId, unit: key.unit, after: key.lastId }).then(
+      (res) => this._announced(key, res),
+      (error) => this._announced(key, { ok: false, error: error.message, stale: error.status === 404 && /channel/.test(error.message) }),
+    );
   }
 
-  unsubscribe(sub) {
-    if (sub.closed) return;
-    sub.closed = true;
+  _onHello(data) {
+    const restarted = this.boot !== null && this.boot !== data.boot;
+    this.boot       = data.boot;
+    this.open       = true;
 
-    const key = this.keys.get(sub.key);
-    if (!key || !key.subs.has(sub)) return;
-    key.subs.delete(sub);
-    if (key.subs.size) return;
-
-    this.keys.delete(sub.key);
-    if (this.open) api.post(`/api/stream/${this.channel}/unsubscribe`, { job_id: key.jobId, unit: key.unit }).catch(() => {});
-    if (!this.keys.size) this._disconnect();
+    this.keys.forEach((key) => {
+      if (restarted) key.lastId = -1;
+      this._announce(key);
+    });
   }
 
-  _connect() {
-    clearTimeout(this.retry);
-    this.retry = null;
-    this.source = new EventSource(`/api/stream?channel=${this.channel}`);
-    this.source.onmessage = (ev) => this._onMessage(ev);
-    this.source.onerror = () => this._onError();
+  _broadcast(data) {
+    this.keys.forEach((key) => key.deliver(data));
   }
 
   _onMessage(ev) {
-    let data;
-    try {
-      data = JSON.parse(ev.data);
-    } catch (e) {
-      return;
-    }
+    const data = StreamHub.parseFrame(ev.data);
+    if (!data) return;
 
     if (data.type === "hello") {
       this._onHello(data);
@@ -123,31 +120,39 @@ export class StreamHub {
     key.deliver(data);
   }
 
-  _onHello(data) {
-    const restarted = this.boot !== null && this.boot !== data.boot;
-    this.boot = data.boot;
-    this.open = true;
-
-    this.keys.forEach((key) => {
-      if (restarted) key.lastId = -1;
-      this._announce(key);
-    });
+  _dropSource() {
+    if (!this.source) return;
+    this.source.close();
+    this.source = null;
   }
 
-  _announce(key) {
-    api.post(`/api/stream/${this.channel}/subscribe`, { job_id: key.jobId, unit: key.unit, after: key.lastId }).then(
-      (res) => this._announced(key, res),
-      (error) => this._announced(key, { ok: false, error: error.message, stale: error.status === 404 && /channel/.test(error.message) }),
-    );
+  _disconnect() {
+    clearTimeout(this.retry);
+    this.retry = null;
+    this.open  = false;
+    this._dropSource();
   }
 
-  _announced(key, res) {
-    if (res.ok || res.stale || this.keys.get(StreamHub.keyOf(key.jobId, key.unit)) !== key) return;
-    key.deliver({ type: "unavailable", error: res.error || "subscription refused" });
+  unsubscribe(sub) {
+    if (sub.closed) return;
+    sub.closed = true;
+
+    const key = this.keys.get(sub.key);
+    if (!key || !key.subs.has(sub)) return;
+    key.subs.delete(sub);
+    if (key.subs.size) return;
+
+    this.keys.delete(sub.key);
+    if (this.open) api.post(`/api/stream/${this.channel}/unsubscribe`, { job_id: key.jobId, unit: key.unit }).catch((error) => { this.lastUnsubscribeError = error; });
+    if (!this.keys.size) this._disconnect();
   }
 
-  _broadcast(data) {
-    this.keys.forEach((key) => key.deliver(data));
+  _connect() {
+    clearTimeout(this.retry);
+    this.retry            = null;
+    this.source           = new EventSource(`/api/stream?channel=${this.channel}`);
+    this.source.onmessage = (ev) => this._onMessage(ev);
+    this.source.onerror   = () => this._onError();
   }
 
   _onError() {
@@ -168,16 +173,16 @@ export class StreamHub {
     }
   }
 
-  _disconnect() {
-    clearTimeout(this.retry);
-    this.retry = null;
-    this.open = false;
-    this._dropSource();
-  }
+  subscribe(jobId, unit, handler) {
+    const sub   = new StreamSubscription(this, jobId, unit, handler);
+    const fresh = !this.keys.has(sub.key);
+    if (fresh) this.keys.set(sub.key, new StreamKey(jobId, unit));
 
-  _dropSource() {
-    if (!this.source) return;
-    this.source.close();
-    this.source = null;
+    const key = this.keys.get(sub.key);
+    key.subs.add(sub);
+
+    if (!this.source) this._connect();
+    else if (this.open && fresh) this._announce(key);
+    return sub;
   }
 }

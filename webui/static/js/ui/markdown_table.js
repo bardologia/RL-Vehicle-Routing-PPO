@@ -15,16 +15,16 @@ export class MarkdownTable {
 
   static table(header, rows) {
     const numeric = header.map((_, column) => rows.length > 0 && rows.every((row) => /^-?[\d,.]+%?$/.test(row[column] || "")));
-    const head = header.map((cell, column) => `<th class="${numeric[column] ? "num" : ""}">${MarkdownTable.inline(cell)}</th>`).join("");
-    const body = rows.map((row) => `<tr>${header.map((_, column) => `<td class="${numeric[column] ? "num" : ""}">${MarkdownTable.inline(row[column] || "")}</td>`).join("")}</tr>`).join("");
+    const head    = header.map((cell, column) => `<th class="${numeric[column] ? "num" : ""}">${MarkdownTable.inline(cell)}</th>`).join("");
+    const body    = rows.map((row) => `<tr>${header.map((_, column) => `<td class="${numeric[column] ? "num" : ""}">${MarkdownTable.inline(row[column] || "")}</td>`).join("")}</tr>`).join("");
     return `<div class="dtable dtable--dense dtable--static"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   }
 
   static render(text) {
-    const lines = text.split("\n");
-    const out = [];
+    const lines   = text.split("\n");
+    const out     = [];
     let paragraph = [];
-    const flush = () => {
+    const flush   = () => {
       if (paragraph.length) out.push(`<p>${paragraph.map(MarkdownTable.inline).join(" ")}</p>`);
       paragraph = [];
     };
@@ -34,7 +34,7 @@ export class MarkdownTable {
       if (line.includes("|") && index + 1 < lines.length && MarkdownTable.isRule(lines[index + 1])) {
         flush();
         const header = MarkdownTable.cells(line);
-        const rows = [];
+        const rows   = [];
         index += 2;
         while (index < lines.length && lines[index].includes("|")) {
           rows.push(MarkdownTable.cells(lines[index]));

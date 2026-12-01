@@ -9,16 +9,16 @@ export class TileLogPanel {
   static ERROR_RE = /Traceback \(most recent call last\)|^\s*[\w.]*(?:Error|Exception|Interrupt)(?::|$)|\bERROR\b|\bCRITICAL\b|\bFAILED\b|CUDA out of memory|Segmentation fault|core dumped/;
 
   constructor(tile) {
-    this.tile = tile;
-    this.hits = [];
-    this.index = 0;
-    this.lines = [];
-    this.marks = [];
+    this.tile      = tile;
+    this.hits      = [];
+    this.index     = 0;
+    this.lines     = [];
+    this.marks     = [];
     this.markIndex = -1;
 
-    this.el = document.createElement("div");
+    this.el           = document.createElement("div");
     this.el.className = "console-tile__log";
-    this.el.hidden = true;
+    this.el.hidden    = true;
     this.el.innerHTML = `
       <div class="console-tile__loghead">
         <span class="console-tile__lognote" data-role="note"></span>
@@ -28,11 +28,11 @@ export class TileLogPanel {
       </div>
       <pre class="console-tile__logbody" data-role="body" tabindex="0"></pre>`;
 
-    this.note = this.el.querySelector("[data-role=note]");
-    this.search = this.el.querySelector("[data-role=search]");
+    this.note    = this.el.querySelector("[data-role=note]");
+    this.search  = this.el.querySelector("[data-role=search]");
     this.matches = this.el.querySelector("[data-role=matches]");
-    this.jump = this.el.querySelector("[data-role=jump]");
-    this.body = this.el.querySelector("[data-role=body]");
+    this.jump    = this.el.querySelector("[data-role=jump]");
+    this.body    = this.el.querySelector("[data-role=body]");
 
     this.jump.addEventListener("click", () => this.jumpError());
     this.el.querySelector("[data-role=reload]").addEventListener("click", () => this.load());
@@ -48,15 +48,64 @@ export class TileLogPanel {
     return !this.el.hidden;
   }
 
-  toggle() {
-    const showing = this.el.hidden;
+  fail(note) {
+    this.body.textContent    = "";
+    this.lines               = [];
+    this.note.textContent    = note;
+    this.jump.disabled       = true;
+    this.matches.textContent = "";
+  }
 
-    this.el.hidden = !showing;
-    this.tile.logBtn.setAttribute("aria-pressed", String(showing));
-    this.tile.showPanels();
+  nextMatch() {
+    if (!this.marks.length) return;
+    this.marks[this.markIndex].classList.remove("is-current");
+    this.markIndex = (this.markIndex + 1) % this.marks.length;
+    this.marks[this.markIndex].classList.add("is-current");
+    this.marks[this.markIndex].scrollIntoView({ block: "center" });
+  }
 
-    if (showing) this.load();
-    else this.tile.fit();
+  jumpError() {
+    if (!this.hits.length) return;
+    this.index = (this.index + 1) % this.hits.length;
+    this.hits[this.index].scrollIntoView({ block: "center" });
+  }
+
+  render() {
+    const query = this.search.value.trim();
+    const parts = [];
+    let count   = 0;
+
+    this.lines.forEach((line, row) => {
+      const error  = TileLogPanel.ERROR_RE.test(line);
+      const marked = query ? LogText.html(line, query) : { html: esc(line), count: 0 };
+      count += marked.count;
+      parts.push(`<span class="console-tile__logline${error ? " is-error" : ""}" data-row="${row}">${marked.html || " "}</span>`);
+    });
+
+    this.body.innerHTML      = parts.join("");
+    this.hits                = [...this.body.querySelectorAll(".is-error")];
+    this.marks               = [...this.body.querySelectorAll("mark")];
+    this.markIndex           = this.marks.length ? 0 : -1;
+    this.matches.textContent = query ? `${count} ${count === 1 ? "match" : "matches"}` : "";
+    this.marks.forEach((mark, index) => mark.classList.toggle("is-current", index === 0));
+  }
+
+  paint(data) {
+    this.lines = data.text.split("\n");
+    this.render();
+
+    const bits = [data.path, `${Math.round(data.size / 1024)} KB`];
+    if (data.truncated) bits.push(`last ${Math.round(data.shown / 1024)} KB shown`);
+    bits.push(this.hits.length ? `${this.hits.length} error lines` : "no error lines");
+
+    this.note.textContent = bits.join(" · ");
+    this.note.title       = data.path;
+    this.jump.disabled    = !this.hits.length;
+    this.index            = this.hits.length - 1;
+
+    if (this.marks.length) this.marks[0].scrollIntoView({ block: "center" });
+    else if (this.hits.length) this.hits[this.index].scrollIntoView({ block: "center" });
+    else this.body.scrollTop = this.body.scrollHeight;
   }
 
   async load() {
@@ -78,69 +127,20 @@ export class TileLogPanel {
     this.paint(data);
   }
 
-  fail(note) {
-    this.body.textContent = "";
-    this.lines = [];
-    this.note.textContent = note;
-    this.jump.disabled = true;
-    this.matches.textContent = "";
-  }
+  toggle() {
+    const showing = this.el.hidden;
 
-  paint(data) {
-    this.lines = data.text.split("\n");
-    this.render();
+    this.el.hidden = !showing;
+    this.tile.logBtn.setAttribute("aria-pressed", String(showing));
+    this.tile.showPanels();
 
-    const bits = [data.path, `${Math.round(data.size / 1024)} KB`];
-    if (data.truncated) bits.push(`last ${Math.round(data.shown / 1024)} KB shown`);
-    bits.push(this.hits.length ? `${this.hits.length} error lines` : "no error lines");
-
-    this.note.textContent = bits.join(" · ");
-    this.note.title = data.path;
-    this.jump.disabled = !this.hits.length;
-    this.index = this.hits.length - 1;
-
-    if (this.marks.length) this.marks[0].scrollIntoView({ block: "center" });
-    else if (this.hits.length) this.hits[this.index].scrollIntoView({ block: "center" });
-    else this.body.scrollTop = this.body.scrollHeight;
-  }
-
-  render() {
-    const query = this.search.value.trim();
-    const parts = [];
-    let count = 0;
-
-    this.lines.forEach((line, row) => {
-      const error = TileLogPanel.ERROR_RE.test(line);
-      const marked = query ? LogText.html(line, query) : { html: esc(line), count: 0 };
-      count += marked.count;
-      parts.push(`<span class="console-tile__logline${error ? " is-error" : ""}" data-row="${row}">${marked.html || " "}</span>`);
-    });
-
-    this.body.innerHTML = parts.join("");
-    this.hits = [...this.body.querySelectorAll(".is-error")];
-    this.marks = [...this.body.querySelectorAll("mark")];
-    this.markIndex = this.marks.length ? 0 : -1;
-    this.matches.textContent = query ? `${count} ${count === 1 ? "match" : "matches"}` : "";
-    this.marks.forEach((mark, index) => mark.classList.toggle("is-current", index === 0));
+    if (showing) this.load();
+    else this.tile.fit();
   }
 
   highlight(scroll) {
     this.render();
     if (scroll && this.marks.length) this.marks[0].scrollIntoView({ block: "center" });
-  }
-
-  nextMatch() {
-    if (!this.marks.length) return;
-    this.marks[this.markIndex].classList.remove("is-current");
-    this.markIndex = (this.markIndex + 1) % this.marks.length;
-    this.marks[this.markIndex].classList.add("is-current");
-    this.marks[this.markIndex].scrollIntoView({ block: "center" });
-  }
-
-  jumpError() {
-    if (!this.hits.length) return;
-    this.index = (this.index + 1) % this.hits.length;
-    this.hits[this.index].scrollIntoView({ block: "center" });
   }
 }
 
@@ -148,20 +148,20 @@ export class TerminalGauge {
   static PASSES = 3;
 
   constructor(options) {
-    this.host = document.createElement("div");
+    this.host           = document.createElement("div");
     this.host.className = "console-tile__out console-gauge";
     this.host.setAttribute("aria-hidden", "true");
     this.host.style.cssText = "position:absolute; left:-10000px; top:0; visibility:hidden; pointer-events:none;";
     document.body.appendChild(this.host);
 
     this.term = new Terminal({ ...options, cols: 2, rows: 2 });
-    this.fit = new FitAddon.FitAddon();
+    this.fit  = new FitAddon.FitAddon();
     this.term.loadAddon(this.fit);
     this.term.open(this.host);
   }
 
   propose(font, width, height) {
-    this.host.style.width = `${width}px`;
+    this.host.style.width  = `${width}px`;
     this.host.style.height = `${height}px`;
     if (this.term.options.fontSize !== font) this.term.options.fontSize = font;
 
@@ -177,70 +177,42 @@ export class TerminalGauge {
   }
 }
 
+const TERMINAL_CONFIG = Object.freeze({
+  cols:                 120,
+  rows:                 24,
+  scrollback:           10000,
+  fontFamily:           '"JetBrains Mono", "JetBrains Mono Log", ui-monospace, monospace',
+  fontSize:             12,
+  fontWeight:           600,
+  fontWeightBold:       800,
+  lineHeight:           1.25,
+  minimumContrastRatio: 7,
+  transparent:          "rgba(0, 0, 0, 0)",
+  selectionBackground:  "rgba(163, 192, 255, 0.28)",
+  brightGreen:          "#bbf7d0",
+  brightYellow:         "#fef08a",
+  brightMagenta:        "#f5d0fe",
+  brightCyan:           "#a5f3fc",
+});
+
 export class ConsoleTile {
   static LIVE_STATUSES = new Set(["pending", "running", "queued", "scheduled"]);
-  static CURVES = new Set(["train"]);
-  static MAX_COLS = 120;
-  static FONT_STEP = 0.25;
-
-  static terminalOptions() {
-    const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    return {
-      cols: 120,
-      rows: 24,
-      convertEol: true,
-      disableStdin: true,
-      cursorBlink: false,
-      cursorInactiveStyle: "none",
-      scrollback: 10000,
-      allowTransparency: true,
-      fontFamily: '"JetBrains Mono", "JetBrains Mono Log", ui-monospace, monospace',
-      fontSize: 12,
-      fontWeight: 600,
-      fontWeightBold: 800,
-      lineHeight: 1.25,
-      minimumContrastRatio: 7,
-      theme: {
-        background: "rgba(0, 0, 0, 0)",
-        foreground: token("--ink-dim"),
-        cursor: "rgba(0, 0, 0, 0)",
-        selectionBackground: "rgba(163, 192, 255, 0.28)",
-        black: token("--ink-hint"),
-        red: token("--fail"),
-        green: token("--pass"),
-        yellow: token("--warn"),
-        blue: token("--accent"),
-        magenta: token("--lane-joint"),
-        cyan: token("--live"),
-        white: token("--ink-dim"),
-        brightBlack: token("--ink-faint"),
-        brightRed: token("--fail-ink"),
-        brightGreen: "#bbf7d0",
-        brightYellow: "#fef08a",
-        brightBlue: token("--accent-deep"),
-        brightMagenta: "#f5d0fe",
-        brightCyan: "#a5f3fc",
-        brightWhite: token("--ink"),
-      },
-    };
-  }
-
-  static quantize(font) {
-    return Math.round(font / ConsoleTile.FONT_STEP) * ConsoleTile.FONT_STEP;
-  }
+  static CURVES        = new Set(["train"]);
+  static MAX_COLS      = TERMINAL_CONFIG.cols;
+  static FONT_STEP     = 0.25;
 
   constructor(job, manager, host) {
-    this.job = job;
-    this.manager = manager;
-    this.sub = null;
-    this.opened = false;
-    this.desc = job.description || "";
+    this.job        = job;
+    this.manager    = manager;
+    this.sub        = null;
+    this.opened     = false;
+    this.desc       = job.description || "";
     this.streamLost = false;
 
-    this.root = document.createElement("article");
-    this.root.className = "console-tile";
+    this.root             = document.createElement("article");
+    this.root.className   = "console-tile";
     this.root.dataset.job = job.job_id;
-    this.root.innerHTML = `
+    this.root.innerHTML   = `
       <header class="console-tile__bar">
         <span class="console-tile__name" title="${esc(job.command)}">${esc(job.script)}</span>
         <span class="console-tile__meta" data-role="meta"></span>
@@ -253,13 +225,13 @@ export class ConsoleTile {
         <button type="button" class="btn btn--sm" data-role="close">Close</button>
       </header>`;
 
-    this.metaEl = this.root.querySelector("[data-role=meta]");
-    this.stateEl = this.root.querySelector("[data-role=state]");
-    this.runBtn = this.root.querySelector("[data-role=run]");
+    this.metaEl    = this.root.querySelector("[data-role=meta]");
+    this.stateEl   = this.root.querySelector("[data-role=state]");
+    this.runBtn    = this.root.querySelector("[data-role=run]");
     this.curvesBtn = this.root.querySelector("[data-role=curves]");
-    this.logBtn = this.root.querySelector("[data-role=log]");
-    this.stopBtn = this.root.querySelector("[data-role=stop]");
-    this.retryBtn = this.root.querySelector("[data-role=retry]");
+    this.logBtn    = this.root.querySelector("[data-role=log]");
+    this.stopBtn   = this.root.querySelector("[data-role=stop]");
+    this.retryBtn  = this.root.querySelector("[data-role=retry]");
 
     this.metaEl.textContent = this.meta(this.baseMeta(job));
     if (this.desc) this.metaEl.title = this.desc;
@@ -269,13 +241,13 @@ export class ConsoleTile {
     this.retryBtn.addEventListener("click", () => this.manager.retry(this.job));
     this.root.querySelector("[data-role=close]").addEventListener("click", () => this.manager.close(this.job.job_id));
 
-    this.log = new TileLogPanel(this);
-    this.outEl = document.createElement("div");
+    this.log             = new TileLogPanel(this);
+    this.outEl           = document.createElement("div");
     this.outEl.className = "console-tile__out";
     this.root.append(this.log.el, this.outEl);
     host.appendChild(this.root);
 
-    this.term = new Terminal(ConsoleTile.terminalOptions());
+    this.term     = new Terminal(ConsoleTile.terminalOptions());
     this.fitAddon = new FitAddon.FitAddon();
     this.term.loadAddon(this.fitAddon);
 
@@ -287,12 +259,54 @@ export class ConsoleTile {
     this.connect();
   }
 
-  connect() {
-    this.sub = StreamHub.instance().subscribe(this.job.job_id, null, (data) => this.onEvent(data));
-  }
-
   get streamOpen() {
     return this.sub !== null && !this.sub.closed && StreamHub.instance().connected;
+  }
+
+  static terminalOptions() {
+    const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return {
+      cols:                 TERMINAL_CONFIG.cols,
+      rows:                 TERMINAL_CONFIG.rows,
+      convertEol:           true,
+      disableStdin:         true,
+      cursorBlink:          false,
+      cursorInactiveStyle:  "none",
+      scrollback:           TERMINAL_CONFIG.scrollback,
+      allowTransparency:    true,
+      fontFamily:           TERMINAL_CONFIG.fontFamily,
+      fontSize:             TERMINAL_CONFIG.fontSize,
+      fontWeight:           TERMINAL_CONFIG.fontWeight,
+      fontWeightBold:       TERMINAL_CONFIG.fontWeightBold,
+      lineHeight:           TERMINAL_CONFIG.lineHeight,
+      minimumContrastRatio: TERMINAL_CONFIG.minimumContrastRatio,
+      theme: {
+        background:          TERMINAL_CONFIG.transparent,
+        foreground:          token("--ink-dim"),
+        cursor:              TERMINAL_CONFIG.transparent,
+        selectionBackground: TERMINAL_CONFIG.selectionBackground,
+        black:               token("--ink-hint"),
+        red:                 token("--fail"),
+        green:               token("--pass"),
+        yellow:              token("--warn"),
+        blue:                token("--accent"),
+        magenta:             token("--lane-joint"),
+        cyan:                token("--live"),
+        white:               token("--ink-dim"),
+        brightBlack:         token("--ink-faint"),
+        brightRed:           token("--fail-ink"),
+        brightGreen:         TERMINAL_CONFIG.brightGreen,
+        brightYellow:        TERMINAL_CONFIG.brightYellow,
+        brightBlue:          token("--accent-deep"),
+        brightMagenta:       TERMINAL_CONFIG.brightMagenta,
+        brightCyan:          TERMINAL_CONFIG.brightCyan,
+        brightWhite:         token("--ink"),
+      },
+    };
+  }
+
+  static quantize(font) {
+    return Math.round(font / ConsoleTile.FONT_STEP) * ConsoleTile.FONT_STEP;
   }
 
   disconnect() {
@@ -301,68 +315,10 @@ export class ConsoleTile {
     this.sub = null;
   }
 
-  linkEvent(data) {
-    if (data.type === "link") {
-      if (data.state === "lost" && !this.streamLost) {
-        this.streamLost = true;
-        this.note("live stream interrupted, reconnecting; the job list keeps the status current meanwhile", "33");
-      }
-      return true;
-    }
-    if (data.type === "truncated") {
-      this.note(`stream truncated: ${data.dropped} event(s) dropped, this page could not keep up; the on-disk log is complete`, "31");
-      return true;
-    }
-    return false;
-  }
-
-  onEvent(data) {
-    if (this.linkEvent(data)) return;
-    this.streamLost = false;
-
-    if (data.type === "unavailable") {
-      this.note(`live stream unavailable: ${data.error}`, "33");
-      this.disconnect();
-    } else if (data.type === "chunk") {
-      this.term.write(data.data);
-    } else if (data.type === "line") {
-      this.term.writeln(data.text);
-    } else if (data.type === "status") {
-      this.onStatus(data);
-    } else if (data.type === "end") {
-      this.disconnect();
-    }
-  }
-
-  onStatus(data) {
-    if (data.status === "running") {
-      this.note(this.runNote(data), data.adopted && !data.log ? "33" : "36");
-      this.metaEl.textContent = this.meta(data.adopted ? `pid ${data.pid} · adopted` : data.detached ? `pid ${data.pid} · detached` : `pid ${data.pid}`);
-      if (data.log) {
-        this.job.log_path = data.log;
-        this.logBtn.hidden = false;
-      }
-      this.setStatus("running");
-    } else if (data.status === "scheduled") {
-      this.note(`scheduled to run after ${data.after || "the current job"}`, "33");
-    } else if (data.status === "queued") {
-      this.note(`queued at position ${data.position} · ${this.queueBlocker(data.blocker)}`, "33");
-      this.setStatus("queued");
-    } else if (data.status === "cancelled") {
-      this.note("cancelled before start", "33");
-      this.setStatus("cancelled");
-      this.manager.refresh();
-    } else {
-      this.note(`process ${data.status} (exit ${data.code})`, data.code === 0 ? "36" : "31");
-      this.setStatus(data.status);
-      this.manager.refresh();
-    }
-  }
-
   queueBlocker(blocker) {
     if (!blocker) return "starts when the previous job ends";
     const what = blocker.adopted ? "adopted process" : "job";
-    const pid = blocker.pid ? ` (pid ${blocker.pid})` : "";
+    const pid  = blocker.pid ? ` (pid ${blocker.pid})` : "";
     return `held by ${what} ${blocker.script}${pid} · starts when it ends`;
   }
 
@@ -397,39 +353,97 @@ export class ConsoleTile {
     this.term.write(`\r\n\x1b[2;${color}m${text}\x1b[0m\r\n`);
   }
 
-  setStatus(status) {
-    this.job.status = status;
-    const word = status === "failed" && this.job.stopped ? "stopped" : status;
-    this.stateEl.innerHTML = statusChip(word);
-    this.root.dataset.status = status;
-    this.stopBtn.textContent = status === "scheduled" || status === "queued" ? "Cancel" : "Stop";
-    this.stopBtn.disabled = !["running", "scheduled", "queued", "pending"].includes(status);
-    this.retryBtn.hidden = ConsoleTile.LIVE_STATUSES.has(status) || status === "untracked";
-    this.showRun();
+  linkEvent(data) {
+    if (data.type === "link") {
+      if (data.state === "lost" && !this.streamLost) {
+        this.streamLost = true;
+        this.note("live stream interrupted, reconnecting; the job list keeps the status current meanwhile", "33");
+      }
+      return true;
+    }
+    if (data.type === "truncated") {
+      this.note(`stream truncated: ${data.dropped} event(s) dropped, this page could not keep up; the on-disk log is complete`, "31");
+      return true;
+    }
+    return false;
   }
 
   showRun() {
-    const run = this.job.overrides ? this.job.overrides["io.run_name"] : null;
-    const shown = this.job.status === "finished" && Boolean(run) && this.manager.runNames.has(run);
+    const run          = this.job.overrides ? this.job.overrides["io.run_name"] : null;
+    const shown        = this.job.status === "finished" && Boolean(run) && this.manager.runNames.has(run);
     this.runBtn.hidden = !shown;
     if (shown) this.runBtn.href = `#/runs/${encodeURIComponent(run)}/summary`;
-    const curves = ConsoleTile.CURVES.has(this.job.script) && Boolean(run) && this.manager.runNames.has(run);
+    const curves          = ConsoleTile.CURVES.has(this.job.script) && Boolean(run) && this.manager.runNames.has(run);
     this.curvesBtn.hidden = !curves;
     if (curves) this.curvesBtn.href = `#/runs/${encodeURIComponent(run)}/curves`;
   }
 
+  setStatus(status) {
+    this.job.status          = status;
+    const word               = status === "failed" && this.job.stopped ? "stopped" : status;
+    this.stateEl.innerHTML   = statusChip(word);
+    this.root.dataset.status = status;
+    this.stopBtn.textContent = status === "scheduled" || status === "queued" ? "Cancel" : "Stop";
+    this.stopBtn.disabled    = !["running", "scheduled", "queued", "pending"].includes(status);
+    this.retryBtn.hidden     = ConsoleTile.LIVE_STATUSES.has(status) || status === "untracked";
+    this.showRun();
+  }
+
+  onStatus(data) {
+    if (data.status === "running") {
+      this.note(this.runNote(data), data.adopted && !data.log ? "33" : "36");
+      this.metaEl.textContent = this.meta(data.adopted ? `pid ${data.pid} · adopted` : data.detached ? `pid ${data.pid} · detached` : `pid ${data.pid}`);
+      if (data.log) {
+        this.job.log_path  = data.log;
+        this.logBtn.hidden = false;
+      }
+      this.setStatus("running");
+    } else if (data.status === "scheduled") {
+      this.note(`scheduled to run after ${data.after || "the current job"}`, "33");
+    } else if (data.status === "queued") {
+      this.note(`queued at position ${data.position} · ${this.queueBlocker(data.blocker)}`, "33");
+      this.setStatus("queued");
+    } else if (data.status === "cancelled") {
+      this.note("cancelled before start", "33");
+      this.setStatus("cancelled");
+      this.manager.refresh();
+    } else {
+      this.note(`process ${data.status} (exit ${data.code})`, data.code === 0 ? "36" : "31");
+      this.setStatus(data.status);
+      this.manager.refresh();
+    }
+  }
+
+  onEvent(data) {
+    if (this.linkEvent(data)) return;
+    this.streamLost = false;
+
+    if (data.type === "unavailable") {
+      this.note(`live stream unavailable: ${data.error}`, "33");
+      this.disconnect();
+    } else if (data.type === "chunk") {
+      this.term.write(data.data);
+    } else if (data.type === "line") {
+      this.term.writeln(data.text);
+    } else if (data.type === "status") {
+      this.onStatus(data);
+    } else if (data.type === "end") {
+      this.disconnect();
+    }
+  }
+
   syncFromList(job) {
     if (job.pid && job.pid !== this.job.pid) {
-      this.job.pid = job.pid;
+      this.job.pid            = job.pid;
       this.metaEl.textContent = this.meta(this.baseMeta(job));
     }
     if (job.description && job.description !== this.desc) {
-      this.desc = job.description;
+      this.desc               = job.description;
       this.metaEl.textContent = this.meta(this.baseMeta(job));
-      this.metaEl.title = this.desc;
+      this.metaEl.title       = this.desc;
     }
     if (job.log_path && !this.job.log_path) {
-      this.job.log_path = job.log_path;
+      this.job.log_path  = job.log_path;
       this.logBtn.hidden = false;
     }
     if (Boolean(job.stopped) !== Boolean(this.job.stopped)) {
@@ -455,19 +469,14 @@ export class ConsoleTile {
     this.outEl.hidden = this.log.showing;
   }
 
-  fit() {
-    if (this.log.showing) return;
-    this.fitInto(this.term, this.fitAddon, this.outEl);
-  }
-
   fitInto(term, fitAddon, host) {
     const w = host.clientWidth;
     const h = host.clientHeight;
     if (!w || !h) return;
 
     const gauge = this.manager.gauge;
-    let font = ConsoleTile.quantize(Math.max(8, Math.min(16, (w - 16) / 72)));
-    let dims = gauge.propose(font, w, h);
+    let font    = ConsoleTile.quantize(Math.max(8, Math.min(16, (w - 16) / 72)));
+    let dims    = gauge.propose(font, w, h);
     if (dims && dims.cols && dims.cols < ConsoleTile.MAX_COLS) {
       font = ConsoleTile.quantize(Math.max(7, (font * dims.cols) / ConsoleTile.MAX_COLS));
       dims = gauge.propose(font, w, h);
@@ -487,10 +496,19 @@ export class ConsoleTile {
     term.scrollToBottom();
   }
 
+  fit() {
+    if (this.log.showing) return;
+    this.fitInto(this.term, this.fitAddon, this.outEl);
+  }
+
   dispose() {
     this.resizer.disconnect();
     this.disconnect();
     this.term.dispose();
     this.root.remove();
+  }
+
+  connect() {
+    this.sub = StreamHub.instance().subscribe(this.job.job_id, null, (data) => this.onEvent(data));
   }
 }

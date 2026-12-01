@@ -27,13 +27,13 @@ export class RouteTable {
     });
   }
 
+  setIsolated(vehicleId) {
+    this.table.setSelected(vehicleId);
+  }
+
   render(vehicles, routes, shiftSeconds, isolated) {
     this.table.setRows(PlanStats.vehicleRows(vehicles, routes, shiftSeconds));
     this.table.setSelected(isolated);
-  }
-
-  setIsolated(vehicleId) {
-    this.table.setSelected(vehicleId);
   }
 }
 
@@ -59,7 +59,7 @@ export class JobTable {
   rows(trace, frame) {
     return trace.jobs.map((job) => {
       const status = trace.status(frame, job.id);
-      const step = trace.sequential && job.id <= frame.index ? trace.steps[job.id] : null;
+      const step   = trace.sequential && job.id <= frame.index ? trace.steps[job.id] : null;
       return {
         job_id: job.id,
         service_s: job.service,
@@ -87,8 +87,8 @@ export class AssignmentMatrix {
 
   static html(rows, jobs, agentCell) {
     const joint = rows.find((row) => row.joint);
-    const head = jobs.map((job) => `<th class="num">${job.id}</th>`).join("");
-    const body = rows.map((row) => `<tr data-lane="${row.key}"><th>${agentCell(row.key)}</th>${row.assignment.map((vehicle, index) => AssignmentMatrix.cell(vehicle, joint && !row.joint ? joint.assignment[index] : null)).join("")}</tr>`).join("");
+    const head  = jobs.map((job) => `<th class="num">${job.id}</th>`).join("");
+    const body  = rows.map((row) => `<tr data-lane="${row.key}"><th>${agentCell(row.key)}</th>${row.assignment.map((vehicle, index) => AssignmentMatrix.cell(vehicle, joint && !row.joint ? joint.assignment[index] : null)).join("")}</tr>`).join("");
     return `<div class="amx dtable dtable--dense dtable--static"><table><thead><tr><th>Vehicle per job</th>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   }
 }

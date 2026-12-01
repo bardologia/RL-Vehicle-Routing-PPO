@@ -28,25 +28,33 @@ const TABS = [
 ];
 
 const QUIET_VIEWS = ["episode", "lab"];
-const DOCKER = 'sg docker -c "docker compose up -d"';
+const DOCKER      = 'sg docker -c "docker compose up -d"';
+const APP_TIMING  = Object.freeze({
+  bootFadeMs: 300,
+  pollMs:     15000,
+});
 
 class App {
   constructor() {
-    this.api = api;
-    this.keys = keys;
-    this.views = {};
-    this.sections = {};
-    this.active = null;
-    this.health = null;
+    this.api             = api;
+    this.keys            = keys;
+    this.views           = {};
+    this.sections        = {};
+    this.active          = null;
+    this.health          = null;
     this.healthListeners = [];
-    this.jobs = null;
-    this.jobListeners = [];
-    this.toast = new Toast(document.getElementById("toast"));
-    this.backdrop = new BackdropOrb(document.getElementById("bg-orb"));
+    this.jobs            = null;
+    this.jobListeners    = [];
+    this.toast           = new Toast(document.getElementById("toast"));
+    this.backdrop        = new BackdropOrb(document.getElementById("bg-orb"));
   }
 
   get context() {
     return Store.read("context", { run: null, seed: null });
+  }
+
+  get servicesUp() {
+    return Boolean(this.health && this.health.osrm && this.health.vroom);
   }
 
   setContext(run, seed) {
@@ -56,7 +64,7 @@ class App {
   bindHints() {
     let hinting = false;
     document.body.addEventListener("pointermove", (event) => {
-      const found = event.target instanceof Element ? event.target.closest("[data-hint]") : null;
+      const found  = event.target instanceof Element ? event.target.closest("[data-hint]") : null;
       const target = found && found.getAttribute("aria-expanded") !== "true" ? found : null;
       if (target) {
         tooltip.show(Tooltip.text(target.dataset.hintTitle ? esc(target.dataset.hintTitle) : "", esc(target.dataset.hint)), event.clientX, event.clientY);
@@ -79,48 +87,11 @@ class App {
     probe.remove();
   }
 
-  mount() {
-    this.measureScrollbar();
-    FigureState.watch(document.body);
-    const tabs = document.getElementById("tabs");
-    const holder = document.getElementById("views");
-    TABS.forEach((tab, index) => {
-      tabs.appendChild(el(`<a href="#/${tab.key}" data-tab="${tab.key}" title="Key ${index + 1}">${tab.label}</a>`));
-      const section = el(`<section class="view${tab.fixed ? " view--fixed" : ""}" data-view="${tab.key}" aria-label="${tab.label}"></section>`);
-      holder.appendChild(section);
-      this.sections[tab.key] = section;
-      this.views[tab.key] = new tab.view(this, section);
-      keys.bindGlobal(String(index + 1), `Open ${tab.label}`, () => this.router.go(`#/${tab.key}`));
-    });
-    this.tabBar = el(`<span class="topbar__bar is-instant" aria-hidden="true"></span>`);
-    tabs.appendChild(this.tabBar);
-    window.addEventListener("resize", () => this.placeTabBar(true));
-    document.fonts.ready.then(() => this.placeTabBar(true));
-
-    this.keySheet = new KeySheet(document.getElementById("keysheet"), keys, () => TABS.find((tab) => tab.key === this.active).label);
-    document.getElementById("keys-toggle").addEventListener("click", () => this.keySheet.toggle());
-    this.serviceNode = document.getElementById("svc");
-    this.serviceNode.addEventListener("click", () => this.toggleServices());
-    this.bindHints();
-    keys.bindGlobal("?", "Show this key list", () => this.keySheet.toggle());
-    keys.bindGlobal("/", "Focus the search of the current view", () => {
-      const view = this.views[this.active];
-      if (!view.focusSearch) return false;
-      view.focusSearch();
-      return true;
-    });
-    keys.bindGlobal("Escape", "Leave a search box, close the key list", () => {
-      if (!(document.activeElement instanceof HTMLElement) || !document.activeElement.matches("input[type=search]")) return false;
-      document.activeElement.blur();
-      return true;
-    });
-  }
-
   placeTabBar(instant) {
     const link = document.querySelector('#tabs a[aria-current="page"]');
     if (!link) return;
     this.tabBar.classList.toggle("is-instant", Boolean(instant));
-    this.tabBar.style.width = `${link.offsetWidth}px`;
+    this.tabBar.style.width     = `${link.offsetWidth}px`;
     this.tabBar.style.transform = `translateX(${link.offsetLeft}px)`;
   }
 
@@ -128,7 +99,7 @@ class App {
     const boot = document.getElementById("boot");
     if (!boot) return;
     boot.classList.add("is-done");
-    setTimeout(() => boot.remove(), 300);
+    setTimeout(() => boot.remove(), APP_TIMING.bootFadeMs);
   }
 
   onHealth(listener) {
@@ -136,8 +107,42 @@ class App {
     if (this.health) listener(this.health);
   }
 
-  get servicesUp() {
-    return Boolean(this.health && this.health.osrm && this.health.vroom);
+  serviceWord() {
+    const health = this.health;
+    if (health.unreachable) return "Backend unreachable";
+    if (!health.osrm && !health.vroom) return "OSRM and VROOM down";
+    if (!health.osrm) return "OSRM down";
+    if (!health.vroom) return "VROOM down";
+    return "services";
+  }
+
+  serviceState() {
+    const health = this.health || { osrm: false, vroom: false, unreachable: false };
+    return { osrm: Boolean(health.osrm), vroom: Boolean(health.vroom), reachable: !health.unreachable };
+  }
+
+  servicesBody() {
+    const health = this.health || { osrm: false, vroom: false, osrm_url: "", vroom_url: "" };
+    const down   = !health.osrm || !health.vroom;
+    const row    = (name, key) => `<b>${name}</b><span>${esc(health[`${key}_url`] || "")}</span>${statusChip(health[key] ? "UP" : "DOWN")}`;
+    return `
+      <div class="svcpop__rows">${row("OSRM", "osrm")}${row("VROOM", "vroom")}</div>
+      ${health.unreachable ? `<p class="svcpop__text">The console backend did not answer.</p>` : ""}
+      <p class="svcpop__text">${down ? "Recording agents in Episode and the Lab is disabled. Start the services from the repository root:" : "Recording agents in Episode and the Lab needs both routing services. Started from the repository root with:"}</p>
+      <code class="svcpop__cmd">${esc(DOCKER)}</code>`;
+  }
+
+  renderServices() {
+    const down = !this.servicesUp;
+    this.serviceNode.classList.remove("is-pending");
+    this.serviceNode.classList.toggle("is-down", down);
+    this.serviceNode.querySelector("span").textContent = this.serviceWord();
+    if (!Popover.isOpenFor(this.serviceNode)) return;
+    const node = Popover.current.node;
+    node.querySelector(".svcpop__body").innerHTML = this.servicesBody();
+    const figure = node.querySelector("hairline-figure");
+    const state  = this.serviceState();
+    if (JSON.stringify(figure.state) !== JSON.stringify(state)) figure.state = state;
   }
 
   async pollHealth() {
@@ -150,44 +155,6 @@ class App {
     this.health = health;
     this.renderServices();
     for (const listener of this.healthListeners) listener(health);
-  }
-
-  serviceWord() {
-    const health = this.health;
-    if (health.unreachable) return "Backend unreachable";
-    if (!health.osrm && !health.vroom) return "OSRM and VROOM down";
-    if (!health.osrm) return "OSRM down";
-    if (!health.vroom) return "VROOM down";
-    return "services";
-  }
-
-  renderServices() {
-    const down = !this.servicesUp;
-    this.serviceNode.classList.remove("is-pending");
-    this.serviceNode.classList.toggle("is-down", down);
-    this.serviceNode.querySelector("span").textContent = this.serviceWord();
-    if (!Popover.isOpenFor(this.serviceNode)) return;
-    const node = Popover.current.node;
-    node.querySelector(".svcpop__body").innerHTML = this.servicesBody();
-    const figure = node.querySelector("hairline-figure");
-    const state = this.serviceState();
-    if (JSON.stringify(figure.state) !== JSON.stringify(state)) figure.state = state;
-  }
-
-  serviceState() {
-    const health = this.health || { osrm: false, vroom: false, unreachable: false };
-    return { osrm: Boolean(health.osrm), vroom: Boolean(health.vroom), reachable: !health.unreachable };
-  }
-
-  servicesBody() {
-    const health = this.health || { osrm: false, vroom: false, osrm_url: "", vroom_url: "" };
-    const down = !health.osrm || !health.vroom;
-    const row = (name, key) => `<b>${name}</b><span>${esc(health[`${key}_url`] || "")}</span>${statusChip(health[key] ? "UP" : "DOWN")}`;
-    return `
-      <div class="svcpop__rows">${row("OSRM", "osrm")}${row("VROOM", "vroom")}</div>
-      ${health.unreachable ? `<p class="svcpop__text">The console backend did not answer.</p>` : ""}
-      <p class="svcpop__text">${down ? "Recording agents in Episode and the Lab is disabled. Start the services from the repository root:" : "Recording agents in Episode and the Lab needs both routing services. Started from the repository root with:"}</p>
-      <code class="svcpop__cmd">${esc(DOCKER)}</code>`;
   }
 
   servicesHtml() {
@@ -238,13 +205,50 @@ class App {
     this.views[tab].enter(parts, query);
   }
 
+  mount() {
+    this.measureScrollbar();
+    FigureState.watch(document.body);
+    const tabs   = document.getElementById("tabs");
+    const holder = document.getElementById("views");
+    TABS.forEach((tab, index) => {
+      tabs.appendChild(el(`<a href="#/${tab.key}" data-tab="${tab.key}" title="Key ${index + 1}">${tab.label}</a>`));
+      const section = el(`<section class="view${tab.fixed ? " view--fixed" : ""}" data-view="${tab.key}" aria-label="${tab.label}"></section>`);
+      holder.appendChild(section);
+      this.sections[tab.key] = section;
+      this.views[tab.key] = new tab.view(this, section);
+      keys.bindGlobal(String(index + 1), `Open ${tab.label}`, () => this.router.go(`#/${tab.key}`));
+    });
+    this.tabBar = el(`<span class="topbar__bar is-instant" aria-hidden="true"></span>`);
+    tabs.appendChild(this.tabBar);
+    window.addEventListener("resize", () => this.placeTabBar(true));
+    document.fonts.ready.then(() => this.placeTabBar(true));
+
+    this.keySheet = new KeySheet(document.getElementById("keysheet"), keys, () => TABS.find((tab) => tab.key === this.active).label);
+    document.getElementById("keys-toggle").addEventListener("click", () => this.keySheet.toggle());
+    this.serviceNode = document.getElementById("svc");
+    this.serviceNode.addEventListener("click", () => this.toggleServices());
+    this.bindHints();
+    keys.bindGlobal("?", "Show this key list", () => this.keySheet.toggle());
+    keys.bindGlobal("/", "Focus the search of the current view", () => {
+      const view = this.views[this.active];
+      if (!view.focusSearch) return false;
+      view.focusSearch();
+      return true;
+    });
+    keys.bindGlobal("Escape", "Leave a search box, close the key list", () => {
+      if (!(document.activeElement instanceof HTMLElement) || !document.activeElement.matches("input[type=search]")) return false;
+      document.activeElement.blur();
+      return true;
+    });
+  }
+
   start() {
     this.mount();
     this.router = new Router(TABS.map((tab) => tab.key), (route) => this.route(route));
     this.pollHealth();
     this.pollJobs();
-    setInterval(() => this.pollHealth(), 15000);
-    setInterval(() => this.pollJobs(), 15000);
+    setInterval(() => this.pollHealth(), APP_TIMING.pollMs);
+    setInterval(() => this.pollJobs(), APP_TIMING.pollMs);
     this.router.sync();
   }
 }

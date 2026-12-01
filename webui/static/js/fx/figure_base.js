@@ -1,16 +1,6 @@
 "use strict";
 
 class HairlineGeometry {
-  static roundedSector(theta, half, radius, apex, roundApex, roundRim, steps) {
-    const points = [[apex * Math.cos(theta), apex * Math.sin(theta)]];
-    for (let k = 0; k <= steps; k++) {
-      const phi = theta - half + (2 * half * k) / steps;
-      points.push([radius * Math.cos(phi), radius * Math.sin(phi)]);
-    }
-    const radii = points.map((_, i) => (i === 0 ? roundApex : i === 1 || i === points.length - 1 ? roundRim : 0));
-    return HairlineGeometry.samples(HL.fillet(points, radii, 4));
-  }
-
   static backPlate(P, x0, x1, height, y, thick) {
     const arc  = 5;
     const face = HL.fillet([[x1, 0], [x1, height], [x0, height], [x0, 0]], [0.6, 4, 4, 0.6], arc);
@@ -45,6 +35,16 @@ class HairlineGeometry {
     });
   }
 
+  static roundedSector(theta, half, radius, apex, roundApex, roundRim, steps) {
+    const points = [[apex * Math.cos(theta), apex * Math.sin(theta)]];
+    for (let k = 0; k <= steps; k++) {
+      const phi = theta - half + (2 * half * k) / steps;
+      points.push([radius * Math.cos(phi), radius * Math.sin(phi)]);
+    }
+    const radii = points.map((_, i) => (i === 0 ? roundApex : i === 1 || i === points.length - 1 ? roundRim : 0));
+    return HairlineGeometry.samples(HL.fillet(points, radii, 4));
+  }
+
   static inside(hull, p) {
     let sign = 0;
     for (let i = 0; i < hull.length; i++) {
@@ -67,6 +67,16 @@ class HairlineFigureBase {
   static held     = false;
   static live     = new Set();
 
+  constructor(svg, amount, scale) {
+    this.amount = amount;
+    this.chosen = null;
+    this.C      = HL.Cam(45, 0.5, scale);
+    this.g      = HL.mk("g", {}, svg);
+    this.paced  = -Infinity;
+    this.owed   = 0;
+    this.parked = false;
+  }
+
   static busy(on) {
     HairlineFigureBase.frameMs = on ? HairlineFigureBase.FRAME_MS.busy : HairlineFigureBase.FRAME_MS.calm;
   }
@@ -78,16 +88,6 @@ class HairlineFigureBase {
     for (const fn of [...FxMotion.listeners]) fn(window.REDUCED_MOTION);
     if (on) return;
     for (const figure of HairlineFigureBase.live) figure.loop.wake();
-  }
-
-  constructor(svg, amount, scale) {
-    this.amount = amount;
-    this.chosen = null;
-    this.C      = HL.Cam(45, 0.5, scale);
-    this.g      = HL.mk("g", {}, svg);
-    this.paced  = -Infinity;
-    this.owed   = 0;
-    this.parked = false;
   }
 
   static nearest(values, target) {
@@ -147,17 +147,6 @@ class HairlineFigureBase {
     return () => io.disconnect();
   }
 
-  _start(stage, svg) {
-    this.bag  = HL.disposer();
-    this.loop = HL.register(stage, (dt, now) => this._pace(dt, now));
-    this.bag.add(this.loop.unregister);
-    this.bag.add(this._watch(stage));
-    this.bag.add(HL.pointer(stage, { move: (p) => this._move(p), leave: () => this._leave() }));
-    this.bag.add(() => svg.replaceChildren());
-    HairlineFigureBase.live.add(this);
-    this.bag.add(() => HairlineFigureBase.live.delete(this));
-  }
-
   _advance(items, now) {
     let moving = false;
     for (const item of items) {
@@ -170,14 +159,25 @@ class HairlineFigureBase {
     return moving;
   }
 
-  _leave() {
-    this._choose(null);
-  }
-
   _choose(key) {
     if (key === this.chosen) return;
     this.chosen = key;
     this._retarget(performance.now());
+  }
+
+  _leave() {
+    this._choose(null);
+  }
+
+  _start(stage, svg) {
+    this.bag  = HL.disposer();
+    this.loop = HL.register(stage, (dt, now) => this._pace(dt, now));
+    this.bag.add(this.loop.unregister);
+    this.bag.add(this._watch(stage));
+    this.bag.add(HL.pointer(stage, { move: (p) => this._move(p), leave: () => this._leave() }));
+    this.bag.add(() => svg.replaceChildren());
+    HairlineFigureBase.live.add(this);
+    this.bag.add(() => HairlineFigureBase.live.delete(this));
   }
 
   set(value) {

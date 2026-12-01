@@ -270,11 +270,11 @@ let failed = 0;
 for (const [name, run] of Object.entries(tests)) {
   try {
     await run();
-    console.log(`ok   ${name}`);
+    process.stdout.write(`ok   ${name}\n`);
   } catch (error) {
     failed += 1;
-    console.log(`FAIL ${name}\n     ${error.message}`);
+    process.stdout.write(`FAIL ${name}\n     ${error.message}\n`);
   }
 }
-console.log(failed ? `${failed} failing` : `all ${Object.keys(tests).length} passing`);
+process.stdout.write(failed ? `${failed} failing\n` : `all ${Object.keys(tests).length} passing\n`);
 process.exit(failed ? 1 : 0);

@@ -9,6 +9,14 @@ import { ActivityTimeline, HeatmapCalendar, SERIES, Spark, TimeStrip } from "./t
 
 const DOCKER = 'sg docker -c "docker compose up -d"';
 
+const BOARD_CONFIG = Object.freeze({
+  logLimit:             150,
+  logBottomThresholdPx: 40,
+  hourSeconds:          3600,
+  minuteSeconds:        60,
+  nukeFlashMs:          2400,
+});
+
 export class ByteFormat {
   static gb(bytes) {
     return (bytes / 1073741824).toFixed(1);
@@ -139,7 +147,7 @@ export class BoardMarkup {
       </article>`).join("");
     const empty = `<div class="sb-empty">${esc(sys.gpus_known ? "No CUDA devices are visible to the backend." : "nvidia-smi is not answering, GPU occupancy is unknown.")}</div>`;
     const shelf = sys.gpus.length % 2 === 1 ? `<div class="gcard gcard--shelf">${BoardMarkup.figure("gpus", 'data-role="gpu-shelf"', "gcard__shelf")}</div>` : "";
-    const info = infoText("Read from nvidia-smi every second. The dial shows utilisation, the strip the last 72 s of utilisation and VRAM, the meters temperature and power draw, the second strip the last hour from the telemetry log.", "The holder names the users with processes on the device; console jobs count as yours.");
+    const info  = infoText("Read from nvidia-smi every second. The dial shows utilisation, the strip the last 72 s of utilisation and VRAM, the meters temperature and power draw, the second strip the last hour from the telemetry log.", "The holder names the users with processes on the device; console jobs count as yours.");
     return `
       <section class="panel span-8 sb-card sb-card--gpus" aria-label="CUDA devices">
         ${panelHead("CUDA devices", { note: plural(sys.gpus.length, "device"), info })}
@@ -304,23 +312,23 @@ export class StatusBoard {
   static CADENCE = { jobs: 5000, log: 5000, hostHour: 30000, activity: 60000, host: 60000, heatmap: 300000 };
 
   constructor(app, host, head) {
-    this.app = app;
-    this.host = host;
-    this.head = head;
-    this.nodes = {};
-    this.built = false;
-    this.gpuCount = -1;
-    this.gpuEls = [];
-    this.cpuDial = null;
-    this.timers = [];
-    this.polling = false;
-    this.ranges = { activity: "day", host: "day" };
-    this.states = { activity: null, host: null, heat: null, hostHour: {} };
-    this.server = null;
-    this.politeness = null;
-    this.down = false;
+    this.app            = app;
+    this.host           = host;
+    this.head           = head;
+    this.nodes          = {};
+    this.built          = false;
+    this.gpuCount       = -1;
+    this.gpuEls         = [];
+    this.cpuDial        = null;
+    this.timers         = [];
+    this.polling        = false;
+    this.ranges         = { activity: "day", host: "day" };
+    this.states         = { activity: null, host: null, heat: null, hostHour: {} };
+    this.server         = null;
+    this.politeness     = null;
+    this.down           = false;
     this.healthListener = (health) => this.renderServices(health);
-    this.resizer = new ResizeObserver(() => this.redrawCharts());
+    this.resizer        = new ResizeObserver(() => this.redrawCharts());
   }
 
   node(role) {
@@ -339,69 +347,15 @@ export class StatusBoard {
     target.classList.toggle("is-hot", pct >= 90);
   }
 
-  async poll() {
-    if (this.down || this.polling) return;
-    this.polling = true;
-    let sys;
-    try {
-      sys = await api.get("/api/system");
-    } catch (error) {
-      this.polling = false;
-      this.head.dateline.textContent = `backend unreachable: ${error.message}`;
-      return;
-    }
-    this.polling = false;
-    if (!this.built || sys.gpus.length !== this.gpuCount) this.build(sys);
-    this.update(sys);
-  }
-
   disposeGauges() {
     for (const card of this.gpuEls) [card.dial, card.temp, card.power, card.vseg].forEach((gauge) => gauge.dispose());
     if (this.cpuDial) this.cpuDial.dispose();
-    this.gpuEls = [];
+    this.gpuEls  = [];
     this.cpuDial = null;
   }
 
-  build(sys) {
-    this.disposeGauges();
-    this.built = true;
-    this.gpuCount = sys.gpus.length;
-    this.histMax = sys.history.max_samples;
-    this.host.innerHTML = BoardMarkup.board(sys, this.ranges);
-    this.resizer.disconnect();
-    this.resizer.observe(this.host);
-
-    this.gpuEls = [...this.host.querySelectorAll(".gcard[data-gpu]")].map((card, i) => {
-      const part = (role) => card.querySelector(`[data-role="${role}"]`);
-      return {
-        who: part("who"),
-        graph: part("graph"),
-        health: part("health"),
-        vram: part("vram"),
-        wire: card.querySelector("hairline-figure[name=gpuwire]"),
-        dial: new DialGauge(part("dial"), { label: "util %", color: INK.accent }),
-        temp: new LinearMeter(part("temp"), { min: 20, max: 100, label: "temp °C", color: INK.live, zones: [{ from: 70, to: 85, color: INK.warn }, { from: 85, to: 100, color: INK.fail }] }),
-        power: new LinearMeter(part("power"), { max: sys.gpus[i].power_limit || 75, label: "power W", color: SERIES.power, digits: 1 }),
-        vseg: new SegMeter(part("vseg"), { color: INK.live }),
-      };
-    });
-    this.cpuDial = new DialGauge(this.node("cpu-dial"), { label: "busy %", color: INK.accent, zones: [{ from: 75, to: 90, color: INK.warn }, { from: 90, to: 100, color: INK.fail }] });
-    this.activity = new ActivityTimeline(this.node("act-graph"), this.node("act-read"));
-    this.heatmap = new HeatmapCalendar(this.node("heat-graph"), this.node("heat-read"));
-
-    this.wireRanges("act-ranges", "activity", () => this.pollActivity());
-    this.wireRanges("hh-ranges", "host", () => this.pollHost());
-    this.wireControls();
-    this.renderActivity();
-    this.renderHost();
-    this.renderHeatmap();
-    if (this.app.health) this.renderServices(this.app.health);
-    if (this.jobs) this.renderJobs(this.jobs);
-    this.pollLog();
-  }
-
   wireRanges(role, key, reload) {
-    const group = this.node(role);
+    const group   = this.node(role);
     const buttons = [...group.querySelectorAll("button[data-range]")];
     for (const button of buttons) {
       button.addEventListener("click", () => {
@@ -413,42 +367,29 @@ export class StatusBoard {
     }
   }
 
-  wireControls() {
-    this.node("nuke").addEventListener("click", () => this.nuke());
-    this.node("kill").addEventListener("click", () => this.killFrontEnd());
-    this.node("detach").addEventListener("click", () => this.detach());
-    this.node("politeness").addEventListener("change", (event) => this.sendPoliteness({ level: event.target.value }, event.target));
-    this.node("throttle").addEventListener("click", (event) => this.sendPoliteness({ auto_throttle: !this.politeness.auto_throttle }, event.currentTarget));
-    this.node("auto-nuke").addEventListener("click", (event) => this.armNuke(event.currentTarget));
-    this.node("svc-check").addEventListener("click", () => this.app.pollHealth());
-  }
-
-  update(sys) {
-    this.renderMast(sys);
-    this.renderWatchdog(sys);
-    this.renderServer(sys.server);
-    this.renderPoliteness(sys.politeness);
-    this.renderGpus(sys);
-    this.renderCpu(sys);
-    this.renderResources(sys);
-    this.renderProcesses(sys.procs);
+  renderMastFigures(sys) {
+    const jobs    = this.jobs || [];
+    const running = jobs.filter((job) => job.status === "running").slice(0, 4);
+    const waiting = jobs.filter((job) => job.status === "queued" || job.status === "scheduled").length;
+    const busy    = Math.round(Math.max(0, Math.min(100, sys.cpu.total))) / 100;
+    FigureStates.write(this.head.fleet, { routes: running.map(() => ({ stops: Math.max(1, Math.round(busy * 6)), drive: busy })), unassigned: Math.min(6, waiting), idle: 4 - running.length, solving: false });
+    const recent = sys.history.cpu.slice(-48);
+    FigureStates.write(this.head.load, recent.length ? FigureStates.training(recent.map((value) => value / 100), running.length > 0) : { values: Array(24).fill(null), best: null, live: false });
   }
 
   renderMast(sys) {
-    this.head.title.textContent = sys.host;
-    const bits = [`up ${ByteFormat.uptime(sys.uptime)}`, `${sys.cpu.count} cores`, sys.gpus_known ? plural(sys.gpus.length, "CUDA device") : "CUDA devices unknown", `${ByteFormat.size(sys.mem.total)} RAM`];
+    this.head.title.textContent    = sys.host;
+    const bits                     = [`up ${ByteFormat.uptime(sys.uptime)}`, `${sys.cpu.count} cores`, sys.gpus_known ? plural(sys.gpus.length, "CUDA device") : "CUDA devices unknown", `${ByteFormat.size(sys.mem.total)} RAM`];
     this.head.dateline.textContent = bits.join(" · ");
     this.renderMastFigures(sys);
   }
 
-  renderMastFigures(sys) {
-    const jobs = this.jobs || [];
-    const running = jobs.filter((job) => job.status === "running").slice(0, 4);
-    const waiting = jobs.filter((job) => job.status === "queued" || job.status === "scheduled").length;
-    const busy = Math.round(Math.max(0, Math.min(100, sys.cpu.total))) / 100;
-    FigureStates.write(this.head.fleet, { routes: running.map(() => ({ stops: Math.max(1, Math.round(busy * 6)), drive: busy })), unassigned: Math.min(6, waiting), idle: 4 - running.length, solving: false });
-    const recent = sys.history.cpu.slice(-48);
-    FigureStates.write(this.head.load, recent.length ? FigureStates.training(recent.map((value) => value / 100), running.length > 0) : { values: Array(24).fill(null), best: null, live: false });
+  renderAutoNuke(armed) {
+    this.autoNuke = armed;
+    const button  = this.node("auto-nuke");
+    button.setAttribute("aria-pressed", String(armed));
+    button.classList.toggle("is-warn", armed);
+    button.textContent = armed ? "Auto-nuke: armed" : "Auto-nuke: off";
   }
 
   renderWatchdog(sys) {
@@ -458,31 +399,23 @@ export class StatusBoard {
     this.text("wd-mode", alerts.armed ? (active.length ? plural(active.length, "active alert") : "armed, all clear") : "offline");
 
     const recent = alerts.events.slice(-3).reverse();
-    const rows = active.map((alert) => ({ level: alert.level, message: alert.message, time: alert.since })).concat(recent.map((event) => ({ level: event.level, message: event.message, time: event.time })));
+    const rows   = active.map((alert) => ({ level: alert.level, message: alert.message, time: alert.since })).concat(recent.map((event) => ({ level: event.level, message: event.message, time: event.time })));
     this.node("wd-alerts").innerHTML = rows.map((row) => `<div class="sb-alert sb-alert--${esc(row.level)}"><span class="sb-alert__time">${esc(row.time.slice(11, 19))}</span><span class="sb-alert__msg">${esc(row.message)}</span></div>`).join("");
 
     this.renderAutoNuke(alerts.auto_nuke);
 
-    const kinds = new Set(active.map((alert) => alert.kind));
-    const lim = alerts.limits;
-    const ratio = sys.cpu.count ? sys.cpu.load[0] / sys.cpu.count : 0;
+    const kinds  = new Set(active.map((alert) => alert.kind));
+    const lim    = alerts.limits;
+    const ratio  = sys.cpu.count ? sys.cpu.load[0] / sys.cpu.count : 0;
     const levels = [sys.cpu.total / 100, (0.8 * ratio) / lim.load_ratio, 1 - sys.mem.available / sys.mem.total, 1 - sys.disk.free / sys.disk.total];
     const limits = [lim.cpu_alert / 100, 0.8, lim.ram_warn / 100, 1 - lim.disk_warn / 100];
-    const flags = [kinds.has("cpu"), kinds.has("load"), kinds.has("ram") || kinds.has("ram_kill"), kinds.has("disk")];
+    const flags  = [kinds.has("cpu"), kinds.has("load"), kinds.has("ram") || kinds.has("ram_kill"), kinds.has("disk")];
     FigureStates.write(this.node("wd-figure"), { armed: alerts.armed, gauges: levels.map((level, k) => ({ level: Math.round(level * 100) / 100, limit: limits[k], alert: flags[k] })) });
   }
 
-  renderAutoNuke(armed) {
-    this.autoNuke = armed;
-    const button = this.node("auto-nuke");
-    button.setAttribute("aria-pressed", String(armed));
-    button.classList.toggle("is-warn", armed);
-    button.textContent = armed ? "Auto-nuke: armed" : "Auto-nuke: off";
-  }
-
   renderServer(server) {
-    this.server = server;
-    const button = this.node("detach");
+    this.server   = server;
+    const button  = this.node("detach");
     const partial = server.detached && server.shield_error;
     button.innerHTML = `<span>${server.detached ? (partial ? "Keep alive: partial" : "Keep alive: on") : "Keep alive: off"}</span>`;
     button.classList.toggle("is-on", Boolean(server.detached) && !partial);
@@ -493,7 +426,7 @@ export class StatusBoard {
 
   renderPoliteness(politeness) {
     this.politeness = politeness;
-    const select = this.node("politeness");
+    const select    = this.node("politeness");
     if (document.activeElement !== select) select.value = politeness.level;
     select.title = `New launches start under ${politeness.label}. Running jobs keep theirs.`;
     const toggle = this.node("throttle");
@@ -504,8 +437,8 @@ export class StatusBoard {
   renderGpus(sys) {
     const history = sys.history.gpus;
     sys.gpus.forEach((gpu, i) => {
-      const card = this.gpuEls[i];
-      const util = gpu.util || 0;
+      const card   = this.gpuEls[i];
+      const util   = gpu.util || 0;
       const memPct = gpu.mem_total ? (100 * gpu.mem_used) / gpu.mem_total : 0;
       card.dial.set(util);
       card.temp.set(gpu.temp);
@@ -533,7 +466,7 @@ export class StatusBoard {
     this.cpuDial.set(cpu.total);
     ["load1", "load5", "load15"].forEach((role, i) => this.text(role, cpu.load[i].toFixed(1)));
     FigureStates.write(this.node("cores-figure"), { cores: cpu.cores.map((u) => Math.round(u)) });
-    const avg = cpu.cores.reduce((sum, u) => sum + u, 0) / cpu.cores.length;
+    const avg    = cpu.cores.reduce((sum, u) => sum + u, 0) / cpu.cores.length;
     const active = cpu.cores.filter((u) => u >= 50).length;
     this.bar("cpu-bar", avg);
     this.bar("cores-bar", (100 * active) / cpu.cores.length);
@@ -543,7 +476,7 @@ export class StatusBoard {
   }
 
   renderResources(sys) {
-    const mem = sys.mem;
+    const mem  = sys.mem;
     const disk = sys.disk;
     const used = mem.total - mem.available;
     this.bar("ram-bar", (100 * used) / mem.total);
@@ -579,6 +512,17 @@ export class StatusBoard {
     }).join("");
   }
 
+  update(sys) {
+    this.renderMast(sys);
+    this.renderWatchdog(sys);
+    this.renderServer(sys.server);
+    this.renderPoliteness(sys.politeness);
+    this.renderGpus(sys);
+    this.renderCpu(sys);
+    this.renderResources(sys);
+    this.renderProcesses(sys.procs);
+  }
+
   renderServices(health) {
     if (!this.built) return;
     const row = (name, key) => `<b>${name}</b><span>${esc(health[`${key}_url`] || "")}</span>${statusChip(health[key] ? "UP" : "DOWN")}`;
@@ -588,13 +532,17 @@ export class StatusBoard {
     FigureStates.write(this.node("svc-figure"), { osrm: Boolean(health.osrm), vroom: Boolean(health.vroom), reachable: !health.unreachable });
   }
 
-  async pollJobs() {
-    try {
-      this.jobs = (await api.get("/api/jobs")).jobs;
-    } catch (error) {
-      return;
-    }
-    if (this.built) this.renderJobs(this.jobs);
+  setCardNote(selector, text) {
+    if (!this.built) return;
+    const note = this.host.querySelector(selector);
+    if (note) note.textContent = text;
+  }
+
+  jobRow(job, follow) {
+    const word = job.status === "failed" && job.stopped ? "stopped" : job.status;
+    const orb  = job.status === "running" ? Orb.html("working", 20, "running") : "";
+    const meta = [job.started.replace("T", " ").slice(5, 16), ByteFormat.energy(job.energy_wh), job.description].filter(Boolean).join(" · ");
+    return `<li class="sb-job${follow ? " sb-job--follow" : ""}"><a href="#/console/${esc(job.job_id)}" title="${esc(job.command)}">${follow ? icon("then", "sb-job__then") : ""}<span class="sb-job__text"><span class="sb-job__name">${esc(job.title || job.script)}</span><span class="sb-job__meta">${esc(meta)}</span></span><span class="sb-job__state">${orb}${statusChip(word)}</span></a></li>`;
   }
 
   renderJobs(jobs) {
@@ -615,26 +563,40 @@ export class StatusBoard {
     }).join("");
   }
 
-  jobRow(job, follow) {
-    const word = job.status === "failed" && job.stopped ? "stopped" : job.status;
-    const orb = job.status === "running" ? Orb.html("working", 20, "running") : "";
-    const meta = [job.started.replace("T", " ").slice(5, 16), ByteFormat.energy(job.energy_wh), job.description].filter(Boolean).join(" · ");
-    return `<li class="sb-job${follow ? " sb-job--follow" : ""}"><a href="#/console/${esc(job.job_id)}" title="${esc(job.command)}">${follow ? icon("then", "sb-job__then") : ""}<span class="sb-job__text"><span class="sb-job__name">${esc(job.title || job.script)}</span><span class="sb-job__meta">${esc(meta)}</span></span><span class="sb-job__state">${orb}${statusChip(word)}</span></a></li>`;
+  async pollJobs() {
+    try {
+      this.jobs = (await api.get("/api/jobs")).jobs;
+    } catch (error) {
+      this.setCardNote(".sb-card--jobs .panel__note", "poll error");
+      return;
+    }
+    if (this.built) this.renderJobs(this.jobs);
   }
 
   async pollLog() {
     let lines;
     try {
-      lines = (await api.get("/api/server-log?limit=150")).lines;
+      lines = (await api.get(`/api/server-log?limit=${BOARD_CONFIG.logLimit}`)).lines;
     } catch (error) {
+      this.setCardNote(".sb-card--log .panel__note", "poll error");
       return;
     }
     const box = this.node("log");
     if (!box) return;
     this.host.querySelector(".sb-card--log .panel__note").textContent = plural(lines.length, "recent line");
-    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < BOARD_CONFIG.logBottomThresholdPx;
     box.innerHTML = lines.length ? lines.map((line) => `<div class="sb-logline is-${esc(line.level.toLowerCase())}"><span class="sb-logline__time">${esc(line.time)}</span><span class="sb-logline__lvl">${esc(line.level)}</span><span class="sb-logline__msg">${esc(line.message)}</span></div>`).join("") : `<div class="sb-empty">The server has logged nothing yet.</div>`;
     if (atBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  renderActivity() {
+    const state = this.states.activity;
+    if (!this.built || !state) return;
+    const blocks = state.bucket_s >= BOARD_CONFIG.hourSeconds ? `${Math.round(state.bucket_s / BOARD_CONFIG.hourSeconds)} h blocks` : `${Math.round(state.bucket_s / BOARD_CONFIG.minuteSeconds)} min blocks`;
+    const note   = this.host.querySelector(".sb-card--act .panel__note");
+    note.textContent = blocks;
+    note.title = `${plural(state.gpus.length, "device")}, ${blocks}`;
+    this.activity.render(state);
   }
 
   async pollActivity() {
@@ -643,6 +605,7 @@ export class StatusBoard {
     try {
       data = await api.get(`/api/gpu-activity?range=${range}`);
     } catch (error) {
+      this.setCardNote(".sb-card--act .panel__note", "poll error");
       return;
     }
     if (range !== this.ranges.activity) return;
@@ -650,41 +613,18 @@ export class StatusBoard {
     this.renderActivity();
   }
 
-  renderActivity() {
-    const state = this.states.activity;
-    if (!this.built || !state) return;
-    const blocks = state.bucket_s >= 3600 ? `${Math.round(state.bucket_s / 3600)} h blocks` : `${Math.round(state.bucket_s / 60)} min blocks`;
-    const note = this.host.querySelector(".sb-card--act .panel__note");
-    note.textContent = blocks;
-    note.title = `${plural(state.gpus.length, "device")}, ${blocks}`;
-    this.activity.render(state);
-  }
-
-  async pollHost() {
-    const range = this.ranges.host;
-    let data;
-    try {
-      data = await api.get(`/api/host-history?range=${range}`);
-    } catch (error) {
-      return;
-    }
-    if (range !== this.ranges.host) return;
-    this.states.host = data;
-    if (range === "hour") this.keepHour(data);
-    this.renderHost();
+  keepHour(data) {
+    this.states.hostHour = {};
+    for (const gpu of data.gpus) this.states.hostHour[String(gpu.index)] = gpu.buckets;
   }
 
   async pollHostHour() {
     try {
       this.keepHour(await api.get("/api/host-history?range=hour"));
+      this.hostHourError = null;
     } catch (error) {
-      return;
+      this.hostHourError = error.message;
     }
-  }
-
-  keepHour(data) {
-    this.states.hostHour = {};
-    for (const gpu of data.gpus) this.states.hostHour[String(gpu.index)] = gpu.buckets;
   }
 
   renderHost() {
@@ -702,13 +642,19 @@ export class StatusBoard {
     ], { yMax: netMax, unit: " MB/s" });
   }
 
-  async pollHeatmap() {
+  async pollHost() {
+    const range = this.ranges.host;
+    let data;
     try {
-      this.states.heat = await api.get("/api/gpu-activity?range=month");
+      data = await api.get(`/api/host-history?range=${range}`);
     } catch (error) {
+      this.setCardNote(".sb-card--host .panel__note", "poll error");
       return;
     }
-    this.renderHeatmap();
+    if (range !== this.ranges.host) return;
+    this.states.host = data;
+    if (range === "hour") this.keepHour(data);
+    this.renderHost();
   }
 
   renderHeatmap() {
@@ -719,11 +665,27 @@ export class StatusBoard {
     if (state.gpus.length) FigureStates.write(this.node("heat-figure"), { days: this.heatmap.figureDays() });
   }
 
+  async pollHeatmap() {
+    try {
+      this.states.heat = await api.get("/api/gpu-activity?range=month");
+    } catch (error) {
+      this.setCardNote(".sb-card--heat .panel__note", "poll error");
+      return;
+    }
+    this.renderHeatmap();
+  }
+
   redrawCharts() {
     if (!this.built) return;
     this.activity.draw();
     this.heatmap.draw();
     this.renderHost();
+  }
+
+  fireNuke(on) {
+    FigureStates.write(this.node("nuke-figure"), { firing: on });
+    this.node("nuke-light").className = `sb-light${on ? " is-alert" : ""}`;
+    this.text("nuke-mode", on ? "firing" : "ready");
   }
 
   async nuke() {
@@ -740,14 +702,8 @@ export class StatusBoard {
       this.app.toast.show(`Nuke failed: ${error.message}`, "error");
     } finally {
       button.disabled = false;
-      setTimeout(() => this.fireNuke(false), 2400);
+      setTimeout(() => this.fireNuke(false), BOARD_CONFIG.nukeFlashMs);
     }
-  }
-
-  fireNuke(on) {
-    FigureStates.write(this.node("nuke-figure"), { firing: on });
-    this.node("nuke-light").className = `sb-light${on ? " is-alert" : ""}`;
-    this.text("nuke-mode", on ? "firing" : "ready");
   }
 
   async killFrontEnd() {
@@ -809,6 +765,16 @@ export class StatusBoard {
     }
   }
 
+  wireControls() {
+    this.node("nuke").addEventListener("click", () => this.nuke());
+    this.node("kill").addEventListener("click", () => this.killFrontEnd());
+    this.node("detach").addEventListener("click", () => this.detach());
+    this.node("politeness").addEventListener("change", (event) => this.sendPoliteness({ level: event.target.value }, event.target));
+    this.node("throttle").addEventListener("click", (event) => this.sendPoliteness({ auto_throttle: !this.politeness.auto_throttle }, event.currentTarget));
+    this.node("auto-nuke").addEventListener("click", (event) => this.armNuke(event.currentTarget));
+    this.node("svc-check").addEventListener("click", () => this.app.pollHealth());
+  }
+
   every(ms, task) {
     this.timers.push(setInterval(() => {
       if (document.visibilityState === "visible") task();
@@ -817,8 +783,62 @@ export class StatusBoard {
 
   stop() {
     for (const timer of this.timers) clearInterval(timer);
-    this.timers = [];
+    this.timers              = [];
     this.app.healthListeners = this.app.healthListeners.filter((listener) => listener !== this.healthListener);
+  }
+
+  build(sys) {
+    this.disposeGauges();
+    this.built          = true;
+    this.gpuCount       = sys.gpus.length;
+    this.histMax        = sys.history.max_samples;
+    this.host.innerHTML = BoardMarkup.board(sys, this.ranges);
+    this.resizer.disconnect();
+    this.resizer.observe(this.host);
+
+    this.gpuEls = [...this.host.querySelectorAll(".gcard[data-gpu]")].map((card, i) => {
+      const part = (role) => card.querySelector(`[data-role="${role}"]`);
+      return {
+        who: part("who"),
+        graph: part("graph"),
+        health: part("health"),
+        vram: part("vram"),
+        wire: card.querySelector("hairline-figure[name=gpuwire]"),
+        dial: new DialGauge(part("dial"), { label: "util %", color: INK.accent }),
+        temp: new LinearMeter(part("temp"), { min: 20, max: 100, label: "temp °C", color: INK.live, zones: [{ from: 70, to: 85, color: INK.warn }, { from: 85, to: 100, color: INK.fail }] }),
+        power: new LinearMeter(part("power"), { max: sys.gpus[i].power_limit || 75, label: "power W", color: SERIES.power, digits: 1 }),
+        vseg: new SegMeter(part("vseg"), { color: INK.live }),
+      };
+    });
+    this.cpuDial  = new DialGauge(this.node("cpu-dial"), { label: "busy %", color: INK.accent, zones: [{ from: 75, to: 90, color: INK.warn }, { from: 90, to: 100, color: INK.fail }] });
+    this.activity = new ActivityTimeline(this.node("act-graph"), this.node("act-read"));
+    this.heatmap  = new HeatmapCalendar(this.node("heat-graph"), this.node("heat-read"));
+
+    this.wireRanges("act-ranges", "activity", () => this.pollActivity());
+    this.wireRanges("hh-ranges", "host", () => this.pollHost());
+    this.wireControls();
+    this.renderActivity();
+    this.renderHost();
+    this.renderHeatmap();
+    if (this.app.health) this.renderServices(this.app.health);
+    if (this.jobs) this.renderJobs(this.jobs);
+    this.pollLog();
+  }
+
+  async poll() {
+    if (this.down || this.polling) return;
+    this.polling = true;
+    let sys;
+    try {
+      sys = await api.get("/api/system");
+    } catch (error) {
+      this.polling                   = false;
+      this.head.dateline.textContent = `backend unreachable: ${error.message}`;
+      return;
+    }
+    this.polling = false;
+    if (!this.built || sys.gpus.length !== this.gpuCount) this.build(sys);
+    this.update(sys);
   }
 
   start() {
