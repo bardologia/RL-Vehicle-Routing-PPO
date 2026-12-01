@@ -19,24 +19,24 @@ export class BuildingsLayer {
   static RETRY_MS    = BUILDINGS_CONFIG.retryMs;
 
   constructor(map, onState) {
-    this.map = map;
-    this.onState = onState;
-    this.enabled = Store.read("buildings", true);
-    this.layer = null;
-    this.attached = false;
-    this.suspended = false;
-    this.tiles = new Map();
+    this.map          = map;
+    this.onState      = onState;
+    this.enabled      = Store.read("buildings", true);
+    this.layer        = null;
+    this.attached     = false;
+    this.suspended    = false;
+    this.tiles        = new Map();
     this.cachedBlocks = new Set();
-    this.queue = [];
-    this.active = 0;
-    this.probing = new Set();
-    this.failed = new Map();
-    this.wanted = [];
-    this.abort = null;
-    this.flushTimer = null;
-    this.retryTimer = null;
-    this.shown = null;
-    this.flushed = null;
+    this.queue        = [];
+    this.active       = 0;
+    this.probing      = new Set();
+    this.failed       = new Map();
+    this.wanted       = [];
+    this.abort        = null;
+    this.flushTimer   = null;
+    this.retryTimer   = null;
+    this.shown        = null;
+    this.flushed      = null;
 
     map.on("zoomend", () => this.sync());
     map.on("moveend", () => {
@@ -64,7 +64,7 @@ export class BuildingsLayer {
 
   get detail() {
     const missing = this.missing;
-    const lost = this.lost;
+    const lost    = this.lost;
     if (lost.length && lost.length === missing.length) return `OpenStreetMap building data did not arrive for ${lost.length} of ${this.wanted.length} tiles in view: ${this.failure(BuildingsLayer.block(lost[0]))}. It is requested again after a minute, or when the layer is switched off and on.`;
     if (missing.length) return `Loading building data for ${missing.length} of ${this.wanted.length} tiles in view. A block that is not cached yet is fetched from OpenStreetMap and can take up to a minute.`;
     return "Extruded building footprints from OpenStreetMap, shown from zoom 15.";
@@ -78,7 +78,7 @@ export class BuildingsLayer {
     if (!this.enabled) return "Buildings: off";
     if (this.map.getZoom() < BuildingsLayer.MIN_ZOOM) return "Buildings: zoom in";
     const missing = this.missing.length;
-    const loaded = this.wanted.length - missing;
+    const loaded  = this.wanted.length - missing;
     if (missing === 0) return "Buildings: on";
     if (this.lost.length < missing) return loaded ? "Buildings: on, loading more" : "Buildings: loading";
     return loaded ? "Buildings: on, part unavailable" : "Buildings: unavailable";
@@ -103,7 +103,7 @@ export class BuildingsLayer {
   detach() {
     if (this.layer && this.attached) this.map.removeLayer(this.layer);
     this.attached = false;
-    this.queue = [];
+    this.queue    = [];
     this.probing.clear();
     if (this.abort) this.abort.abort();
     this.abort = null;
@@ -118,12 +118,12 @@ export class BuildingsLayer {
   }
 
   visibleTiles() {
-    const zoom = BuildingsLayer.TILE_ZOOM;
+    const zoom   = BuildingsLayer.TILE_ZOOM;
     const bounds = this.map.getBounds();
-    const scale = 2 ** zoom;
+    const scale  = 2 ** zoom;
     const column = (lon) => Math.floor(((lon + 180) / 360) * scale);
-    const row = (lat) => Math.floor(((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * scale);
-    const out = [];
+    const row    = (lat) => Math.floor(((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * scale);
+    const out    = [];
     for (let x = column(bounds.getWest()); x <= column(bounds.getEast()); x += 1) {
       for (let y = row(bounds.getNorth()); y <= row(bounds.getSouth()); y += 1) out.push(`${zoom}/${x}/${y}`);
     }
@@ -144,10 +144,10 @@ export class BuildingsLayer {
 
   flush() {
     if (!this.attached) return;
-    const loaded = this.wanted.filter((key) => this.tiles.has(key));
+    const loaded    = this.wanted.filter((key) => this.tiles.has(key));
     const signature = loaded.join(" ");
     if (signature === this.flushed) return;
-    this.flushed = signature;
+    this.flushed   = signature;
     const features = [];
     for (const key of loaded) features.push(...this.tiles.get(key));
     this.layer.set({ type: "FeatureCollection", features });
@@ -170,15 +170,15 @@ export class BuildingsLayer {
     this.layer.addTo(this.map);
     this.restyle();
     this.attached = true;
-    this.flushed = null;
-    this.abort = new AbortController();
+    this.flushed  = null;
+    this.abort    = new AbortController();
     this.request();
   }
 
   request() {
     if (!this.attached) return;
     this.wanted = this.visibleTiles();
-    this.queue = this.missing.filter((key) => this.failure(BuildingsLayer.block(key)) === null);
+    this.queue  = this.missing.filter((key) => this.failure(BuildingsLayer.block(key)) === null);
     this.flush();
     this.pump();
     this.notify();
@@ -212,7 +212,7 @@ export class BuildingsLayer {
     const signal = this.abort.signal;
     try {
       const response = await fetch(`/api/buildings/${key}.json`, { signal });
-      const body = await response.json();
+      const body     = await response.json();
       if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
       this.tiles.set(key, body.features);
       this.cachedBlocks.add(block);

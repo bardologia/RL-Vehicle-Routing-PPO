@@ -75,11 +75,11 @@ export function skeleton(rows = 3) {
 export class Toast {
   constructor(element) {
     this.element = element;
-    this.timer = null;
+    this.timer   = null;
   }
 
   show(message, kind = "ok") {
-    this.element.innerHTML = `<span>${esc(message)}</span>`;
+    this.element.innerHTML    = `<span>${esc(message)}</span>`;
     this.element.dataset.kind = kind;
     this.element.classList.add("is-shown");
     clearTimeout(this.timer);

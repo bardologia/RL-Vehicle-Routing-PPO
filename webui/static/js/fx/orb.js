@@ -1,7 +1,7 @@
 import { esc } from "../format.js";
 
 export class Motion {
-  static media = window.matchMedia("(prefers-reduced-motion: reduce)");
+  static media     = window.matchMedia("(prefers-reduced-motion: reduce)");
   static listeners = new Set();
 
   static get reduced() {
@@ -28,17 +28,17 @@ Motion.media.addEventListener("change", () => {
 
 class ThinkingOrbElement extends HTMLElement {
   static STATES = ["working", "searching", "solving", "listening", "connecting", "weaving", "composing", "breathing", "shaping"];
-  static SIZES = [20, 64];
+  static SIZES  = [20, 64];
 
   constructor() {
     super();
-    this.canvas = document.createElement("canvas");
-    this.raf = null;
-    this.visible = true;
+    this.canvas   = document.createElement("canvas");
+    this.raf      = null;
+    this.visible  = true;
     this.unmotion = null;
     this.observer = null;
-    this.loop = this.loop.bind(this);
-    this.sync = this.sync.bind(this);
+    this.loop     = this.loop.bind(this);
+    this.sync     = this.sync.bind(this);
   }
 
   static get observedAttributes() {
@@ -89,19 +89,19 @@ class ThinkingOrbElement extends HTMLElement {
   }
 
   configure() {
-    const size = this.size;
-    const ratio = Motion.pixelRatio();
+    const size   = this.size;
+    const ratio  = Motion.pixelRatio();
     const preset = window.ThinkingOrbsEngine.resolvePreset(this.state, size);
-    this.ratio = ratio;
-    this.px = size;
-    this.draw = window.ThinkingOrbsEngine.MODE_DRAWS[preset.mode];
-    this.opts = preset.opts;
-    this.speed = preset.speed * Number(this.getAttribute("speed") || 1);
-    this.dark = getComputedStyle(this).getPropertyValue("--orb-theme").trim() === "dark";
+    this.ratio   = ratio;
+    this.px      = size;
+    this.draw    = window.ThinkingOrbsEngine.MODE_DRAWS[preset.mode];
+    this.opts    = preset.opts;
+    this.speed   = preset.speed * Number(this.getAttribute("speed") || 1);
+    this.dark    = getComputedStyle(this).getPropertyValue("--orb-theme").trim() === "dark";
 
-    this.canvas.width = Math.round(size * ratio);
-    this.canvas.height = Math.round(size * ratio);
-    this.canvas.style.width = `${size}px`;
+    this.canvas.width        = Math.round(size * ratio);
+    this.canvas.height       = Math.round(size * ratio);
+    this.canvas.style.width  = `${size}px`;
     this.canvas.style.height = `${size}px`;
 
     this.ctx = this.canvas.getContext("2d");
@@ -129,26 +129,26 @@ class ThinkingOrbElement extends HTMLElement {
 }
 
 export class BackdropOrb {
-  static HOLD_S = 14;
-  static FADE_S = 2.4;
-  static SPEED = 0.45;
-  static SKIP = ["working", "shaping"];
+  static HOLD_S  = 14;
+  static FADE_S  = 2.4;
+  static SPEED   = 0.45;
+  static SKIP    = ["working", "shaping"];
   static DENSITY = { composing: 2 };
-  static DOT = 0.6;
-  static FPS = 30;
+  static DOT     = 0.6;
+  static FPS     = 30;
 
   constructor(canvas) {
-    this.canvas = canvas;
-    this.ctx = canvas.getContext("2d");
-    this.states = ThinkingOrbElement.STATES.filter((state) => !BackdropOrb.SKIP.includes(state));
+    this.canvas  = canvas;
+    this.ctx     = canvas.getContext("2d");
+    this.states  = ThinkingOrbElement.STATES.filter((state) => !BackdropOrb.SKIP.includes(state));
     this.presets = Object.fromEntries(this.states.map((state) => [state, this.preset(state)]));
-    this.index = Math.floor(Math.random() * this.states.length);
-    this.since = Motion.now();
-    this.last = 0;
+    this.index   = Math.floor(Math.random() * this.states.length);
+    this.since   = Motion.now();
+    this.last    = 0;
     this.stopped = false;
-    this.raf = 0;
-    this.loop = this.loop.bind(this);
-    this.sync = this.sync.bind(this);
+    this.raf     = 0;
+    this.loop    = this.loop.bind(this);
+    this.sync    = this.sync.bind(this);
 
     new ResizeObserver(() => this.measure()).observe(canvas);
     document.addEventListener("visibilitychange", this.sync);
@@ -159,8 +159,8 @@ export class BackdropOrb {
 
   preset(state) {
     const engine = window.ThinkingOrbsEngine;
-    const base = engine.resolvePreset(state, 64);
-    const opts = engine.scaleRadii(engine.scaleCounts(base.opts, BackdropOrb.DENSITY[state] || 3), BackdropOrb.DOT);
+    const base   = engine.resolvePreset(state, 64);
+    const opts   = engine.scaleRadii(engine.scaleCounts(base.opts, BackdropOrb.DENSITY[state] || 3), BackdropOrb.DOT);
     return { draw: engine.MODE_DRAWS[base.mode], speed: base.speed * BackdropOrb.SPEED, opts };
   }
 
@@ -175,7 +175,7 @@ export class BackdropOrb {
   }
 
   paint(state, now, alpha) {
-    const preset = this.presets[state];
+    const preset         = this.presets[state];
     this.ctx.globalAlpha = alpha;
     preset.draw(this.ctx, this.px, Motion.reduced ? 0.6 : now * preset.speed, true, preset.opts);
   }
@@ -183,8 +183,8 @@ export class BackdropOrb {
   draw(now) {
     if (!this.px) return;
     const share = Math.min(1, Math.max(0, (now - this.since - BackdropOrb.HOLD_S) / BackdropOrb.FADE_S));
-    const mix = Motion.reduced ? 0 : share * share * (3 - 2 * share);
-    const next = this.states[(this.index + 1) % this.states.length];
+    const mix   = Motion.reduced ? 0 : share * share * (3 - 2 * share);
+    const next  = this.states[(this.index + 1) % this.states.length];
 
     this.ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
     this.ctx.clearRect(0, 0, this.px, this.px);
@@ -195,9 +195,9 @@ export class BackdropOrb {
 
   measure() {
     this.ratio = Motion.pixelRatio();
-    this.px = this.canvas.clientWidth;
+    this.px    = this.canvas.clientWidth;
     if (!this.px) return;
-    this.canvas.width = Math.round(this.px * this.ratio);
+    this.canvas.width  = Math.round(this.px * this.ratio);
     this.canvas.height = Math.round(this.px * this.ratio);
     this.draw(Motion.now());
   }

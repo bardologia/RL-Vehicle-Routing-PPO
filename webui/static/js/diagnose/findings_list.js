@@ -17,7 +17,7 @@ export class FindingsList {
       if (!(event.target instanceof Element)) return;
       const toggle = event.target.closest("[data-finding-toggle]");
       if (toggle) {
-        const row = toggle.closest(".finding");
+        const row  = toggle.closest(".finding");
         const open = row.classList.toggle("is-open");
         toggle.setAttribute("aria-expanded", String(open));
         Popover.reflow();
@@ -63,13 +63,13 @@ export class FindingsList {
   }
 
   static row(finding, actions) {
-    const fail = finding.status === "FAIL";
-    const href = FindingsList.target(finding);
+    const fail  = finding.status === "FAIL";
+    const href  = FindingsList.target(finding);
     const title = href ? `<a class="finding__title" href="${esc(href)}">${esc(finding.title)}</a>` : `<span class="finding__title">${esc(finding.title)}</span>`;
     const links = (finding.evidence || []).slice(1).map((entry) => `<a class="btn btn--sm" href="${esc(Links.evidence(entry, finding.id))}">${esc(entry.label)}</a>`);
     if (finding.needs && actions && actions[finding.needs]) links.push(actions[finding.needs]);
     const numbers = FindingsList.numbers(finding);
-    const text = `<p class="finding__text">${esc(finding.text)}</p>`;
+    const text    = `<p class="finding__text">${esc(finding.text)}</p>`;
     return `
       <li class="finding finding--${FindingsList.tone(finding)}" data-finding="${esc(finding.id)}">
         <div class="finding__head">${statusChip(finding.status)}${title}<button type="button" class="tbtn tbtn--sm finding__more" data-finding-toggle aria-expanded="false" aria-label="Details of ${esc(finding.title)}">${icon("chevron-right")}</button></div>
@@ -87,11 +87,11 @@ export class FindingsList {
 
   static list(findings, { actions, columns, expanded, emptyText } = {}) {
     FindingsList.bind();
-    const sorted = FindingsList.sorted(findings);
+    const sorted  = FindingsList.sorted(findings);
     const flagged = sorted.filter((finding) => FindingsList.ORDER[finding.status] < 2);
-    const rest = sorted.filter((finding) => FindingsList.ORDER[finding.status] >= 2);
-    const cols = columns ? " findings--cols" : "";
-    const head = flagged.length ? `<ul class="findings${cols}">${flagged.map((finding) => FindingsList.row(finding, actions)).join("")}</ul>` : `<p class="muted">${esc(emptyText || "No rule is flagged.")}</p>`;
+    const rest    = sorted.filter((finding) => FindingsList.ORDER[finding.status] >= 2);
+    const cols    = columns ? " findings--cols" : "";
+    const head    = flagged.length ? `<ul class="findings${cols}">${flagged.map((finding) => FindingsList.row(finding, actions)).join("")}</ul>` : `<p class="muted">${esc(emptyText || "No rule is flagged.")}</p>`;
     if (!rest.length) return head;
     return `${head}<details class="disclosure findings__rest"${expanded ? " open" : ""}><summary>${FindingsList.restLabel(FindingsList.counts(findings))}</summary><ul class="findings${cols}">${rest.map((finding) => FindingsList.row(finding, actions)).join("")}</ul></details>`;
   }
@@ -104,15 +104,15 @@ export class FindingsList {
   static strip(findings, { actions, link, tail, inline = true, scope = "" } = {}) {
     FindingsList.bind();
     const counts = FindingsList.counts(findings);
-    const tone = counts.FAIL ? "fail" : counts.WARN ? "warn" : "pass";
-    const fails = inline ? FindingsList.flagged(findings).filter((finding) => finding.status === "FAIL").slice(0, FindingsList.INLINE) : [];
-    const rules = fails.map((finding) => {
-      const href = FindingsList.target(finding) || link;
+    const tone   = counts.FAIL ? "fail" : counts.WARN ? "warn" : "pass";
+    const fails  = inline ? FindingsList.flagged(findings).filter((finding) => finding.status === "FAIL").slice(0, FindingsList.INLINE) : [];
+    const rules  = fails.map((finding) => {
+      const href  = FindingsList.target(finding) || link;
       const attrs = `class="findstrip__rule" data-hint="${esc(finding.text)}" data-hint-title="${esc(`fail: ${finding.title}`)}" data-finding="${esc(finding.id)}"`;
       return href ? `<a ${attrs} href="${esc(href)}"><i></i>${esc(finding.title)}</a>` : `<span ${attrs}><i></i>${esc(finding.title)}</span>`;
     }).join("");
-    const rest = FindingsList.restLabel(counts);
-    const head = `<header class="popover__head"><h3>Findings</h3></header>${scope ? `<p class="popover__lede">${esc(scope)}</p>` : ""}`;
+    const rest   = FindingsList.restLabel(counts);
+    const head   = `<header class="popover__head"><h3>Findings</h3></header>${scope ? `<p class="popover__lede">${esc(scope)}</p>` : ""}`;
     const button = `<button type="button" class="btn btn--sm btn--quiet findstrip__count" data-findings-all aria-haspopup="dialog" aria-expanded="false" aria-label="Findings: ${esc(FindingsList.countLabel(counts, findings.length))}" data-hint-title="Findings" data-hint="${esc([FindingsList.countLabel(counts, findings.length), rest].filter((part) => part).join(", "))}"><span class="state state--${tone}"><i></i></span>${esc(FindingsList.countLabel(counts, findings.length))}</button>`;
     return `<div class="findstrip"><span class="findstrip__more">${button}<template data-findings-body>${head}${FindingsList.list(findings, { actions })}</template></span>${tail || ""}${rules}</div>`;
   }

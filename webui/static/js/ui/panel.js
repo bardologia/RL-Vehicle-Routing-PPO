@@ -8,12 +8,12 @@ const PANEL_CONFIG = Object.freeze({
 
 export class Panel {
   constructor({ title, note, info, actions, flush, className, attrs } = {}) {
-    this.title = title || "";
-    this.root = el(panelHtml(this.title, "", { note, info, actions, flush, className, attrs }));
-    this.body = this.root.querySelector(".panel__body");
-    this.noteNode = this.root.querySelector(".panel__note");
+    this.title       = title || "";
+    this.root        = el(panelHtml(this.title, "", { note, info, actions, flush, className, attrs }));
+    this.body        = this.root.querySelector(".panel__body");
+    this.noteNode    = this.root.querySelector(".panel__note");
     this.actionsNode = this.root.querySelector("[data-role=panel-actions]");
-    this.infoNode = this.root.querySelector("[data-role=panel-info]");
+    this.infoNode    = this.root.querySelector("[data-role=panel-info]");
   }
 
   setNote(text) {

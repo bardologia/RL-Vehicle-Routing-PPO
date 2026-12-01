@@ -4,7 +4,7 @@ import { RunConsole } from "../console/run_console.js";
 
 export class ConsoleView {
   constructor(app, root) {
-    this.app = app;
+    this.app  = app;
     this.root = root;
 
     root.appendChild(el(`
@@ -24,7 +24,7 @@ export class ConsoleView {
         </div>
       </div>`));
 
-    this.figure = root.querySelector("hairline-figure[name=queue]");
+    this.figure  = root.querySelector("hairline-figure[name=queue]");
     this.console = new RunConsole(app, {
       list: root.querySelector("[data-role=list]"),
       tiles: root.querySelector("[data-role=tiles]"),

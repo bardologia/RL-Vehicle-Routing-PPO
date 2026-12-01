@@ -19,16 +19,16 @@ const REFERENCES = ["greedy_insertion", "vroom_joint", "nearest", "random"];
 
 export class DiagnoseView {
   constructor(app, root) {
-    this.app = app;
-    this.root = root;
-    this.runs = [];
-    this.run = null;
-    this.seed = null;
-    this.report = null;
-    this.findings = [];
+    this.app       = app;
+    this.root      = root;
+    this.runs      = [];
+    this.run       = null;
+    this.seed      = null;
+    this.report    = null;
+    this.findings  = [];
     this.reference = "greedy_insertion";
-    this.table = null;
-    this.token = 0;
+    this.table     = null;
+    this.token     = 0;
 
     root.appendChild(el(`
       <div class="view__pad diag">
@@ -42,16 +42,16 @@ export class DiagnoseView {
         <div data-role="error"></div>
         <div data-role="content" class="diag__content"></div>
       </div>`));
-    this.runSelect = root.querySelector("[data-role=run]");
-    this.seedSelect = root.querySelector("[data-role=seed]");
-    this.seedWrap = root.querySelector("[data-role=seedwrap]");
-    this.dateline = root.querySelector("[data-role=dateline]");
-    this.kpis = root.querySelector("[data-role=kpis]");
-    this.flags = root.querySelector("[data-role=flags]");
+    this.runSelect    = root.querySelector("[data-role=run]");
+    this.seedSelect   = root.querySelector("[data-role=seed]");
+    this.seedWrap     = root.querySelector("[data-role=seedwrap]");
+    this.dateline     = root.querySelector("[data-role=dateline]");
+    this.kpis         = root.querySelector("[data-role=kpis]");
+    this.flags        = root.querySelector("[data-role=flags]");
     this.evaluateLink = root.querySelector("[data-role=evaluate]");
-    this.errorNode = root.querySelector("[data-role=error]");
-    this.content = root.querySelector("[data-role=content]");
-    this.figures = { diverge: root.querySelector("hairline-figure[name=diverge]"), share: root.querySelector("hairline-figure[name=fleet]") };
+    this.errorNode    = root.querySelector("[data-role=error]");
+    this.content      = root.querySelector("[data-role=content]");
+    this.figures      = { diverge: root.querySelector("hairline-figure[name=diverge]"), share: root.querySelector("hairline-figure[name=fleet]") };
 
     this.runSelect.addEventListener("change", () => this.app.router.go(Links.diagnose(this.runSelect.value, null)));
     this.seedSelect.addEventListener("change", () => this.app.router.go(Links.diagnose(this.run, this.seedSelect.value)));
@@ -81,40 +81,40 @@ export class DiagnoseView {
   }
 
   clearReport() {
-    this.run = null;
-    this.seed = null;
-    this.report = null;
-    this.findings = [];
-    this.table = null;
+    this.run                  = null;
+    this.seed                 = null;
+    this.report               = null;
+    this.findings             = [];
+    this.table                = null;
     this.dateline.textContent = "";
-    this.kpis.innerHTML = "";
-    this.flags.innerHTML = "";
-    this.evaluateLink.href = "#/launch/evaluate";
+    this.kpis.innerHTML       = "";
+    this.flags.innerHTML      = "";
+    this.evaluateLink.href    = "#/launch/evaluate";
     this.writeFigures();
   }
 
   renderSelectors(run, missing) {
-    const ordered = [...this.runs].sort((a, b) => Number(Boolean(b.loadable && b.reports.length)) - Number(Boolean(a.loadable && a.reports.length)) || Number(b.reports.length > 0) - Number(a.reports.length > 0));
-    const placeholder = run ? "" : `<option value="" selected disabled>${missing ? `${esc(missing)} (not found)` : "no run selected"}</option>`;
-    this.runSelect.innerHTML = placeholder + ordered.map((entry) => `<option value="${esc(entry.name)}"${run && entry.name === run.name ? " selected" : ""}>${esc(entry.name)}${entry.reports.length ? "" : " (no report)"}${entry.loadable === false ? " (not loadable)" : ""}</option>`).join("");
-    this.runSelect.disabled = !this.runs.length;
-    const seeds = run ? run.reports.map((report) => report.seed) : [];
+    const ordered             = [...this.runs].sort((a, b) => Number(Boolean(b.loadable && b.reports.length)) - Number(Boolean(a.loadable && a.reports.length)) || Number(b.reports.length > 0) - Number(a.reports.length > 0));
+    const placeholder         = run ? "" : `<option value="" selected disabled>${missing ? `${esc(missing)} (not found)` : "no run selected"}</option>`;
+    this.runSelect.innerHTML  = placeholder + ordered.map((entry) => `<option value="${esc(entry.name)}"${run && entry.name === run.name ? " selected" : ""}>${esc(entry.name)}${entry.reports.length ? "" : " (no report)"}${entry.loadable === false ? " (not loadable)" : ""}</option>`).join("");
+    this.runSelect.disabled   = !this.runs.length;
+    const seeds               = run ? run.reports.map((report) => report.seed) : [];
     this.seedSelect.innerHTML = seeds.length ? seeds.map((seed) => `<option value="${seed}"${seed === this.seed ? " selected" : ""}>${seed}</option>`).join("") : `<option>none</option>`;
-    this.seedSelect.disabled = seeds.length < 2;
-    this.seedWrap.hidden = seeds.length < 2;
+    this.seedSelect.disabled  = seeds.length < 2;
+    this.seedWrap.hidden      = seeds.length < 2;
   }
 
   renderFacts() {
-    const meta = this.report.meta;
+    const meta                = this.report.meta;
     this.dateline.textContent = [plural(meta.episodes, "scenario"), `seeds ${meta.seed} to ${meta.seed + meta.episodes - 1}`, meta.greedy ? "greedy" : "sampled", `update ${meta.update_index}`, `${Math.round(meta.seconds)} s`].join(", ");
-    const actions = { report: `<a class="btn btn--sm" href="${esc(Links.evaluate(this.run))}">Evaluate this run</a>`, curves: `<a class="btn btn--sm" href="${esc(Links.runs(this.run, "health"))}">Training health</a>` };
-    this.flags.innerHTML = FindingsList.strip(this.findings, { actions, scope: `Rules over report seed ${this.seed}, the checkpoint and the training curves.` });
+    const actions             = { report: `<a class="btn btn--sm" href="${esc(Links.evaluate(this.run))}">Evaluate this run</a>`, curves: `<a class="btn btn--sm" href="${esc(Links.runs(this.run, "health"))}">Training health</a>` };
+    this.flags.innerHTML      = FindingsList.strip(this.findings, { actions, scope: `Rules over report seed ${this.seed}, the checkpoint and the training curves.` });
   }
 
   renderDecisions() {
-    const model = this.report.model;
-    const ev = model.explained_variance;
-    const decisions = `of ${fmtInt(model.decisions)} decisions`;
+    const model         = this.report.model;
+    const ev            = model.explained_variance;
+    const decisions     = `of ${fmtInt(model.decisions)} decisions`;
     this.kpis.innerHTML = kpiRow([
       { key: "confidence", label: "Chosen probability", value: fmtFixed(model.mean_chosen_probability, 2), subs: [decisions], title: `Mean policy probability of the vehicle the model picked, over its ${this.report.meta.greedy ? "greedy" : "sampled"} picks on the report scenarios.` },
       { key: "critic", label: "Critic", value: isNum(ev) ? fmtFixed(ev, 2) : NONE, subs: ["explained variance"], title: isNum(ev) ? "Explained variance of the critic's value estimate against the return to go, over the same decisions." : "The returns to go do not vary, so explained variance is undefined." },
@@ -138,9 +138,9 @@ export class DiagnoseView {
   }
 
   drawScatter() {
-    const node = this.content.querySelector("[data-role=scatter]");
+    const node      = this.content.querySelector("[data-role=scatter]");
     const reference = this.reference;
-    const points = this.report.scenarios.map((scenario) => ({ x: scenario.return[reference], y: scenario.return.model, title: `Scenario ${scenario.index}, ${plural(scenario.jobs, "job")}, ${plural(scenario.vehicles, "vehicle")}`, scenario }));
+    const points    = this.report.scenarios.map((scenario) => ({ x: scenario.return[reference], y: scenario.return.model, title: `Scenario ${scenario.index}, ${plural(scenario.jobs, "job")}, ${plural(scenario.vehicles, "vehicle")}`, scenario }));
     Scatter.render(node, points, { xLabel: `${Agents.label(reference)} return`, yLabel: "model return", height: this.scatterHeight(node), onClick: (point) => this.openScenario(point.scenario) });
   }
 
@@ -153,9 +153,9 @@ export class DiagnoseView {
   }
 
   buildScenarios() {
-    const versus = (agent) => (row) => row.return.model - row.return[agent];
-    const signed = (value) => `<span class="${isNum(value) && Math.abs(value) > 5e-7 ? (value > 0 ? "gain" : "loss") : ""}">${fmtSigned(value)}</span>`;
-    const worst = Math.max(1e-9, ...this.report.scenarios.map((row) => Math.max(0, -versus("greedy_insertion")(row))));
+    const versus      = (agent) => (row) => row.return.model - row.return[agent];
+    const signed      = (value) => `<span class="${isNum(value) && Math.abs(value) > 5e-7 ? (value > 0 ? "gain" : "loss") : ""}">${fmtSigned(value)}</span>`;
+    const worst       = Math.max(1e-9, ...this.report.scenarios.map((row) => Math.max(0, -versus("greedy_insertion")(row))));
     const agentReturn = (agent) => ({ key: `return_${agent}`, label: Agents.label(agent), unit: "pts", numeric: true, hideable: true, hidden: true, full: `Return of ${Agents.label(agent)}`, sortValue: (row) => row.return[agent], render: (row) => fmtSigned(row.return[agent]) });
 
     const columns = [
@@ -188,7 +188,7 @@ export class DiagnoseView {
   moveRow(step) {
     if (!this.table || !this.report) return false;
     const rows = this.table.sortedRows();
-    const at = rows.findIndex((row) => String(row.index) === this.table.selected);
+    const at   = rows.findIndex((row) => String(row.index) === this.table.selected);
     const next = rows[Math.max(0, Math.min(rows.length - 1, at + step))];
     if (next) this.table.setSelected(next.index, true);
     return true;
@@ -208,8 +208,8 @@ export class DiagnoseView {
 
   render() {
     this.renderFacts();
-    const meta = this.report.meta;
-    const model = this.report.model;
+    const meta             = this.report.meta;
+    const model            = this.report.model;
     this.content.innerHTML = `
       <section class="panel" data-panel="agents">
         ${panelHead("Agents", { note: `pts, n = ${meta.episodes}`, info: AgentTable.info(this.report) })}
@@ -250,7 +250,7 @@ export class DiagnoseView {
   }
 
   async enter(parts, query) {
-    const token = (this.token += 1);
+    const token              = (this.token += 1);
     this.errorNode.innerHTML = "";
     try {
       this.runs = (await api.get("/api/runs")).runs;
@@ -259,15 +259,15 @@ export class DiagnoseView {
       this.runs = [];
       this.clearReport();
       this.renderSelectors(null, null);
-      this.content.innerHTML = "";
+      this.content.innerHTML   = "";
       this.errorNode.innerHTML = failView("The run list could not be loaded.", error.message, error);
       return;
     }
     if (token !== this.token) return;
 
-    const context = this.app.context;
+    const context     = this.app.context;
     const withReports = this.runs.filter((run) => run.reports.length);
-    const wanted = parts[0] || (withReports.some((run) => run.name === context.run) ? context.run : null) || (withReports.find((run) => run.loadable) || withReports[0] || {}).name;
+    const wanted      = parts[0] || (withReports.some((run) => run.name === context.run) ? context.run : null) || (withReports.find((run) => run.loadable) || withReports[0] || {}).name;
     if (!wanted) {
       this.clearReport();
       this.renderSelectors(null, null);
@@ -282,14 +282,14 @@ export class DiagnoseView {
       return;
     }
     const seeds = run.reports.map((report) => report.seed);
-    const seed = parts[1] !== undefined && seeds.includes(Number(parts[1])) ? Number(parts[1]) : parts[1] === undefined && context.run === run.name && seeds.includes(context.seed) ? context.seed : seeds[0];
+    const seed  = parts[1] !== undefined && seeds.includes(Number(parts[1])) ? Number(parts[1]) : parts[1] === undefined && context.run === run.name && seeds.includes(context.seed) ? context.seed : seeds[0];
     if (seed !== undefined && (parts[0] !== run.name || Number(parts[1]) !== seed)) {
       this.app.router.replace(Links.diagnose(run.name, seed, query.panel));
       return;
     }
 
     this.clearReport();
-    this.run = run.name;
+    this.run  = run.name;
     this.seed = seed === undefined ? null : seed;
     this.renderSelectors(run, null);
     this.evaluateLink.href = Links.evaluate(run.name);
@@ -307,12 +307,12 @@ export class DiagnoseView {
       [report, findings] = await Promise.all([api.get(`/api/runs/${encodeURIComponent(this.run)}/evaluation/${this.seed}`), api.get(`/api/runs/${encodeURIComponent(this.run)}/findings?seed=${this.seed}`)]);
     } catch (error) {
       if (token !== this.token) return;
-      this.content.innerHTML = "";
+      this.content.innerHTML   = "";
       this.errorNode.innerHTML = failView(`The report of "${this.run}", seed ${this.seed}, could not be loaded.`, error.message, error);
       return;
     }
     if (token !== this.token) return;
-    this.report = report;
+    this.report   = report;
     this.findings = findings.findings;
     this.render();
     if (query.panel) this.focusPanel(query.panel);

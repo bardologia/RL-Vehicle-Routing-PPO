@@ -10,10 +10,10 @@ export class Popover {
   }
 
   static place(node, anchor) {
-    const box = anchor.getBoundingClientRect();
-    const size = node.getBoundingClientRect();
+    const box    = anchor.getBoundingClientRect();
+    const size   = node.getBoundingClientRect();
     const margin = 8;
-    let left = box.right - size.width;
+    let left     = box.right - size.width;
     if (left < margin) left = Math.min(box.left, window.innerWidth - size.width - margin);
     let top = box.bottom + 8;
     if (top + size.height > window.innerHeight - margin && box.top - 8 - size.height >= margin) top = box.top - 8 - size.height;

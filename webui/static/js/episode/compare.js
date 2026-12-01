@@ -6,10 +6,10 @@ import { AssignmentMatrix } from "./plan_tables.js";
 export class Compare {
   constructor(container, { menuHost, storeKey, onSelect, matrix }) {
     this.container = container;
-    this.onSelect = onSelect || null;
-    this.matrix = matrix !== false;
+    this.onSelect  = onSelect || null;
+    this.matrix    = matrix !== false;
     container.innerHTML = `<div class="cmp"><p class="drawer__empty" data-role="empty" hidden>No lane has finished yet.</p><div data-role="table"></div><div class="cmp__matrix" data-role="matrix"></div></div>`;
-    this.emptyNode = container.querySelector("[data-role=empty]");
+    this.emptyNode  = container.querySelector("[data-role=empty]");
     this.matrixNode = container.querySelector("[data-role=matrix]");
     this.matrixNode.addEventListener("click", (event) => {
       const row = event.target.closest("tr[data-lane]");
@@ -36,12 +36,12 @@ export class Compare {
   }
 
   static rows(lanes) {
-    const joint = lanes.find((lane) => !lane.trace.sequential);
+    const joint     = lanes.find((lane) => !lane.trace.sequential);
     const reference = joint ? joint.trace.assignment() : null;
     return lanes.map((lane) => {
-      const summary = lane.trace.summary;
+      const summary    = lane.trace.summary;
       const assignment = lane.trace.assignment();
-      const match = reference ? assignment.filter((vehicle, index) => vehicle !== null && vehicle === reference[index]).length / Math.max(1, assignment.length) : null;
+      const match      = reference ? assignment.filter((vehicle, index) => vehicle !== null && vehicle === reference[index]).length / Math.max(1, assignment.length) : null;
       return { key: lane.key, joint: !lane.trace.sequential, assignment, return: summary.return, route_hours: summary.route_hours, unassigned: summary.unassigned, gap_pct: summary.gap_pct, match, agreement: summary.agreement, regret: summary.regret, elapsed_s: lane.info.elapsed_s };
     });
   }
@@ -56,8 +56,8 @@ export class Compare {
   }
 
   render(lanes, selectedKey) {
-    const ready = lanes.filter((lane) => lane.trace);
-    this.emptyNode.hidden = ready.length > 0;
+    const ready                 = lanes.filter((lane) => lane.trace);
+    this.emptyNode.hidden       = ready.length > 0;
     this.table.container.hidden = !ready.length;
     if (!ready.length) {
       this.matrixNode.innerHTML = "";

@@ -4,11 +4,11 @@ export class LogText {
   static html(text, query) {
     if (!query) return { html: esc(text), count: 0 };
     const needle = query.toLowerCase();
-    const lower = text.toLowerCase();
-    const parts = [];
-    let from = 0;
-    let count = 0;
-    let at = lower.indexOf(needle, from);
+    const lower  = text.toLowerCase();
+    const parts  = [];
+    let from     = 0;
+    let count    = 0;
+    let at       = lower.indexOf(needle, from);
     while (at !== -1 && count < 5000) {
       parts.push(esc(text.slice(from, at)), `<mark>${esc(text.slice(at, at + needle.length))}</mark>`);
       from = at + needle.length;

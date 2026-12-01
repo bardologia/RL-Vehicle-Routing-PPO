@@ -2,11 +2,11 @@ import { api } from "../api.js";
 
 export class StreamSubscription {
   constructor(hub, jobId, unit, handler) {
-    this.hub = hub;
-    this.jobId = jobId;
-    this.unit = unit;
+    this.hub     = hub;
+    this.jobId   = jobId;
+    this.unit    = unit;
     this.handler = handler;
-    this.closed = false;
+    this.closed  = false;
   }
 
   get key() {
@@ -20,10 +20,10 @@ export class StreamSubscription {
 
 export class StreamKey {
   constructor(jobId, unit) {
-    this.jobId = jobId;
-    this.unit = unit;
+    this.jobId  = jobId;
+    this.unit   = unit;
     this.lastId = -1;
-    this.subs = new Set();
+    this.subs   = new Set();
   }
 
   get viewers() {
@@ -40,11 +40,11 @@ export class StreamHub {
 
   constructor() {
     this.channel = StreamHub.channelId();
-    this.source = null;
-    this.open = false;
-    this.boot = null;
-    this.keys = new Map();
-    this.retry = null;
+    this.source  = null;
+    this.open    = false;
+    this.boot    = null;
+    this.keys    = new Map();
+    this.retry   = null;
   }
 
   get connected() {
@@ -88,8 +88,8 @@ export class StreamHub {
 
   _onHello(data) {
     const restarted = this.boot !== null && this.boot !== data.boot;
-    this.boot = data.boot;
-    this.open = true;
+    this.boot       = data.boot;
+    this.open       = true;
 
     this.keys.forEach((key) => {
       if (restarted) key.lastId = -1;
@@ -129,7 +129,7 @@ export class StreamHub {
   _disconnect() {
     clearTimeout(this.retry);
     this.retry = null;
-    this.open = false;
+    this.open  = false;
     this._dropSource();
   }
 
@@ -149,10 +149,10 @@ export class StreamHub {
 
   _connect() {
     clearTimeout(this.retry);
-    this.retry = null;
-    this.source = new EventSource(`/api/stream?channel=${this.channel}`);
+    this.retry            = null;
+    this.source           = new EventSource(`/api/stream?channel=${this.channel}`);
     this.source.onmessage = (ev) => this._onMessage(ev);
-    this.source.onerror = () => this._onError();
+    this.source.onerror   = () => this._onError();
   }
 
   _onError() {
@@ -174,7 +174,7 @@ export class StreamHub {
   }
 
   subscribe(jobId, unit, handler) {
-    const sub = new StreamSubscription(this, jobId, unit, handler);
+    const sub   = new StreamSubscription(this, jobId, unit, handler);
     const fresh = !this.keys.has(sub.key);
     if (fresh) this.keys.set(sub.key, new StreamKey(jobId, unit));
 

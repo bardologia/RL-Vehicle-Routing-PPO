@@ -15,10 +15,10 @@ export class Student {
   }
 
   static interval(values) {
-    const n = values.length;
+    const n    = values.length;
     const mean = n ? values.reduce((sum, value) => sum + value, 0) / n : null;
     if (n < 2) return { mean, low: null, high: null, n };
-    const sd = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (n - 1));
+    const sd   = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (n - 1));
     const half = Student.quantile(n - 1) * (sd / Math.sqrt(n));
     return { mean, low: mean - half, high: mean + half, n };
   }
@@ -32,8 +32,8 @@ export class Student {
 
 export class ScenarioGroups {
   static bands(meta) {
-    const lo = meta.env.jobs_min;
-    const hi = meta.env.jobs_max;
+    const lo    = meta.env.jobs_min;
+    const hi    = meta.env.jobs_max;
     const width = Math.max(1, Math.ceil((hi - lo + 1) / 3));
     const bands = [];
     for (let start = lo; start <= hi; start += width) bands.push([start, Math.min(hi, start + width - 1)]);
@@ -42,13 +42,13 @@ export class ScenarioGroups {
 
   static rows(report) {
     const difference = (scenario) => scenario.return.model - scenario.return.greedy_insertion;
-    const row = (label, scenarios) => {
+    const row        = (label, scenarios) => {
       const interval = Student.interval(scenarios.map(difference));
       return { label, mean: interval.mean, lo: interval.low, hi: interval.high, n: interval.n, style: "model" };
     };
-    const fleets = [...new Set(report.scenarios.map((scenario) => scenario.vehicles))].sort((a, b) => a - b);
+    const fleets  = [...new Set(report.scenarios.map((scenario) => scenario.vehicles))].sort((a, b) => a - b);
     const byFleet = fleets.map((size) => row(plural(size, "vehicle"), report.scenarios.filter((scenario) => scenario.vehicles === size)));
-    const byJobs = ScenarioGroups.bands(report.meta).map(([lo, hi]) => [lo, hi, report.scenarios.filter((scenario) => scenario.jobs >= lo && scenario.jobs <= hi)]).filter(([, , scenarios]) => scenarios.length).map(([lo, hi, scenarios]) => row(lo === hi ? plural(lo, "job") : `${lo} to ${hi} jobs`, scenarios));
+    const byJobs  = ScenarioGroups.bands(report.meta).map(([lo, hi]) => [lo, hi, report.scenarios.filter((scenario) => scenario.jobs >= lo && scenario.jobs <= hi)]).filter(([, , scenarios]) => scenarios.length).map(([lo, hi, scenarios]) => row(lo === hi ? plural(lo, "job") : `${lo} to ${hi} jobs`, scenarios));
     return [row("all scenarios", report.scenarios), ...byFleet, ...byJobs];
   }
 }

@@ -17,22 +17,22 @@ export class RunConsole {
   static ORB_STATES    = { running: "working", queued: "breathing", scheduled: "breathing", pending: "breathing" };
 
   constructor(app, refs) {
-    this.app = app;
-    this.listEl = refs.list;
-    this.tilesEl = refs.tiles;
-    this.hintEl = refs.hint;
-    this.countEl = refs.count;
-    this.onJobs = refs.onJobs;
-    this.jobs = [];
-    this.listError = null;
-    this.tiles = new Map();
-    this.dismissed = new Set();
-    this.runNames = new Set();
+    this.app        = app;
+    this.listEl     = refs.list;
+    this.tilesEl    = refs.tiles;
+    this.hintEl     = refs.hint;
+    this.countEl    = refs.count;
+    this.onJobs     = refs.onJobs;
+    this.jobs       = [];
+    this.listError  = null;
+    this.tiles      = new Map();
+    this.dismissed  = new Set();
+    this.runNames   = new Set();
     this.runNamesAt = 0;
-    this.gaugeTerm = null;
-    this.fitTimer = null;
-    this.fitFrame = 0;
-    this.visible = false;
+    this.gaugeTerm  = null;
+    this.fitTimer   = null;
+    this.fitFrame   = 0;
+    this.visible    = false;
 
     window.addEventListener("resize", () => this.queueFit());
     document.fonts.ready.then(() => this.queueFit());
@@ -56,7 +56,7 @@ export class RunConsole {
   }
 
   async loadRunNames() {
-    const named = (job) => job.overrides && job.overrides["io.run_name"] && !this.runNames.has(job.overrides["io.run_name"]);
+    const named  = (job) => job.overrides && job.overrides["io.run_name"] && !this.runNames.has(job.overrides["io.run_name"]);
     const wanted = this.jobs.some((job) => job.status === "finished" && named(job)) || (this.jobs.some((job) => job.status === "running" && ConsoleTile.CURVES.has(job.script) && named(job)) && Date.now() - this.runNamesAt > RunConsole.RUNS_EVERY_MS);
     if (!wanted) return;
     this.runNamesAt = Date.now();
@@ -120,7 +120,7 @@ export class RunConsole {
   }
 
   itemHtml(job) {
-    const orb = RunConsole.ORB_STATES[job.status] ? Orb.html(RunConsole.ORB_STATES[job.status], 20, job.status) : "";
+    const orb  = RunConsole.ORB_STATES[job.status] ? Orb.html(RunConsole.ORB_STATES[job.status], 20, job.status) : "";
     const word = job.status === "failed" && job.stopped ? "stopped" : job.status;
     const meta = [job.started.replace("T", " ").slice(5, 16), job.pid ? `pid ${job.pid}` : "", this.energy(job.energy_wh)].filter(Boolean).join(" · ");
     return `
@@ -155,7 +155,7 @@ export class RunConsole {
     }
 
     this.listError = null;
-    this.jobs = data.jobs;
+    this.jobs      = data.jobs;
     await this.loadRunNames();
     this.syncTiles();
     this.jobs.filter((job) => RunConsole.isLive(job) && !this.dismissed.has(job.job_id) && !this.tiles.has(job.job_id)).forEach((job) => this.open(job.job_id));

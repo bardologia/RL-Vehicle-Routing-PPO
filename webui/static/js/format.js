@@ -53,7 +53,7 @@ export function fmtPct(value, digits = 0) {
 
 export function fmtDur(seconds) {
   if (!isNum(seconds)) return NONE;
-  const sign = seconds < 0 ? "-" : "";
+  const sign  = seconds < 0 ? "-" : "";
   const total = Math.round(Math.abs(seconds) / 60);
   return `${sign}${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }

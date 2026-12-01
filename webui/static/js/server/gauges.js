@@ -14,12 +14,12 @@ export const INK = {
 
 export class CanvasBase {
   constructor(canvas) {
-    this.canvas = canvas;
-    this.ctx = canvas.getContext("2d");
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.w = 0;
-    this.h = 0;
-    this.raf = null;
+    this.canvas   = canvas;
+    this.ctx      = canvas.getContext("2d");
+    this.dpr      = Math.min(window.devicePixelRatio || 1, 2);
+    this.w        = 0;
+    this.h        = 0;
+    this.raf      = null;
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(this.canvas);
     this.resize();
@@ -36,9 +36,9 @@ export class CanvasBase {
   resize() {
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width < 2 || rect.height < 2) return;
-    this.w = Math.max(1, rect.width);
-    this.h = Math.max(1, rect.height);
-    this.canvas.width = Math.round(this.w * this.dpr);
+    this.w             = Math.max(1, rect.width);
+    this.h             = Math.max(1, rect.height);
+    this.canvas.width  = Math.round(this.w * this.dpr);
     this.canvas.height = Math.round(this.h * this.dpr);
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.onResize();
@@ -52,19 +52,19 @@ export class CanvasBase {
 export class AnimatedGauge extends CanvasBase {
   constructor(canvas, opts, tuning) {
     super(canvas);
-    this.min = opts.min != null ? opts.min : tuning.min;
-    this.max = opts.max != null ? opts.max : tuning.max;
-    this.k = tuning.k || 0;
-    this.c = tuning.c || 0;
-    this.ease = tuning.ease;
+    this.min    = opts.min != null ? opts.min : tuning.min;
+    this.max    = opts.max != null ? opts.max : tuning.max;
+    this.k      = tuning.k || 0;
+    this.c      = tuning.c || 0;
+    this.ease   = tuning.ease;
     this.settle = tuning.settle;
-    this.v = this.min;
-    this.t = this.min;
-    this.vel = 0;
-    this.peak = this.min;
+    this.v      = this.min;
+    this.t      = this.min;
+    this.vel    = 0;
+    this.peak   = this.min;
     this.peakAt = 0;
-    this.last = 0;
-    this.tick = this.tick.bind(this);
+    this.last   = 0;
+    this.tick   = this.tick.bind(this);
     document.fonts.ready.then(() => {
       if (this.ready) this.draw();
     });
@@ -81,19 +81,19 @@ export class AnimatedGauge extends CanvasBase {
   wake() {
     if (this.raf != null) return;
     this.last = performance.now();
-    this.raf = requestAnimationFrame(this.tick);
+    this.raf  = requestAnimationFrame(this.tick);
   }
 
   set(value) {
     const now = performance.now();
-    const v = Math.max(this.min, Math.min(this.max, value == null ? this.min : value));
+    const v   = Math.max(this.min, Math.min(this.max, value == null ? this.min : value));
     if (v >= this.peak || now - this.peakAt > 60000) {
-      this.peak = v;
+      this.peak   = v;
       this.peakAt = now;
     }
     this.t = v;
     if (REDUCED_MOTION) {
-      this.v = v;
+      this.v   = v;
       this.vel = 0;
       this.draw();
       return;
@@ -102,7 +102,7 @@ export class AnimatedGauge extends CanvasBase {
   }
 
   tick(now) {
-    const dt = Math.min(0.05, Math.max(0.001, (now - this.last) / 1000));
+    const dt  = Math.min(0.05, Math.max(0.001, (now - this.last) / 1000));
     this.last = now;
     if (this.k) {
       const n = Math.max(1, Math.ceil(dt * 240));
@@ -114,10 +114,10 @@ export class AnimatedGauge extends CanvasBase {
     } else {
       this.v += (this.t - this.v) * this.ease;
     }
-    const span = this.max - this.min;
+    const span   = this.max - this.min;
     const landed = Math.abs(this.t - this.v) < span * this.settle && Math.abs(this.vel) < span * this.settle * 12;
     if (landed) {
-      this.v = this.t;
+      this.v   = this.t;
       this.vel = 0;
     }
     this.draw();
@@ -134,17 +134,17 @@ export class DialGauge extends AnimatedGauge {
 
   constructor(canvas, opts) {
     super(canvas, opts, { min: 0, max: 100, k: 90, c: 13, settle: 0.0005 });
-    this.label = opts.label || "";
-    this.unit = opts.unit || "";
-    this.color = opts.color || INK.accent;
-    this.zones = opts.zones || [];
+    this.label  = opts.label || "";
+    this.unit   = opts.unit || "";
+    this.color  = opts.color || INK.accent;
+    this.zones  = opts.zones || [];
     this.majors = opts.majors != null ? opts.majors : 5;
     this.minors = opts.minors != null ? opts.minors : 4;
     this.digits = opts.digits != null ? opts.digits : 0;
-    this.a0 = -Math.PI * 1.2;
-    this.a1 = Math.PI * 0.2;
-    this.trail = [];
-    this.ready = true;
+    this.a0     = -Math.PI * 1.2;
+    this.a1     = Math.PI * 0.2;
+    this.trail  = [];
+    this.ready  = true;
     this.draw();
   }
 
@@ -186,14 +186,14 @@ export class DialGauge extends AnimatedGauge {
   draw() {
     if (this.w < 40 || this.h < 40) return;
     const ctx = this.ctx;
-    const w = this.w;
-    const h = this.h;
+    const w   = this.w;
+    const h   = this.h;
     ctx.clearRect(0, 0, w, h);
 
-    const r = Math.max(14, Math.min((w - 80) / 2, (h - 48) / 1.492));
-    const cx = w / 2;
-    const top = 0.904 * r + 27;
-    const cy = top + Math.max(0, h - (top + 0.588 * (r + 22) + 8)) / 2;
+    const r     = Math.max(14, Math.min((w - 80) / 2, (h - 48) / 1.492));
+    const cx    = w / 2;
+    const top   = 0.904 * r + 27;
+    const cy    = top + Math.max(0, h - (top + 0.588 * (r + 22) + 8)) / 2;
     const alarm = this.alarm();
 
     ctx.beginPath();
@@ -216,7 +216,7 @@ export class DialGauge extends AnimatedGauge {
     const steps = this.majors * this.minors;
     for (let i = 0; i <= steps; i++) {
       const major = i % this.minors === 0;
-      const a = this.a0 + (i / steps) * (this.a1 - this.a0);
+      const a     = this.a0 + (i / steps) * (this.a1 - this.a0);
       this.ray(cx, cy, a, r + 7, r + (major ? 12 : 9), `rgba(${INK.ink}, ${major ? 0.5 : 0.2})`, 1);
     }
 
@@ -226,7 +226,7 @@ export class DialGauge extends AnimatedGauge {
     ctx.fillStyle = `rgb(${INK.hint})`;
     for (let m = 0; m <= this.majors; m++) {
       const value = this.min + (m / this.majors) * (this.max - this.min);
-      const a = this.angle(value);
+      const a     = this.angle(value);
       ctx.fillText(String(Math.round(value)), cx + Math.cos(a) * (r + 22), cy + Math.sin(a) * (r + 22));
     }
 
@@ -260,12 +260,12 @@ export class DialGauge extends AnimatedGauge {
 export class LinearMeter extends AnimatedGauge {
   constructor(canvas, opts) {
     super(canvas, opts, { min: 0, max: 100, ease: 0.14, settle: 0.0005 });
-    this.label = opts.label || "";
-    this.unit = opts.unit || "";
-    this.color = opts.color || INK.accent;
-    this.zones = opts.zones || [];
+    this.label  = opts.label || "";
+    this.unit   = opts.unit || "";
+    this.color  = opts.color || INK.accent;
+    this.zones  = opts.zones || [];
     this.digits = opts.digits != null ? opts.digits : 0;
-    this.ready = true;
+    this.ready  = true;
     this.draw();
   }
 
@@ -276,8 +276,8 @@ export class LinearMeter extends AnimatedGauge {
   draw() {
     if (this.w < 60 || this.h < 30) return;
     const ctx = this.ctx;
-    const w = this.w;
-    const h = this.h;
+    const w   = this.w;
+    const h   = this.h;
     ctx.clearRect(0, 0, w, h);
 
     const x0 = 2;
@@ -320,7 +320,7 @@ export class LinearMeter extends AnimatedGauge {
     }
 
     for (let i = 0; i <= 10; i++) {
-      const tx = x0 + (i / 10) * (x1 - x0);
+      const tx    = x0 + (i / 10) * (x1 - x0);
       const major = i % 5 === 0;
       ctx.beginPath();
       ctx.moveTo(tx, ty + 3);
@@ -353,28 +353,28 @@ export class LinearMeter extends AnimatedGauge {
 export class SegMeter extends AnimatedGauge {
   constructor(canvas, opts) {
     super(canvas, opts, { min: 0, max: 1, ease: 0.16, settle: 0.0006 });
-    this.color = opts.color || INK.live;
+    this.color   = opts.color || INK.live;
     this.redFrom = opts.redFrom != null ? opts.redFrom : 0.92;
-    this.ready = true;
+    this.ready   = true;
     this.draw();
   }
 
   draw() {
     if (this.w < 30 || this.h < 6) return;
     const ctx = this.ctx;
-    const w = this.w;
-    const h = this.h;
+    const w   = this.w;
+    const h   = this.h;
     ctx.clearRect(0, 0, w, h);
 
-    const gap = 2;
+    const gap  = 2;
     const segs = Math.max(16, Math.min(56, Math.floor(w / 14)));
-    const sw = (w - (segs - 1) * gap) / segs;
-    const lit = this.v * segs;
+    const sw   = (w - (segs - 1) * gap) / segs;
+    const lit  = this.v * segs;
 
     for (let i = 0; i < segs; i++) {
-      const on = i + 1 <= lit ? 1 : Math.max(0, lit - i);
-      const red = (i + 1) / segs > this.redFrom;
-      const tint = red ? INK.fail : this.color;
+      const on    = i + 1 <= lit ? 1 : Math.max(0, lit - i);
+      const red   = (i + 1) / segs > this.redFrom;
+      const tint  = red ? INK.fail : this.color;
       const alpha = on > 0 ? 0.25 + 0.65 * on : 0.1;
       ctx.fillStyle = on > 0 ? `rgba(${tint}, ${alpha.toFixed(3)})` : `rgba(${INK.ink}, ${alpha.toFixed(3)})`;
       ctx.fillRect(i * (sw + gap), 1, sw, h - 2);

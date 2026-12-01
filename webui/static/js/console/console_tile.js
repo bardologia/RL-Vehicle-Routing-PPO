@@ -9,16 +9,16 @@ export class TileLogPanel {
   static ERROR_RE = /Traceback \(most recent call last\)|^\s*[\w.]*(?:Error|Exception|Interrupt)(?::|$)|\bERROR\b|\bCRITICAL\b|\bFAILED\b|CUDA out of memory|Segmentation fault|core dumped/;
 
   constructor(tile) {
-    this.tile = tile;
-    this.hits = [];
-    this.index = 0;
-    this.lines = [];
-    this.marks = [];
+    this.tile      = tile;
+    this.hits      = [];
+    this.index     = 0;
+    this.lines     = [];
+    this.marks     = [];
     this.markIndex = -1;
 
-    this.el = document.createElement("div");
+    this.el           = document.createElement("div");
     this.el.className = "console-tile__log";
-    this.el.hidden = true;
+    this.el.hidden    = true;
     this.el.innerHTML = `
       <div class="console-tile__loghead">
         <span class="console-tile__lognote" data-role="note"></span>
@@ -28,11 +28,11 @@ export class TileLogPanel {
       </div>
       <pre class="console-tile__logbody" data-role="body" tabindex="0"></pre>`;
 
-    this.note = this.el.querySelector("[data-role=note]");
-    this.search = this.el.querySelector("[data-role=search]");
+    this.note    = this.el.querySelector("[data-role=note]");
+    this.search  = this.el.querySelector("[data-role=search]");
     this.matches = this.el.querySelector("[data-role=matches]");
-    this.jump = this.el.querySelector("[data-role=jump]");
-    this.body = this.el.querySelector("[data-role=body]");
+    this.jump    = this.el.querySelector("[data-role=jump]");
+    this.body    = this.el.querySelector("[data-role=body]");
 
     this.jump.addEventListener("click", () => this.jumpError());
     this.el.querySelector("[data-role=reload]").addEventListener("click", () => this.load());
@@ -49,10 +49,10 @@ export class TileLogPanel {
   }
 
   fail(note) {
-    this.body.textContent = "";
-    this.lines = [];
-    this.note.textContent = note;
-    this.jump.disabled = true;
+    this.body.textContent    = "";
+    this.lines               = [];
+    this.note.textContent    = note;
+    this.jump.disabled       = true;
     this.matches.textContent = "";
   }
 
@@ -73,19 +73,19 @@ export class TileLogPanel {
   render() {
     const query = this.search.value.trim();
     const parts = [];
-    let count = 0;
+    let count   = 0;
 
     this.lines.forEach((line, row) => {
-      const error = TileLogPanel.ERROR_RE.test(line);
+      const error  = TileLogPanel.ERROR_RE.test(line);
       const marked = query ? LogText.html(line, query) : { html: esc(line), count: 0 };
       count += marked.count;
       parts.push(`<span class="console-tile__logline${error ? " is-error" : ""}" data-row="${row}">${marked.html || " "}</span>`);
     });
 
-    this.body.innerHTML = parts.join("");
-    this.hits = [...this.body.querySelectorAll(".is-error")];
-    this.marks = [...this.body.querySelectorAll("mark")];
-    this.markIndex = this.marks.length ? 0 : -1;
+    this.body.innerHTML      = parts.join("");
+    this.hits                = [...this.body.querySelectorAll(".is-error")];
+    this.marks               = [...this.body.querySelectorAll("mark")];
+    this.markIndex           = this.marks.length ? 0 : -1;
     this.matches.textContent = query ? `${count} ${count === 1 ? "match" : "matches"}` : "";
     this.marks.forEach((mark, index) => mark.classList.toggle("is-current", index === 0));
   }
@@ -99,9 +99,9 @@ export class TileLogPanel {
     bits.push(this.hits.length ? `${this.hits.length} error lines` : "no error lines");
 
     this.note.textContent = bits.join(" · ");
-    this.note.title = data.path;
-    this.jump.disabled = !this.hits.length;
-    this.index = this.hits.length - 1;
+    this.note.title       = data.path;
+    this.jump.disabled    = !this.hits.length;
+    this.index            = this.hits.length - 1;
 
     if (this.marks.length) this.marks[0].scrollIntoView({ block: "center" });
     else if (this.hits.length) this.hits[this.index].scrollIntoView({ block: "center" });
@@ -148,20 +148,20 @@ export class TerminalGauge {
   static PASSES = 3;
 
   constructor(options) {
-    this.host = document.createElement("div");
+    this.host           = document.createElement("div");
     this.host.className = "console-tile__out console-gauge";
     this.host.setAttribute("aria-hidden", "true");
     this.host.style.cssText = "position:absolute; left:-10000px; top:0; visibility:hidden; pointer-events:none;";
     document.body.appendChild(this.host);
 
     this.term = new Terminal({ ...options, cols: 2, rows: 2 });
-    this.fit = new FitAddon.FitAddon();
+    this.fit  = new FitAddon.FitAddon();
     this.term.loadAddon(this.fit);
     this.term.open(this.host);
   }
 
   propose(font, width, height) {
-    this.host.style.width = `${width}px`;
+    this.host.style.width  = `${width}px`;
     this.host.style.height = `${height}px`;
     if (this.term.options.fontSize !== font) this.term.options.fontSize = font;
 
@@ -202,17 +202,17 @@ export class ConsoleTile {
   static FONT_STEP     = 0.25;
 
   constructor(job, manager, host) {
-    this.job = job;
-    this.manager = manager;
-    this.sub = null;
-    this.opened = false;
-    this.desc = job.description || "";
+    this.job        = job;
+    this.manager    = manager;
+    this.sub        = null;
+    this.opened     = false;
+    this.desc       = job.description || "";
     this.streamLost = false;
 
-    this.root = document.createElement("article");
-    this.root.className = "console-tile";
+    this.root             = document.createElement("article");
+    this.root.className   = "console-tile";
     this.root.dataset.job = job.job_id;
-    this.root.innerHTML = `
+    this.root.innerHTML   = `
       <header class="console-tile__bar">
         <span class="console-tile__name" title="${esc(job.command)}">${esc(job.script)}</span>
         <span class="console-tile__meta" data-role="meta"></span>
@@ -225,13 +225,13 @@ export class ConsoleTile {
         <button type="button" class="btn btn--sm" data-role="close">Close</button>
       </header>`;
 
-    this.metaEl = this.root.querySelector("[data-role=meta]");
-    this.stateEl = this.root.querySelector("[data-role=state]");
-    this.runBtn = this.root.querySelector("[data-role=run]");
+    this.metaEl    = this.root.querySelector("[data-role=meta]");
+    this.stateEl   = this.root.querySelector("[data-role=state]");
+    this.runBtn    = this.root.querySelector("[data-role=run]");
     this.curvesBtn = this.root.querySelector("[data-role=curves]");
-    this.logBtn = this.root.querySelector("[data-role=log]");
-    this.stopBtn = this.root.querySelector("[data-role=stop]");
-    this.retryBtn = this.root.querySelector("[data-role=retry]");
+    this.logBtn    = this.root.querySelector("[data-role=log]");
+    this.stopBtn   = this.root.querySelector("[data-role=stop]");
+    this.retryBtn  = this.root.querySelector("[data-role=retry]");
 
     this.metaEl.textContent = this.meta(this.baseMeta(job));
     if (this.desc) this.metaEl.title = this.desc;
@@ -241,13 +241,13 @@ export class ConsoleTile {
     this.retryBtn.addEventListener("click", () => this.manager.retry(this.job));
     this.root.querySelector("[data-role=close]").addEventListener("click", () => this.manager.close(this.job.job_id));
 
-    this.log = new TileLogPanel(this);
-    this.outEl = document.createElement("div");
+    this.log             = new TileLogPanel(this);
+    this.outEl           = document.createElement("div");
     this.outEl.className = "console-tile__out";
     this.root.append(this.log.el, this.outEl);
     host.appendChild(this.root);
 
-    this.term = new Terminal(ConsoleTile.terminalOptions());
+    this.term     = new Terminal(ConsoleTile.terminalOptions());
     this.fitAddon = new FitAddon.FitAddon();
     this.term.loadAddon(this.fitAddon);
 
@@ -318,7 +318,7 @@ export class ConsoleTile {
   queueBlocker(blocker) {
     if (!blocker) return "starts when the previous job ends";
     const what = blocker.adopted ? "adopted process" : "job";
-    const pid = blocker.pid ? ` (pid ${blocker.pid})` : "";
+    const pid  = blocker.pid ? ` (pid ${blocker.pid})` : "";
     return `held by ${what} ${blocker.script}${pid} · starts when it ends`;
   }
 
@@ -369,23 +369,23 @@ export class ConsoleTile {
   }
 
   showRun() {
-    const run = this.job.overrides ? this.job.overrides["io.run_name"] : null;
-    const shown = this.job.status === "finished" && Boolean(run) && this.manager.runNames.has(run);
+    const run          = this.job.overrides ? this.job.overrides["io.run_name"] : null;
+    const shown        = this.job.status === "finished" && Boolean(run) && this.manager.runNames.has(run);
     this.runBtn.hidden = !shown;
     if (shown) this.runBtn.href = `#/runs/${encodeURIComponent(run)}/summary`;
-    const curves = ConsoleTile.CURVES.has(this.job.script) && Boolean(run) && this.manager.runNames.has(run);
+    const curves          = ConsoleTile.CURVES.has(this.job.script) && Boolean(run) && this.manager.runNames.has(run);
     this.curvesBtn.hidden = !curves;
     if (curves) this.curvesBtn.href = `#/runs/${encodeURIComponent(run)}/curves`;
   }
 
   setStatus(status) {
-    this.job.status = status;
-    const word = status === "failed" && this.job.stopped ? "stopped" : status;
-    this.stateEl.innerHTML = statusChip(word);
+    this.job.status          = status;
+    const word               = status === "failed" && this.job.stopped ? "stopped" : status;
+    this.stateEl.innerHTML   = statusChip(word);
     this.root.dataset.status = status;
     this.stopBtn.textContent = status === "scheduled" || status === "queued" ? "Cancel" : "Stop";
-    this.stopBtn.disabled = !["running", "scheduled", "queued", "pending"].includes(status);
-    this.retryBtn.hidden = ConsoleTile.LIVE_STATUSES.has(status) || status === "untracked";
+    this.stopBtn.disabled    = !["running", "scheduled", "queued", "pending"].includes(status);
+    this.retryBtn.hidden     = ConsoleTile.LIVE_STATUSES.has(status) || status === "untracked";
     this.showRun();
   }
 
@@ -394,7 +394,7 @@ export class ConsoleTile {
       this.note(this.runNote(data), data.adopted && !data.log ? "33" : "36");
       this.metaEl.textContent = this.meta(data.adopted ? `pid ${data.pid} · adopted` : data.detached ? `pid ${data.pid} · detached` : `pid ${data.pid}`);
       if (data.log) {
-        this.job.log_path = data.log;
+        this.job.log_path  = data.log;
         this.logBtn.hidden = false;
       }
       this.setStatus("running");
@@ -434,16 +434,16 @@ export class ConsoleTile {
 
   syncFromList(job) {
     if (job.pid && job.pid !== this.job.pid) {
-      this.job.pid = job.pid;
+      this.job.pid            = job.pid;
       this.metaEl.textContent = this.meta(this.baseMeta(job));
     }
     if (job.description && job.description !== this.desc) {
-      this.desc = job.description;
+      this.desc               = job.description;
       this.metaEl.textContent = this.meta(this.baseMeta(job));
-      this.metaEl.title = this.desc;
+      this.metaEl.title       = this.desc;
     }
     if (job.log_path && !this.job.log_path) {
-      this.job.log_path = job.log_path;
+      this.job.log_path  = job.log_path;
       this.logBtn.hidden = false;
     }
     if (Boolean(job.stopped) !== Boolean(this.job.stopped)) {
@@ -475,8 +475,8 @@ export class ConsoleTile {
     if (!w || !h) return;
 
     const gauge = this.manager.gauge;
-    let font = ConsoleTile.quantize(Math.max(8, Math.min(16, (w - 16) / 72)));
-    let dims = gauge.propose(font, w, h);
+    let font    = ConsoleTile.quantize(Math.max(8, Math.min(16, (w - 16) / 72)));
+    let dims    = gauge.propose(font, w, h);
     if (dims && dims.cols && dims.cols < ConsoleTile.MAX_COLS) {
       font = ConsoleTile.quantize(Math.max(7, (font * dims.cols) / ConsoleTile.MAX_COLS));
       dims = gauge.propose(font, w, h);

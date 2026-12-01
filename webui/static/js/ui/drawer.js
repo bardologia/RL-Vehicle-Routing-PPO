@@ -3,11 +3,11 @@ import { Tabs } from "./tabs.js";
 
 export class Drawer {
   constructor(container, { tabs, storeKey, startCollapsed, onTab }) {
-    this.min = 160;
-    this.max = 420;
-    this.storeKey = storeKey;
-    this.onTab = onTab;
-    this.height = Store.read(`${storeKey}.height`, 240);
+    this.min       = 160;
+    this.max       = 420;
+    this.storeKey  = storeKey;
+    this.onTab     = onTab;
+    this.height    = Store.read(`${storeKey}.height`, 240);
     this.collapsed = Store.read(`${storeKey}.collapsed`, startCollapsed);
 
     this.root = el(`
@@ -22,11 +22,11 @@ export class Drawer {
       </div>`);
     container.appendChild(this.root);
 
-    this.body = this.root.querySelector(".drawer__body");
+    this.body    = this.root.querySelector(".drawer__body");
     this.actions = this.root.querySelector(".drawer__actions");
-    this.toggle = this.root.querySelector(".drawer__toggle");
+    this.toggle  = this.root.querySelector(".drawer__toggle");
     const stored = Store.read(`${storeKey}.tab`, tabs[0].value);
-    this.tabs = new Tabs(this.root.querySelector(".drawer__tabs"), tabs, tabs.some((tab) => tab.value === stored) ? stored : tabs[0].value, (value, changed) => {
+    this.tabs    = new Tabs(this.root.querySelector(".drawer__tabs"), tabs, tabs.some((tab) => tab.value === stored) ? stored : tabs[0].value, (value, changed) => {
       Store.write(`${storeKey}.tab`, value);
       if (this.collapsed) this.setCollapsed(false);
       else if (!changed) this.setCollapsed(true);
@@ -53,7 +53,7 @@ export class Drawer {
   bindGrip(grip) {
     grip.addEventListener("pointerdown", (event) => {
       if (this.collapsed) return;
-      const startY = event.clientY;
+      const startY      = event.clientY;
       const startHeight = this.height;
       grip.setPointerCapture(event.pointerId);
       const move = (moveEvent) => {

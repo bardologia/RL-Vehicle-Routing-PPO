@@ -26,15 +26,15 @@ export class RunConfigCopy extends EntryFormControl {
   constructor(view, runsRoot) {
     super(view);
     this.runsRoot = runsRoot;
-    this.base = null;
-    this.run = "";
-    this.loadSeq = 0;
-    this.timer = null;
+    this.base     = null;
+    this.run      = "";
+    this.loadSeq  = 0;
+    this.timer    = null;
   }
 
   async load(select, note, apply) {
     const base = this.base !== null ? this.base : this.runsRoot;
-    const seq = ++this.loadSeq;
+    const seq  = ++this.loadSeq;
 
     note.innerHTML = `${Orb.html("searching", 20)}<span>listing</span>`;
     let res;
@@ -65,9 +65,9 @@ export class RunConfigCopy extends EntryFormControl {
 
     button.disabled = true;
     try {
-      const res = await api.get(`/api/run-config?path=${encodeURIComponent(path)}`);
+      const res     = await api.get(`/api/run-config?path=${encodeURIComponent(path)}`);
       const outcome = this.view.applyRunConfig(res.config);
-      const parts = [`Copied ${res.run}: ${outcome.applied} override${outcome.applied === 1 ? "" : "s"} set`];
+      const parts   = [`Copied ${res.run}: ${outcome.applied} override${outcome.applied === 1 ? "" : "s"} set`];
       if (res.identity.length) parts.push(`${res.identity.length} identity field${res.identity.length === 1 ? "" : "s"} kept: ${res.identity.join(", ")}`);
       parts.push(...ConfigForm.outcomeParts(outcome));
       this.view.app.toast.show(parts.join(" · "), ConfigForm.outcomeKind(outcome));
@@ -88,10 +88,10 @@ export class RunConfigCopy extends EntryFormControl {
       <span class="rail-note" data-role="note"></span>
       <button type="button" class="btn btn--sm rail-wide" data-role="apply" disabled title="Replace every field with the selected run's recorded settings, so you only change what should differ; the run's own name is kept as it is">Copy settings</button>`;
 
-    const base = block.querySelector("[data-role=base]");
+    const base   = block.querySelector("[data-role=base]");
     const select = block.querySelector("[data-role=run]");
-    const note = block.querySelector("[data-role=note]");
-    const apply = block.querySelector("[data-role=apply]");
+    const note   = block.querySelector("[data-role=note]");
+    const apply  = block.querySelector("[data-role=apply]");
     base.value = this.base !== null ? this.base : this.runsRoot;
 
     base.addEventListener("input", () => {
@@ -113,9 +113,9 @@ export class RunConfigCopy extends EntryFormControl {
 export class ConfigTemplates extends EntryFormControl {
   constructor(view) {
     super(view);
-    this.entries = [];
+    this.entries  = [];
     this.selected = "";
-    this.loadSeq = 0;
+    this.loadSeq  = 0;
   }
 
   current() {
@@ -123,15 +123,15 @@ export class ConfigTemplates extends EntryFormControl {
   }
 
   paintActions() {
-    const entry = this.current();
+    const entry             = this.current();
     this.importBtn.disabled = !entry;
     this.deleteBtn.disabled = !entry;
   }
 
   paintOptions() {
-    const key = this.entryKey();
-    const mine = this.entries.filter((entry) => entry.script === key);
-    const rest = this.entries.filter((entry) => entry.script !== key);
+    const key    = this.entryKey();
+    const mine   = this.entries.filter((entry) => entry.script === key);
+    const rest   = this.entries.filter((entry) => entry.script !== key);
     const option = (entry, tagged) => {
       const count = Object.keys(entry.overrides).length;
       return `<option value="${esc(entry.template_id)}">${esc(entry.name)}  ·  ${count} override${count === 1 ? "" : "s"}${tagged ? `  ·  ${esc(entry.script)}` : ""}</option>`;
@@ -141,14 +141,14 @@ export class ConfigTemplates extends EntryFormControl {
       + (mine.length ? `<optgroup label="this entry point">${mine.map((entry) => option(entry, false)).join("")}</optgroup>` : "")
       + (rest.length ? `<optgroup label="other entry points">${rest.map((entry) => option(entry, true)).join("")}</optgroup>` : "");
 
-    this.selectEl.value = this.entries.some((entry) => entry.template_id === this.selected) ? this.selected : "";
-    this.selected = this.selectEl.value;
+    this.selectEl.value     = this.entries.some((entry) => entry.template_id === this.selected) ? this.selected : "";
+    this.selected           = this.selectEl.value;
     this.noteEl.textContent = this.entries.length ? `${mine.length} for this entry point, ${rest.length} other` : "save the current overrides to start one";
     this.paintActions();
   }
 
   async load() {
-    const seq = ++this.loadSeq;
+    const seq             = ++this.loadSeq;
     this.noteEl.innerHTML = `${Orb.html("searching", 20)}<span>loading</span>`;
     try {
       const res = await api.get("/api/config-templates");
@@ -156,7 +156,7 @@ export class ConfigTemplates extends EntryFormControl {
       this.entries = res.templates;
     } catch (error) {
       if (seq !== this.loadSeq) return;
-      this.entries = [];
+      this.entries            = [];
       this.noteEl.textContent = error.message;
     }
     this.paintOptions();
@@ -172,7 +172,7 @@ export class ConfigTemplates extends EntryFormControl {
     }
 
     const outcome = this.view.applyRunConfig(entry.overrides);
-    const parts = [`Imported "${entry.name}": ${outcome.applied} override${outcome.applied === 1 ? "" : "s"} set`];
+    const parts   = [`Imported "${entry.name}": ${outcome.applied} override${outcome.applied === 1 ? "" : "s"} set`];
     if (entry.script !== this.entryKey()) parts.push(`saved on ${entry.script}`);
     parts.push(...ConfigForm.outcomeParts(outcome));
     this.view.app.toast.show(parts.join(" · "), ConfigForm.outcomeKind(outcome));
@@ -196,11 +196,11 @@ export class ConfigTemplates extends EntryFormControl {
     const clash = this.entries.find((entry) => entry.script === key && entry.name === name);
     if (clash && !window.confirm(`A template named "${name}" already exists for ${key}. Replace it?`)) return;
 
-    const overrides = { ...this.view.dirty };
-    const count = Object.keys(overrides).length;
+    const overrides       = { ...this.view.dirty };
+    const count           = Object.keys(overrides).length;
     this.saveBtn.disabled = true;
     try {
-      const res = await api.post("/api/config-templates", { script_key: key, title: this.entryTitle(), name, overrides, replace: Boolean(clash) });
+      const res     = await api.post("/api/config-templates", { script_key: key, title: this.entryTitle(), name, overrides, replace: Boolean(clash) });
       this.selected = res.entry.template_id;
       await this.load();
       this.view.app.toast.show(`${res.replaced ? "Replaced" : "Saved"} template "${name}" with ${count} override${count === 1 ? "" : "s"}`, "ok");
@@ -237,10 +237,10 @@ export class ConfigTemplates extends EntryFormControl {
         <button type="button" class="tbtn tbtn--sm" data-role="delete" title="Delete the selected template" aria-label="Delete the selected template">${icon("trash")}</button>
       </div>`;
 
-    this.selectEl = block.querySelector("[data-role=select]");
-    this.noteEl = block.querySelector("[data-role=note]");
+    this.selectEl  = block.querySelector("[data-role=select]");
+    this.noteEl    = block.querySelector("[data-role=note]");
     this.importBtn = block.querySelector("[data-role=import]");
-    this.saveBtn = block.querySelector("[data-role=save]");
+    this.saveBtn   = block.querySelector("[data-role=save]");
     this.deleteBtn = block.querySelector("[data-role=delete]");
 
     this.selectEl.addEventListener("change", () => {

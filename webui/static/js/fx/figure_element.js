@@ -17,8 +17,8 @@ class HairlineCatalog {
     const raw = intensity == null || intensity === "" ? 0.5 : Number(intensity);
     if (!Number.isFinite(raw)) throw new Error(`hairline-figure: intensity must be a number, got "${intensity}"`);
     const [lo, mid, hi] = spec.range;
-    const i             = Math.min(1, Math.max(0, raw));
-    const value         = i <= 0.5 ? lo + (i / 0.5) * (mid - lo) : mid + ((i - 0.5) / 0.5) * (hi - mid);
+    const i     = Math.min(1, Math.max(0, raw));
+    const value = i <= 0.5 ? lo + (i / 0.5) * (mid - lo) : mid + ((i - 0.5) / 0.5) * (hi - mid);
     return Math.round(value * 1000) / 1000;
   }
 }
@@ -95,10 +95,10 @@ class HairlineAutopilot {
   }
 
   frame() {
-    const now    = performance.now();
-    this.timer   = setTimeout(this.frame, this.step);
-    const dt     = Math.min((2 * this.step) / 1000, (now - this.last) / 1000);
-    this.last    = now;
+    const now  = performance.now();
+    this.timer = setTimeout(this.frame, this.step);
+    const dt   = Math.min((2 * this.step) / 1000, (now - this.last) / 1000);
+    this.last  = now;
     this.clock  += dt;
     this.travel += this._speed(this.clock) * dt;
     const box    = this.stage.getBoundingClientRect();

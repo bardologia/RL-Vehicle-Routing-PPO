@@ -34,20 +34,20 @@ export class AgentTable {
   }
 
   static html(report, { set, tail, width, compact }) {
-    const returnRows = AgentTable.rows(report);
-    const pairedRows = AgentTable.pairedRows(report);
+    const returnRows  = AgentTable.rows(report);
+    const pairedRows  = AgentTable.pairedRows(report);
     const returnStrip = IntervalStrip.scale(returnRows, width, false);
     const pairedStrip = pairedRows.length ? IntervalStrip.scale(pairedRows, width, true) : null;
-    const full = set === "full";
-    const cell = (strip, figures) => (compact ? `<td class="atable__strip">${strip}<div class="atable__under">${figures}</div></td>` : `<td class="atable__strip" style="width:${width + 12}px">${strip}</td><td class="num atable__value">${figures}</td>`);
+    const full        = set === "full";
+    const cell        = (strip, figures) => (compact ? `<td class="atable__strip">${strip}<div class="atable__under">${figures}</div></td>` : `<td class="atable__strip" style="width:${width + 12}px">${strip}</td><td class="num atable__value">${figures}</td>`);
 
     const body = returnRows.map((row) => {
-      const agent = report.agents[row.key];
-      const paired = agent.paired;
+      const agent     = report.agents[row.key];
+      const paired    = agent.paired;
       const pairedRow = pairedRows.find((entry) => entry.key === row.key);
       const separable = AgentTable.separable(paired);
-      const interval = isNum(row.lo) ? `95% interval ${fmtSigned(row.lo)} to ${fmtSigned(row.hi)}` : "one scenario, no interval";
-      const cells = [`<td class="atable__agent">${Agents.chip(row.key)}</td>`];
+      const interval  = isNum(row.lo) ? `95% interval ${fmtSigned(row.lo)} to ${fmtSigned(row.hi)}` : "one scenario, no interval";
+      const cells     = [`<td class="atable__agent">${Agents.chip(row.key)}</td>`];
       cells.push(cell(IntervalStrip.cell(row, returnStrip), `<b data-hint="${interval}" data-hint-title="Mean return">${fmtSigned(row.mean)}</b>`));
       cells.push(paired ? cell(IntervalStrip.cell(pairedRow, pairedStrip), `<b class="${separable ? (paired.mean > 0 ? "gain" : "loss") : "muted"}" data-hint="${separable ? "separable" : "not separable"}: 95% interval ${fmtSigned(paired.low)} to ${fmtSigned(paired.high)}" data-hint-title="${esc(Agents.label(row.key))} minus greedy insertion, paired">${fmtSigned(paired.mean)}</b>`) : cell("", `<span class="faint">baseline</span>`));
       if (full) {
@@ -89,7 +89,7 @@ export class AgentTable {
   static render(container, report, { set = "full", tail = "" } = {}) {
     container.innerHTML = AgentTable.html(report, { set, tail, width: AgentTable.MIN, compact: false });
     const wrapper = container.querySelector(".atable");
-    const table = wrapper.querySelector("table");
+    const table   = wrapper.querySelector("table");
     table.style.width = "max-content";
     const spare = wrapper.clientWidth - table.offsetWidth;
     table.style.width = "";

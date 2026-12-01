@@ -45,11 +45,11 @@ class GpuShelfFigure extends HairlineFigureBase {
     this.cards = this.devices.map((device, k) => {
       const x0            = k * (GpuShelfFigure.THICK + GpuShelfFigure.GAP);
       const [ring, inner] = HL.rings(x0, 0, x0 + GpuShelfFigure.THICK, GpuShelfFigure.DEPTH, 1.3, 0.6);
-      const group         = HL.mk("g", {}, this.g);
-      const el            = HL.solid(group);
-      const fans          = HL.mk("path", { class: "nf lo" }, group);
-      const led           = HL.flatDot(group, this.C, 0.9, GpuShelfFigure.LIGHT[device.holder]);
-      const lit           = k === this.rest;
+      const group = HL.mk("g", {}, this.g);
+      const el    = HL.solid(group);
+      const fans  = HL.mk("path", { class: "nf lo" }, group);
+      const led   = HL.flatDot(group, this.C, 0.9, GpuShelfFigure.LIGHT[device.holder]);
+      const lit   = k === this.rest;
       el.sil.classList.toggle("hi", lit);
       return { k, x0, ring, inner, el, fans, led, phase: k * 0.7, spin: HL.spring(this._spin(device.util), { k: 6, c: 5, eps: 0.01 }), tw: HL.tween(lit ? this.amount * GpuShelfFigure.REST_LIFT : 0), drawn: NaN, restX: this.P(x0 + GpuShelfFigure.THICK / 2, GpuShelfFigure.DEPTH / 2, 0)[0] };
     });
@@ -102,7 +102,7 @@ class GpuShelfFigure extends HairlineFigureBase {
 
   _restCard() {
     const rank = (device) => (device.holder === "mine" ? 1000 : device.holder === "idle" ? 0 : 500) + (device.util || 0);
-    let best = 0;
+    let best   = 0;
     this.devices.forEach((device, k) => { if (rank(device) > rank(this.devices[best])) best = k; });
     return best;
   }
@@ -197,11 +197,11 @@ class SchedulerFigure extends HairlineFigureBase {
   _buildSteps() {
     const [y0, y1] = SchedulerFigure.STEP_Y;
     this.steps     = Array.from({ length: SchedulerFigure.STEPS }, (_, i) => {
-      const x0            = SchedulerFigure.RACK[0] + i * SchedulerFigure.STEP_W;
-      const top           = SchedulerFigure.TOP - i * SchedulerFigure.DROP;
+      const x0  = SchedulerFigure.RACK[0] + i * SchedulerFigure.STEP_W;
+      const top = SchedulerFigure.TOP - i * SchedulerFigure.DROP;
       const [ring, inner] = HL.rings(x0, y0, x0 + SchedulerFigure.STEP_W, y1, 1.6, 0.8);
-      const layer         = HL.mk("g", {}, this.g);
-      const el            = HL.solid(layer);
+      const layer = HL.mk("g", {}, this.g);
+      const el    = HL.solid(layer);
       HL.put(el, HL.prism(this.P, this.front, ring, inner, 0, top));
       const crates        = HL.mk("g", {}, layer);
       return { i, el, crates, top, centre: [x0 + SchedulerFigure.STEP_W / 2, (y0 + y1) / 2], screenX: this.P(x0 + SchedulerFigure.STEP_W / 2, (y0 + y1) / 2, top)[0] };
@@ -283,9 +283,9 @@ class SchedulerFigure extends HairlineFigureBase {
 
   _draw(crate, t, grow, lift) {
     const [x, y, z]     = crate.from.map((v, k) => HL.lerp(v, crate.to[k], t));
-    const hop           = crate.from === crate.to ? 0 : SchedulerFigure.HOP * Math.sin(Math.PI * t);
-    const base          = z + hop + lift;
-    const height        = SchedulerFigure.CRATE_Z * grow;
+    const hop    = crate.from === crate.to ? 0 : SchedulerFigure.HOP * Math.sin(Math.PI * t);
+    const base   = z + hop + lift;
+    const height = SchedulerFigure.CRATE_Z * grow;
     const [ring, inner] = this.ring;
     HL.put(crate.el, height < 0.2 ? { sil: "", crease: "" } : HL.prism(this._shifted(x, y, 0), this.front, ring, inner, base, base + height));
   }
@@ -411,7 +411,7 @@ class WatchdogFigure extends HairlineFigureBase {
   }
 
   _buildPlinth() {
-    const ring  = WatchdogFigure.RING;
+    const ring   = WatchdogFigure.RING;
     const patrol = Array.from({ length: 97 }, (_, k) => this.P(ring * Math.cos((2 * Math.PI * k) / 96), ring * Math.sin((2 * Math.PI * k) / 96), 0));
     HL.put(HL.solid(this.g), HL.prism(this.P, this.front, HL.circ(WatchdogFigure.PLINTH, 96), HL.circ(WatchdogFigure.PLINTH - 2.2, 96), -3, 0));
     HL.mk("path", { d: HL.open(patrol), class: "dash nf" }, this.g);
@@ -454,8 +454,8 @@ class WatchdogFigure extends HairlineFigureBase {
 
   _drawTarget(target, level) {
     const [base, rise, cap] = WatchdogFigure.RISE;
-    const h                 = base + rise * Math.min(cap, level);
-    const rings             = [3.2, 1.6].map((radius) => HL.poly(HL.circ(radius, 32).map((q) => target.P(q.u, q.v, h)))).join("");
+    const h     = base + rise * Math.min(cap, level);
+    const rings = [3.2, 1.6].map((radius) => HL.poly(HL.circ(radius, 32).map((q) => target.P(q.u, q.v, h)))).join("");
     HL.put(target.puck, HL.prism(target.P, this.front, this.ring, this.inner, 0, h));
     target.rings.setAttribute("d", rings);
     HL.place(target.dot, target.P(0, 0, h));
@@ -494,11 +494,11 @@ class WatchdogFigure extends HairlineFigureBase {
     }
 
     const [floor, width] = WatchdogFigure.LINGER;
-    const near           = Math.min(...this.targets.map((target) => Math.abs(this._wrap(target.a - this.turn.x))));
-    const speed          = this.amount * (floor + (1 - floor) * HL.clamp(near / width, 0, 1));
+    const near  = Math.min(...this.targets.map((target) => Math.abs(this._wrap(target.a - this.turn.x))));
+    const speed = this.amount * (floor + (1 - floor) * HL.clamp(near / width, 0, 1));
     this.turn.x         += speed * dt;
-    this.turn.t          = this.turn.x;
-    this.turn.v          = speed;
+    this.turn.t = this.turn.x;
+    this.turn.v = speed;
   }
 
   _cameraAt(yaw, pitch) {
@@ -598,23 +598,23 @@ class WatchdogFigure extends HairlineFigureBase {
 
 
 class NukeFigure extends HairlineFigureBase {
-  static RANGE      = [3, 5, 8];
-  static PLINTH     = [-17, -11, 12, 11];
-  static BOX        = [-10, 4, 4, 3.5, 6];
-  static ROD        = [0.9, 8];
-  static HANDLE     = [4, 0.9, 1.5];
-  static DRUM       = [3, -2, 6.5, 12];
-  static BANDS      = [0.42, 0.56];
-  static TREFOIL    = [1.1, 2, 4.8, 30];
-  static CLOUD      = [2.6, 8.5, 11, 16];
-  static WAVE       = [6.5, 24];
-  static WIRE       = [[-6, 5], [-1.5, 8.5], [3, 4.6]];
-  static PRESS_MS   = 260;
-  static PULSE_MS   = 450;
-  static WAVE_MS    = 1000;
-  static HOLD_MS    = 2200;
-  static BLINK_MS   = 1600;
-  static ids        = 0;
+  static RANGE    = [3, 5, 8];
+  static PLINTH   = [-17, -11, 12, 11];
+  static BOX      = [-10, 4, 4, 3.5, 6];
+  static ROD      = [0.9, 8];
+  static HANDLE   = [4, 0.9, 1.5];
+  static DRUM     = [3, -2, 6.5, 12];
+  static BANDS    = [0.42, 0.56];
+  static TREFOIL  = [1.1, 2, 4.8, 30];
+  static CLOUD    = [2.6, 8.5, 11, 16];
+  static WAVE     = [6.5, 24];
+  static WIRE     = [[-6, 5], [-1.5, 8.5], [3, 4.6]];
+  static PRESS_MS = 260;
+  static PULSE_MS = 450;
+  static WAVE_MS  = 1000;
+  static HOLD_MS  = 2200;
+  static BLINK_MS = 1600;
+  static ids      = 0;
 
   constructor({ stage, svg }, value) {
     super(svg, value, 7.4);
@@ -625,7 +625,7 @@ class NukeFigure extends HairlineFigureBase {
     this.wave     = null;
     this.cloud    = HL.tween(0, 700);
     this.plunger  = HL.spring(1, { k: 50, c: 11, eps: 0.002 });
-    const pts = this._extent();
+    const pts     = this._extent();
     this._camera(pts, 320 - this._height(pts) / 2 - 6);
     this._buildPlinth(svg);
     this._buildWire();
@@ -641,12 +641,12 @@ class NukeFigure extends HairlineFigureBase {
     const [r0, d0, r1, d1]  = NukeFigure.PLINTH;
     const [br, bd, , , bh]  = NukeFigure.BOX;
     const [dr, dd, R, H]    = NukeFigure.DRUM;
-    const lift              = NukeFigure.RANGE[2];
-    const top               = bh + 1.5 + NukeFigure.ROD[1] + NukeFigure.HANDLE[2] + lift;
-    const cap               = NukeFigure.CLOUD[1];
-    const crown             = H + NukeFigure.CLOUD[3];
-    const floor             = [[r0, d0], [r1, d0], [r0, d1], [r1, d1]].map(([r, d]) => [...this._onScreen(r, d), -3]);
-    const cloud             = [[dr - cap, dd], [dr + cap, dd], [dr, dd - cap], [dr, dd + cap]].map(([r, d]) => [...this._onScreen(r, d), crown]);
+    const lift  = NukeFigure.RANGE[2];
+    const top   = bh + 1.5 + NukeFigure.ROD[1] + NukeFigure.HANDLE[2] + lift;
+    const cap   = NukeFigure.CLOUD[1];
+    const crown = H + NukeFigure.CLOUD[3];
+    const floor = [[r0, d0], [r1, d0], [r0, d1], [r1, d1]].map(([r, d]) => [...this._onScreen(r, d), -3]);
+    const cloud = [[dr - cap, dd], [dr + cap, dd], [dr, dd - cap], [dr, dd + cap]].map(([r, d]) => [...this._onScreen(r, d), crown]);
     return floor.concat([[...this._onScreen(br, bd), top], [...this._onScreen(dr, dd), H + lift]], cloud);
   }
 
@@ -678,8 +678,8 @@ class NukeFigure extends HairlineFigureBase {
 
   _alongWire(f) {
     const { pts, cum } = this.wire;
-    const s            = HL.clamp(f, 0, 1) * cum[cum.length - 1];
-    let i              = 1;
+    const s = HL.clamp(f, 0, 1) * cum[cum.length - 1];
+    let i   = 1;
     while (i < cum.length - 1 && cum[i] < s) i++;
     const t = (s - cum[i - 1]) / (cum[i] - cum[i - 1]);
     return [HL.lerp(pts[i - 1][0], pts[i][0], t), HL.lerp(pts[i - 1][1], pts[i][1], t)];
@@ -688,9 +688,9 @@ class NukeFigure extends HairlineFigureBase {
   _buildDrum() {
     const [r, d, R] = NukeFigure.DRUM;
     const [x, y]    = this._onScreen(r, d);
-    const group     = HL.mk("g", {}, this.g);
-    const el        = HL.solid(group);
-    this.drum = { k: 1, x, y, el, sils: [el], ring: HL.circ(R, 48), inner: HL.circ(R - 1, 48), bands: HL.mk("path", { class: "dash nf" }, group), trefoil: HL.mk("path", { class: "nf" }, group), hub: HL.mk("path", { class: "nf" }, group), live: false, tw: HL.tween(0), drawn: null, restX: this.P(x, y, 0)[0] };
+    const group = HL.mk("g", {}, this.g);
+    const el    = HL.solid(group);
+    this.drum   = { k: 1, x, y, el, sils: [el], ring: HL.circ(R, 48), inner: HL.circ(R - 1, 48), bands: HL.mk("path", { class: "dash nf" }, group), trefoil: HL.mk("path", { class: "nf" }, group), hub: HL.mk("path", { class: "nf" }, group), live: false, tw: HL.tween(0), drawn: null, restX: this.P(x, y, 0)[0] };
   }
 
   _buildDetonator() {
@@ -700,13 +700,13 @@ class NukeFigure extends HairlineFigureBase {
     const el     = HL.solid(group);
     const rod    = HL.solid(group);
     const handle = HL.solid(group);
-    this.det = { k: 0, x, y, el, rod, handle, sils: [el, rod, handle], lamp: HL.flatDot(group, this.C, 0.8, "dot m"), cls: "dot m", tw: HL.tween(0), drawn: null, restX: this.P(x, y, 0)[0] };
+    this.det     = { k: 0, x, y, el, rod, handle, sils: [el, rod, handle], lamp: HL.flatDot(group, this.C, 0.8, "dot m"), cls: "dot m", tw: HL.tween(0), drawn: null, restX: this.P(x, y, 0)[0] };
   }
 
   _buildCloud() {
-    const group = HL.mk("g", {}, this.g);
-    this.stem   = HL.solid(group);
-    this.cap    = HL.solid(group);
+    const group     = HL.mk("g", {}, this.g);
+    this.stem       = HL.solid(group);
+    this.cap        = HL.solid(group);
     this.cloudDrawn = null;
   }
 
@@ -746,8 +746,8 @@ class NukeFigure extends HairlineFigureBase {
       drum.drawn = key;
       const [, , , H]          = NukeFigure.DRUM;
       const [hub, ri, ro, half] = NukeFigure.TREFOIL;
-      const P                   = this._shifted(drum.x, drum.y, lift);
-      const face                = HL.run(drum.ring, this.front);
+      const P    = this._shifted(drum.x, drum.y, lift);
+      const face = HL.run(drum.ring, this.front);
       HL.put(drum.el, HL.prism(P, this.front, drum.ring, drum.inner, 0, H));
       drum.bands.setAttribute("d", NukeFigure.BANDS.map((at) => HL.open(HL.ringAt(P, face, H * at))).join(""));
       drum.trefoil.setAttribute("d", [90, 210, 330].map((a0) => {
@@ -782,8 +782,8 @@ class NukeFigure extends HairlineFigureBase {
       const [, , w, dd, h] = NukeFigure.BOX;
       const [rr, stroke]   = NukeFigure.ROD;
       const [hl, ht, hz]   = NukeFigure.HANDLE;
-      const P              = this._shifted(det.x, det.y, lift);
-      const top            = h + 1.5 + stroke * press;
+      const P   = this._shifted(det.x, det.y, lift);
+      const top = h + 1.5 + stroke * press;
       HL.put(det.el, HL.prism(P, this.front, this._screenBox(-w, -dd, w, dd, 1.2), this._screenBox(-w + 0.8, -dd + 0.8, w - 0.8, dd - 0.8, 0.8), 0, h));
       HL.put(det.rod, HL.prism(P, this.front, HL.circ(rr, 24), null, h, top));
       HL.put(det.handle, HL.prism(P, this.front, this._screenBox(-hl, -ht, hl, ht, 0.7), this._screenBox(-hl + 0.4, -ht + 0.4, hl - 0.4, ht - 0.4, 0.4), top, top + hz));
@@ -809,10 +809,10 @@ class NukeFigure extends HairlineFigureBase {
     }
     const [, , , H]                 = NukeFigure.DRUM;
     const [stemR, capR, rise0, rise1] = NukeFigure.CLOUD;
-    const P                         = this._shifted(this.drum.x, this.drum.y, lift);
-    const swell                     = 0.35 + 0.65 * g;
-    const z0                        = H + rise0 * g;
-    const z1                        = H + rise1 * g;
+    const P     = this._shifted(this.drum.x, this.drum.y, lift);
+    const swell = 0.35 + 0.65 * g;
+    const z0    = H + rise0 * g;
+    const z1    = H + rise1 * g;
     HL.put(this.stem, HL.prism(P, this.front, HL.circ(stemR * swell, 24), null, H, z0 + 1));
     HL.put(this.cap, HL.prism(P, this.front, HL.circ(capR * swell, 40), HL.circ((capR - 1.5) * swell, 40), z0, z1));
   }
@@ -900,30 +900,30 @@ class CoresFigure extends HairlineFigureBase {
 
   _layout() {
     this.g.replaceChildren();
-    const n     = this.count;
-    this.cols   = Math.max(1, Math.ceil(Math.sqrt(n * 2)));
-    this.rows   = Math.max(1, Math.ceil(n / this.cols));
-    this.width  = this.cols * CoresFigure.CELL;
-    this.depth  = this.rows * CoresFigure.CELL;
-    const peak  = CoresFigure.BASE + CoresFigure.RISE + CoresFigure.RANGE[2];
-    const pts   = [[-4, -4, -4], [this.width + 4, this.depth + 4, -4], [this.width + 4, -4, -4], [-4, this.depth + 4, -4], [0, 0, peak], [this.width, this.depth, peak]];
-    this.C.S    = 1;
-    const unit  = HL.proj(this.C);
-    const xs    = pts.map(([x, y, z]) => unit(x, y, z)[0]);
-    const ys    = pts.map(([x, y, z]) => unit(x, y, z)[1]);
-    this.C.S    = Math.min(CoresFigure.SPAN[0] / (Math.max(...xs) - Math.min(...xs)), CoresFigure.SPAN[1] / (Math.max(...ys) - Math.min(...ys)));
+    const n    = this.count;
+    this.cols  = Math.max(1, Math.ceil(Math.sqrt(n * 2)));
+    this.rows  = Math.max(1, Math.ceil(n / this.cols));
+    this.width = this.cols * CoresFigure.CELL;
+    this.depth = this.rows * CoresFigure.CELL;
+    const peak = CoresFigure.BASE + CoresFigure.RISE + CoresFigure.RANGE[2];
+    const pts  = [[-4, -4, -4], [this.width + 4, this.depth + 4, -4], [this.width + 4, -4, -4], [-4, this.depth + 4, -4], [0, 0, peak], [this.width, this.depth, peak]];
+    this.C.S   = 1;
+    const unit = HL.proj(this.C);
+    const xs   = pts.map(([x, y, z]) => unit(x, y, z)[0]);
+    const ys   = pts.map(([x, y, z]) => unit(x, y, z)[1]);
+    this.C.S   = Math.min(CoresFigure.SPAN[0] / (Math.max(...xs) - Math.min(...xs)), CoresFigure.SPAN[1] / (Math.max(...ys) - Math.min(...ys)));
     this._camera(pts, 166);
     this._plinth(-4, -4, this.width + 4, this.depth + 4, 7, 4);
     const z       = this._height(CoresFigure.BUSY);
     const corners = [[-2, -2], [this.width + 2, -2], [this.width + 2, this.depth + 2], [-2, this.depth + 2]];
     HL.mk("path", { d: HL.poly(corners.map(([x, y]) => this.P(x, y, z))), class: "dash nf" }, this.g);
-    const inset = (CoresFigure.CELL - CoresFigure.FOOT) / 2;
+    const inset  = (CoresFigure.CELL - CoresFigure.FOOT) / 2;
     this.pillars = [];
     for (let k = 0; k < n; k++) {
-      const i             = k % this.cols;
-      const j             = Math.floor(k / this.cols);
-      const x0            = i * CoresFigure.CELL + inset;
-      const y0            = j * CoresFigure.CELL + inset;
+      const i  = k % this.cols;
+      const j  = Math.floor(k / this.cols);
+      const x0 = i * CoresFigure.CELL + inset;
+      const y0 = j * CoresFigure.CELL + inset;
       const [ring, inner] = HL.rings(x0, y0, x0 + CoresFigure.FOOT, y0 + CoresFigure.FOOT, 1.8, 0.7);
       const at            = this.P(x0 + CoresFigure.FOOT / 2, y0 + CoresFigure.FOOT / 2, 0);
       this.pillars.push({ k, i, j, ring, inner, at, h: HL.tween(this._height(this.loads[k] || 0), 520), tw: HL.tween(0), drawn: null, busy: null, el: null });
@@ -933,7 +933,7 @@ class CoresFigure extends HairlineFigureBase {
   }
 
   _tick(dt, now) {
-    let moving = false;
+    let moving   = false;
     const busyAt = this._height(CoresFigure.BUSY) - 1e-6;
     for (const pillar of this.pillars) {
       const h    = HL.tval(pillar.h, now);
@@ -1035,16 +1035,16 @@ class GpuWireFigure extends HairlineFigureBase {
   _extent() {
     const [x0, y0, x1, y1]         = GpuWireFigure.PLINTH;
     const [cx0, cy0, cx1, cy1, ch] = GpuWireFigure.CARD;
-    const lift                     = GpuWireFigure.RANGE[2];
-    const mid                      = (cx0 + cx1) / 2;
+    const lift = GpuWireFigure.RANGE[2];
+    const mid  = (cx0 + cx1) / 2;
     return [[x0, y0, -3], [x1, y1, -3], [x1, y0, -3], [x0, y1, -3], [cx0, cy0, ch + lift], [cx1, cy1, ch + lift], [mid, GpuWireFigure.INLET, GpuWireFigure.HEIGHT], [mid, 0, GpuWireFigure.HEIGHT]];
   }
 
   _buildWire() {
     const [cx0, , cx1, , ch] = GpuWireFigure.CARD;
-    const mid                = (cx0 + cx1) / 2;
-    const pts                = [[mid, GpuWireFigure.INLET, GpuWireFigure.HEIGHT], [mid, 0, GpuWireFigure.HEIGHT], [mid, 0, ch + 0.5]];
-    const cum                = [0];
+    const mid = (cx0 + cx1) / 2;
+    const pts = [[mid, GpuWireFigure.INLET, GpuWireFigure.HEIGHT], [mid, 0, GpuWireFigure.HEIGHT], [mid, 0, ch + 0.5]];
+    const cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]));
     this.wire = { pts, cum };
     HL.mk("path", { d: HL.open(pts.map(([x, y, z]) => this.P(x, y, z))), class: "nf lo" }, this.g);
@@ -1053,8 +1053,8 @@ class GpuWireFigure extends HairlineFigureBase {
 
   _alongWire(f) {
     const { pts, cum } = this.wire;
-    const s            = HL.clamp(f, 0, 1) * cum[cum.length - 1];
-    let i              = 1;
+    const s = HL.clamp(f, 0, 1) * cum[cum.length - 1];
+    let i   = 1;
     while (i < cum.length - 1 && cum[i] < s) i++;
     const t = (s - cum[i - 1]) / (cum[i] - cum[i - 1]);
     return [0, 1, 2].map((k) => HL.lerp(pts[i - 1][k], pts[i][k], t));
@@ -1066,7 +1066,7 @@ class GpuWireFigure extends HairlineFigureBase {
     const group                    = HL.mk("g", {}, this.g);
     HL.put(HL.solid(group), HL.prism(this.P, this.front, ...HL.rings(sx0, sy0, sx1, sy1, 0.9, 0.5), 0, sh));
     const [ring, inner] = HL.rings(x0, y0, x1, y1, 1.1, 0.5);
-    const el            = HL.solid(group);
+    const el  = HL.solid(group);
     this.card = { k: 0, ring, inner, el, fans: HL.mk("path", { class: "nf lo" }, group), led: HL.flatDot(group, this.C, 0.9, "dot off"), lift: 0, tw: HL.tween(0), drawn: NaN, restX: this.P((x0 + x1) / 2, (y0 + y1) / 2, 0)[0] };
   }
 
@@ -1080,9 +1080,9 @@ class GpuWireFigure extends HairlineFigureBase {
   _drawFans() {
     const card           = this.card;
     const [, y0, x1, y1] = GpuWireFigure.CARD;
-    const mid            = (y0 + y1) / 2;
-    const at             = (cy, cz, a, radius) => this.P(x1, cy + radius * Math.cos(a), cz + radius * Math.sin(a));
-    let d                = "";
+    const mid = (y0 + y1) / 2;
+    const at  = (cy, cz, a, radius) => this.P(x1, cy + radius * Math.cos(a), cz + radius * Math.sin(a));
+    let d     = "";
     for (const [fy, fz, R] of GpuWireFigure.FANS) {
       const cy = mid + fy;
       const cz = card.lift + fz;
@@ -1192,8 +1192,8 @@ class GuillotineFigure extends HairlineFigureBase {
     const [sx0, sy0, sx1, sy1, sh] = GuillotineFigure.SERVER;
     const [pw, ph]          = GuillotineFigure.POST;
     const [pa, pb]          = GuillotineFigure.POSTS;
-    const crown             = ph + GuillotineFigure.BAR;
-    const lift              = GuillotineFigure.RANGE[2];
+    const crown = ph + GuillotineFigure.BAR;
+    const lift  = GuillotineFigure.RANGE[2];
     return [[x0, y0, -3], [x1, y1, -3], [x1, y0, -3], [x0, y1, -3], [-pw, pa - pw, crown], [pw, pb + pw, crown], [sx0, sy0, sh + lift], [sx1, sy1, sh + lift]];
   }
 
@@ -1201,11 +1201,11 @@ class GuillotineFigure extends HairlineFigureBase {
     const [pw, ph] = GuillotineFigure.POST;
     const [pa, pb] = GuillotineFigure.POSTS;
     HL.put(HL.solid(this.g), HL.prism(this.P, this.front, ...HL.rings(-pw, pa - pw, pw, pa + pw, 0.4, 0.2), 0, ph));
-    const group  = HL.mk("g", {}, this.g);
-    const left   = HL.solid(group);
-    const bladeG = HL.mk("g", {}, group);
-    const right  = HL.solid(group);
-    this.server  = { k: 0, left, right, vents: HL.mk("path", { class: "nf lo" }, group), led: HL.flatDot(group, this.C, 0.9, "dot m"), tw: HL.tween(0), drawn: NaN, restX: this.P(0, 0, 0)[0] };
+    const group    = HL.mk("g", {}, this.g);
+    const left     = HL.solid(group);
+    const bladeG   = HL.mk("g", {}, group);
+    const right    = HL.solid(group);
+    this.server    = { k: 0, left, right, vents: HL.mk("path", { class: "nf lo" }, group), led: HL.flatDot(group, this.C, 0.9, "dot m"), tw: HL.tween(0), drawn: NaN, restX: this.P(0, 0, 0)[0] };
     this.server.el = right;
     this.bladeEl   = HL.solid(bladeG);
     this.bladeEdge = HL.mk("path", { class: "nf lo" }, bladeG);
@@ -1394,14 +1394,14 @@ class DeskCalendarFigure extends HairlineFigureBase {
   _drawFace(face, at, n, day) {
     const half             = DeskCalendarFigure.WIDTH / 2;
     const [first, pitch, h] = DeskCalendarFigure.BARS;
-    const u0               = -half + DeskCalendarFigure.INSET;
-    const span             = 2 * (half - DeskCalendarFigure.INSET);
-    const rect             = (a, b, v) => (b - a < 0.3 ? "" : HL.poly([at(a, v, n), at(b, v, n), at(b, v + h, n), at(a, v + h, n)]));
+    const u0   = -half + DeskCalendarFigure.INSET;
+    const span = 2 * (half - DeskCalendarFigure.INSET);
+    const rect = (a, b, v) => (b - a < 0.3 ? "" : HL.poly([at(a, v, n), at(b, v, n), at(b, v + h, n), at(a, v + h, n)]));
     face.header.setAttribute("d", HL.seg(at(-half + 1.4, 3, n), at(half - 1.4, 3, n)));
     day.slots.forEach((slot, s) => {
-      const v     = first + s * pitch;
-      const mine  = u0 + span * HL.clamp(slot.mine, 0, 1);
-      const both  = u0 + span * HL.clamp(slot.mine + slot.others, 0, 1);
+      const v    = first + s * pitch;
+      const mine = u0 + span * HL.clamp(slot.mine, 0, 1);
+      const both = u0 + span * HL.clamp(slot.mine + slot.others, 0, 1);
       face.bars[s].track.setAttribute("d", rect(u0, u0 + span, v));
       face.bars[s].mine.setAttribute("d", rect(u0, mine, v));
       face.bars[s].others.setAttribute("d", rect(mine, both, v));

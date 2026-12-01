@@ -3,9 +3,9 @@ import { esc } from "../format.js";
 export class Segmented {
   constructor(container, options, value, onChange, label) {
     this.container = container;
-    this.options = options;
-    this.value = value;
-    this.onChange = onChange;
+    this.options   = options;
+    this.value     = value;
+    this.onChange  = onChange;
     container.classList.add("segmented");
     container.setAttribute("role", "radiogroup");
     if (label) container.setAttribute("aria-label", label);
@@ -38,9 +38,9 @@ export class Segmented {
 export class Tabs {
   constructor(container, tabs, value, onChange) {
     this.container = container;
-    this.tabs = tabs;
-    this.value = value;
-    this.onChange = onChange;
+    this.tabs      = tabs;
+    this.value     = value;
+    this.onChange  = onChange;
     container.classList.add("tabs");
     container.setAttribute("role", "tablist");
     container.addEventListener("click", (event) => {
@@ -64,7 +64,7 @@ export class Tabs {
 
   set(value, notify) {
     const changed = value !== this.value;
-    this.value = value;
+    this.value    = value;
     this.render();
     if (notify) this.onChange(value, changed);
   }

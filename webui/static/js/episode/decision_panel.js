@@ -10,11 +10,11 @@ export class DecisionPanel {
   static OPEN = { vehicles: true, reward: true, route: false, plan: true };
 
   constructor(container, { onHighlight, onIsolate }) {
-    this.container = container;
+    this.container   = container;
     this.onHighlight = onHighlight;
-    this.onIsolate = onIsolate;
-    this.current = null;
-    this.open = { ...DecisionPanel.OPEN, ...Store.read("episode.sections", {}) };
+    this.onIsolate   = onIsolate;
+    this.current     = null;
+    this.open        = { ...DecisionPanel.OPEN, ...Store.read("episode.sections", {}) };
     container.classList.add("decision");
     container.innerHTML = `<div class="fig-band decision__band">${HairlineFigure.html("insert", 'aria-hidden="true"')}</div><div class="decision__body"></div>`;
     this.band = container.querySelector(".decision__band > hairline-figure");
@@ -49,8 +49,8 @@ export class DecisionPanel {
 
   toggleSection(toggle) {
     const section = toggle.closest(".dsec");
-    const key = section.dataset.section;
-    const open = toggle.getAttribute("aria-expanded") !== "true";
+    const key     = section.dataset.section;
+    const open    = toggle.getAttribute("aria-expanded") !== "true";
     this.open[key] = open;
     Store.write("episode.sections", this.open);
     toggle.setAttribute("aria-expanded", String(open));
@@ -73,7 +73,7 @@ export class DecisionPanel {
   }
 
   head(trace, frame) {
-    const step = frame.step;
+    const step   = frame.step;
     const states = [];
     if (step.best === null) states.push(`<span class="state state--warn"><i></i>no vehicle fits</span>`);
     else if (step.regret <= 1e-9) states.push(`<span class="state state--pass"><i></i>greedy pick</span>`);
@@ -89,20 +89,20 @@ export class DecisionPanel {
   }
 
   vehicles(trace, frame) {
-    const step = frame.step;
-    const scale = trace.reward.cost_scale_seconds;
+    const step    = frame.step;
+    const scale   = trace.reward.cost_scale_seconds;
     const penalty = trace.reward.unassigned_penalty;
-    const policy = Array.isArray(step.probabilities);
-    const fits = step.probes.filter(isNum);
-    const top = Math.max(1, ...fits);
-    const rows = trace.vehicles.map((vehicle) => {
-      const id = vehicle.id;
-      const probe = step.probes[id];
-      const marks = [id === step.vehicle ? "chosen" : null, id === step.best ? "greedy" : null].filter((mark) => mark);
-      const reward = isNum(probe) ? -probe / scale : -penalty;
+    const policy  = Array.isArray(step.probabilities);
+    const fits    = step.probes.filter(isNum);
+    const top     = Math.max(1, ...fits);
+    const rows    = trace.vehicles.map((vehicle) => {
+      const id          = vehicle.id;
+      const probe       = step.probes[id];
+      const marks       = [id === step.vehicle ? "chosen" : null, id === step.best ? "greedy" : null].filter((mark) => mark);
+      const reward      = isNum(probe) ? -probe / scale : -penalty;
       const probability = policy ? step.probabilities[id] : null;
-      const share = policy ? probability : isNum(probe) ? probe / top : 0;
-      const bar = `<span class="vbar${policy ? "" : " vbar--cost"}${isNum(probe) || policy ? "" : " is-none"}"><i style="width:${(Math.max(0, Math.min(1, share)) * 100).toFixed(1)}%"></i></span>`;
+      const share       = policy ? probability : isNum(probe) ? probe / top : 0;
+      const bar         = `<span class="vbar${policy ? "" : " vbar--cost"}${isNum(probe) || policy ? "" : " is-none"}"><i style="width:${(Math.max(0, Math.min(1, share)) * 100).toFixed(1)}%"></i></span>`;
       return `
         <tr data-vehicle="${id}" aria-selected="${id === step.vehicle}">
           <td>${Vehicles.swatch(id)}</td>
@@ -121,10 +121,10 @@ export class DecisionPanel {
   }
 
   reward(trace, frame) {
-    const step = frame.step;
-    const travel = step.fitted ? -step.cost_increase / trace.reward.cost_scale_seconds : 0;
+    const step    = frame.step;
+    const travel  = step.fitted ? -step.cost_increase / trace.reward.cost_scale_seconds : 0;
     const penalty = step.fitted ? 0 : -trace.reward.unassigned_penalty;
-    const parts = [kvTable([
+    const parts   = [kvTable([
       ["Travel", `<span class="${signClass(travel)}">${fmtSigned(travel, 3)}</span> <span class="muted">${step.fitted ? `${fmtDur(step.cost_increase)} h:mm added` : "route unchanged"}</span>`],
       ["Unassigned penalty", `<span class="${signClass(penalty)}">${fmtSigned(penalty, 3)}</span>`],
       ["Step reward", `<b class="${signClass(step.reward)}">${fmtSigned(step.reward, 3)}</b>`],
@@ -153,7 +153,7 @@ export class DecisionPanel {
   }
 
   stepBody(trace, frame) {
-    const step = frame.step;
+    const step  = frame.step;
     const route = frame.routes.find((entry) => entry.vehicle_id === step.vehicle) || null;
     return [
       this.head(trace, frame),
@@ -164,7 +164,7 @@ export class DecisionPanel {
   }
 
   planBody(trace, frame) {
-    const rows = PlanStats.vehicleRows(trace.vehicles, frame.routes, trace.scenario.shift_seconds).map((row) => `<tr data-vehicle="${row.vehicle_id}"><td>${Vehicles.swatch(row.vehicle_id, row.idle)}</td><td class="num">${row.jobs}</td><td class="num">${row.idle ? NONE : fmtFixed(row.hours, 2)}</td><td class="num">${row.idle ? NONE : fmtDur(row.finish_s)}</td></tr>`).join("");
+    const rows       = PlanStats.vehicleRows(trace.vehicles, frame.routes, trace.scenario.shift_seconds).map((row) => `<tr data-vehicle="${row.vehicle_id}"><td>${Vehicles.swatch(row.vehicle_id, row.idle)}</td><td class="num">${row.jobs}</td><td class="num">${row.idle ? NONE : fmtFixed(row.hours, 2)}</td><td class="num">${row.idle ? NONE : fmtDur(row.finish_s)}</td></tr>`).join("");
     const unassigned = frame.unassigned.length ? frame.unassigned.map((id) => `job ${id}`).join(", ") : "none";
     return `
       <header class="decision__head">
@@ -176,16 +176,16 @@ export class DecisionPanel {
   }
 
   empty(html) {
-    this.current = null;
+    this.current        = null;
     this.body.innerHTML = html;
   }
 
   render(trace, frame) {
     const changed = !this.current || this.current.trace !== trace || this.current.index !== frame.index;
-    const scroll = changed ? 0 : this.container.scrollTop;
-    this.current = { trace, index: frame.index };
+    const scroll  = changed ? 0 : this.container.scrollTop;
+    this.current  = { trace, index: frame.index };
     this.renderBand(trace, frame);
-    this.body.innerHTML = trace.sequential ? this.stepBody(trace, frame) : this.planBody(trace, frame);
+    this.body.innerHTML      = trace.sequential ? this.stepBody(trace, frame) : this.planBody(trace, frame);
     this.container.scrollTop = scroll;
   }
 }

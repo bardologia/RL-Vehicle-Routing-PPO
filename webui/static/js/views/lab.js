@@ -22,28 +22,28 @@ const TOOLS = [
 ];
 
 export class LabView {
-  static MAX_JOBS = 40;
+  static MAX_JOBS     = 40;
   static MAX_VEHICLES = 8;
-  static NAME = /^[A-Za-z0-9_-]{1,48}$/;
+  static NAME         = /^[A-Za-z0-9_-]{1,48}$/;
 
   constructor(app, root) {
-    this.app = app;
-    this.root = root;
-    this.templates = null;
-    this.blank = null;
-    this.saved = [];
+    this.app         = app;
+    this.root        = root;
+    this.templates   = null;
+    this.blank       = null;
+    this.saved       = [];
     this.checkpoints = [];
-    this.draft = Store.read("lab.draft", null);
-    this.recording = null;
-    this.plans = { a: null, b: null };
-    this.picked = { a: false, b: false };
-    this.split = Store.read("lab.split", false);
-    this.selected = null;
-    this.tool = "select";
-    this.built = false;
-    this.loaded = false;
-    this.notice = null;
-    this.syncing = false;
+    this.draft       = Store.read("lab.draft", null);
+    this.recording   = null;
+    this.plans       = { a: null, b: null };
+    this.picked      = { a: false, b: false };
+    this.split       = Store.read("lab.split", false);
+    this.selected    = null;
+    this.tool        = "select";
+    this.built       = false;
+    this.loaded      = false;
+    this.notice      = null;
+    this.syncing     = false;
 
     keys.bind("lab", "Escape", "Back to the select tool", () => this.setTool("select"));
     keys.bind("lab", "s", "Show two plans side by side", () => this.toggleSplit());
@@ -63,8 +63,8 @@ export class LabView {
   dropRecording() {
     if (this.recording) this.recording.stop();
     this.recording = null;
-    this.plans = { a: null, b: null };
-    this.picked = { a: false, b: false };
+    this.plans     = { a: null, b: null };
+    this.picked    = { a: false, b: false };
     Store.remove("lab.recording");
   }
 
@@ -73,7 +73,7 @@ export class LabView {
   }
 
   adopt(scenario, { name, origin, template, keepView }) {
-    this.draft = { scenario: structuredClone(scenario), name: name || null, origin, template: template || null, edited: false };
+    this.draft    = { scenario: structuredClone(scenario), name: name || null, origin, template: template || null, edited: false };
     this.selected = null;
     this.dropRecording();
     this.persist();
@@ -103,9 +103,9 @@ export class LabView {
   }
 
   choosePlans() {
-    const ready = this.recording ? this.recording.ready.map((lane) => lane.key) : [];
-    const keep = (name, fallback) => (this.picked[name] && (this.plans[name] === null || ready.includes(this.plans[name])) ? this.plans[name] : fallback);
-    const joint = ready.find((key) => !Agents.sequential(key)) || null;
+    const ready  = this.recording ? this.recording.ready.map((lane) => lane.key) : [];
+    const keep   = (name, fallback) => (this.picked[name] && (this.plans[name] === null || ready.includes(this.plans[name])) ? this.plans[name] : fallback);
+    const joint  = ready.find((key) => !Agents.sequential(key)) || null;
     this.plans.a = keep("a", ready.find((key) => Agents.sequential(key)) || ready[0] || null);
     this.plans.b = keep("b", joint && joint !== this.plans.a ? joint : ready.find((key) => key !== this.plans.a) || null);
   }
@@ -122,9 +122,9 @@ export class LabView {
   }
 
   renderFigure() {
-    const trace = this.lanePlan(this.plans.a);
+    const trace   = this.lanePlan(this.plans.a);
     const running = Boolean(this.recording && this.recording.running);
-    const state = trace ? FigureStates.fleet(trace.vehicles, trace.plan.routes, trace.plan.unassigned.length, running) : FigureStates.fleet(this.scenario.vehicles, null, this.scenario.jobs.length, running);
+    const state   = trace ? FigureStates.fleet(trace.vehicles, trace.plan.routes, trace.plan.unassigned.length, running) : FigureStates.fleet(this.scenario.vehicles, null, this.scenario.jobs.length, running);
     FigureStates.write(this.fleet, state);
   }
 
@@ -133,11 +133,11 @@ export class LabView {
   }
 
   renderSource() {
-    const template = this.template();
-    const scenario = this.scenario;
+    const template        = this.template();
+    const scenario        = this.scenario;
     const templateOptions = (this.templates || []).map((entry) => `<option value="${esc(entry.key)}"${this.draft.template === entry.key ? " selected" : ""}>${esc(entry.title)}</option>`).join("");
-    const info = template ? Popover.infoButton(template.title, infoText(template.description, `Expected: ${template.expected}`, this.draft.edited ? "The scenario was edited, so the expectation may no longer hold." : null)) : "";
-    const field = (name, label, value, unit, ch) => `<label class="ctl"><span class="ctl__label">${label}${unit ? `<small>${unit}</small>` : ""}</span><input class="input input--num" data-scenario="${name}" inputmode="decimal" style="--ch:${ch}" value="${esc(value)}"></label>`;
+    const info            = template ? Popover.infoButton(template.title, infoText(template.description, `Expected: ${template.expected}`, this.draft.edited ? "The scenario was edited, so the expectation may no longer hold." : null)) : "";
+    const field           = (name, label, value, unit, ch) => `<label class="ctl"><span class="ctl__label">${label}${unit ? `<small>${unit}</small>` : ""}</span><input class="input input--num" data-scenario="${name}" inputmode="decimal" style="--ch:${ch}" value="${esc(value)}"></label>`;
 
     this.sourceNode.innerHTML = `
       ${this.notice ? errorBlock(this.notice.cause, this.notice.details) : ""}
@@ -185,9 +185,9 @@ export class LabView {
   }
 
   renderTables() {
-    const trace = this.lanePlan(this.plans.a);
+    const trace     = this.lanePlan(this.plans.a);
     const vehicleOf = trace ? trace.assignment() : null;
-    const routes = trace ? trace.plan.routes : [];
+    const routes    = trace ? trace.plan.routes : [];
     this.jobTable.setRows(this.scenario.jobs.map((job) => ({ id: job.id, service: job.service, vehicle: vehicleOf ? vehicleOf[job.id] : null, planned: Boolean(trace) })));
     this.vehicleTable.setRows(this.scenario.vehicles.map((vehicle) => {
       const route = routes.find((entry) => entry.vehicle_id === vehicle.id) || null;
@@ -211,9 +211,9 @@ export class LabView {
       this.editorNode.innerHTML = `<header class="lab__blockhead"><h3>Edit</h3></header><p class="lab__hint">Select a job or a vehicle to edit it; drag a marker to move it. Any edit clears the plans of the last run.</p>`;
       return;
     }
-    const field = (name, label, value, unit) => `<label class="fieldlabel lab__field"><span>${label}${unit ? `<small>${unit}</small>` : ""}</span><input class="input input--num" data-field="${name}" inputmode="numeric" value="${esc(value)}"></label>`;
+    const field  = (name, label, value, unit) => `<label class="fieldlabel lab__field"><span>${label}${unit ? `<small>${unit}</small>` : ""}</span><input class="input input--num" data-field="${name}" inputmode="numeric" value="${esc(value)}"></label>`;
     const remove = `<button type="button" class="tbtn tbtn--sm" data-action="delete" aria-label="Delete" title="Delete">${icon("trash")}</button>`;
-    const where = (lonLat) => `${lonLat[0].toFixed(4)}, ${lonLat[1].toFixed(4)}`;
+    const where  = (lonLat) => `${lonLat[0].toFixed(4)}, ${lonLat[1].toFixed(4)}`;
 
     if (this.selected.kind === "job") {
       this.editorNode.innerHTML = `
@@ -246,7 +246,7 @@ export class LabView {
   renderPicks() {
     const ready = this.recording ? this.recording.ready : [];
     for (const name of ["a", "b"]) {
-      const node = this.root.querySelector(`[data-pick=${name}]`);
+      const node    = this.root.querySelector(`[data-pick=${name}]`);
       const current = this.plans[name];
       const options = [`<option value=""${current ? "" : " selected"}>Scenario only</option>`, ...ready.map((lane) => `<option value="${esc(lane.key)}"${lane.key === current ? " selected" : ""}>${esc(Agents.label(lane.key))}</option>`)].join("");
       node.innerHTML = `<span class="lab__lanestroke ${current ? `lanekey--${Agents.style(current)}` : ""}"><i></i></span><select class="select" data-role="plan" aria-label="Plan shown on map ${name.toUpperCase()}"${ready.length ? "" : " disabled"}>${options}</select>${this.planReadout(this.lanePlan(current))}`;
@@ -316,7 +316,7 @@ export class LabView {
 
   problems() {
     const scenario = this.scenario;
-    const out = [];
+    const out      = [];
     if (!scenario.jobs.length) out.push("needs at least one job");
     if (!scenario.vehicles.length) out.push("needs at least one vehicle");
     return out;
@@ -325,12 +325,12 @@ export class LabView {
   renderRun() {
     if (!this.loaded) return;
     if (!this.picker) this.picker = new AgentPicker(this.runNode.querySelector("[data-role=picker]"), { checkpoints: this.checkpoints, preferredRun: this.app.context.run, storeKey: "lab.agents" });
-    const note = this.footNode.querySelector("[data-role=run-note]");
-    const button = this.footNode.querySelector("[data-action=run]");
-    const link = this.footNode.querySelector("[data-role=open-episode]");
+    const note     = this.footNode.querySelector("[data-role=run-note]");
+    const button   = this.footNode.querySelector("[data-action=run]");
+    const link     = this.footNode.querySelector("[data-role=open-episode]");
     const problems = this.problems();
-    const running = Boolean(this.recording && this.recording.running);
-    const up = this.app.servicesUp;
+    const running  = Boolean(this.recording && this.recording.running);
+    const up       = this.app.servicesUp;
     button.disabled = problems.length > 0 || running || !up;
     if (this.recording && this.recording.ready.length) {
       const lane = this.plans.a || this.recording.ready[0].key;
@@ -366,11 +366,11 @@ export class LabView {
   onEditorChange(event) {
     const entity = this.entity();
     const target = event.target;
-    const name = target.dataset.field;
+    const name   = target.dataset.field;
     if (!entity || !name) return;
     const errorNode = this.editorNode.querySelector("[data-role=editor-error]");
-    const value = Number(target.value);
-    const valid = name === "capacity" ? Number.isInteger(value) && value >= 1 && value <= 20 : Number.isInteger(value) && value >= 0 && value <= 7200;
+    const value     = Number(target.value);
+    const valid     = name === "capacity" ? Number.isInteger(value) && value >= 1 && value <= 20 : Number.isInteger(value) && value >= 0 && value <= 7200;
     target.setAttribute("aria-invalid", String(!valid));
     errorNode.innerHTML = valid ? "" : errorBlock(name === "capacity" ? "The capacity is a whole number of bikes from 1 to 20." : "The service is a whole number of seconds from 0 to 7200.");
     if (!valid) return;
@@ -498,7 +498,7 @@ export class LabView {
   async openSaved(name) {
     try {
       const stored = await api.get(`/api/scenarios/${encodeURIComponent(name)}`);
-      this.notice = null;
+      this.notice  = null;
       Popover.close();
       this.adopt(stored.scenario, { name: stored.name, origin: `saved as ${stored.name}` });
       this.renderAll(true);
@@ -515,7 +515,7 @@ export class LabView {
       return;
     }
     const template = this.template();
-    const name = this.draft.name || (template && !this.draft.edited ? template.title : null);
+    const name     = this.draft.name || (template && !this.draft.edited ? template.title : null);
     let created;
     try {
       created = await Recording.create({ kind: "scenario", scenario: this.scenario, name, seed: 0 }, agents);
@@ -537,7 +537,7 @@ export class LabView {
 
   async onPopoverClick(event) {
     const value = (role) => Popover.current.node.querySelector(`[data-role=${role}]`).value.trim();
-    const open = event.target.closest("[data-open]");
+    const open  = event.target.closest("[data-open]");
     if (open) {
       this.openSaved(open.dataset.open);
       return;
@@ -553,7 +553,7 @@ export class LabView {
         return;
       }
       if (this.draft.name === name) {
-        this.draft.name = null;
+        this.draft.name   = null;
         this.draft.origin = "unsaved";
         this.persist();
       }
@@ -595,7 +595,7 @@ export class LabView {
         this.sourceError("The scenario was not saved.", error.message);
         return;
       }
-      this.draft.name = name;
+      this.draft.name   = name;
       this.draft.origin = `saved as ${name}`;
       this.draft.edited = false;
       this.persist();
@@ -607,7 +607,7 @@ export class LabView {
 
   toggleSourcePopover(button) {
     const saved = button.dataset.action === "saved";
-    const node = Popover.toggle(button, saved ? this.savedHtml() : this.samplerHtml(), { label: saved ? "Saved scenarios" : "Sample a scenario", className: "popover--wide" });
+    const node  = Popover.toggle(button, saved ? this.savedHtml() : this.samplerHtml(), { label: saved ? "Saved scenarios" : "Sample a scenario", className: "popover--wide" });
     if (node) node.addEventListener("click", (event) => this.onPopoverClick(event));
   }
 
@@ -670,17 +670,17 @@ export class LabView {
           </div>
         </aside>
       </div>`));
-    const find = (role) => this.root.querySelector(`[data-role=${role}]`);
+    const find      = (role) => this.root.querySelector(`[data-role=${role}]`);
     this.sourceNode = find("source");
     this.editorNode = find("editor");
-    this.runNode = find("agents");
-    this.footNode = this.root.querySelector(".lab__foot");
-    this.toolsNode = this.root.querySelector(".lab__tools");
-    this.mapsNode = this.root.querySelector(".lab__maps");
-    this.fleet = this.root.querySelector("hairline-figure[name=fleet]");
+    this.runNode    = find("agents");
+    this.footNode   = this.root.querySelector(".lab__foot");
+    this.toolsNode  = this.root.querySelector(".lab__tools");
+    this.mapsNode   = this.root.querySelector(".lab__maps");
+    this.fleet      = this.root.querySelector("hairline-figure[name=fleet]");
 
     const pane = (name) => this.root.querySelector(`.lab__pane[data-pane=${name}]`);
-    this.mapA = new MapView(pane("a"), {
+    this.mapA  = new MapView(pane("a"), {
       controls: ["fit", "buildings", "reference"],
       onSelect: (entity) => this.select(entity.kind, entity.id),
       onMapClick: (lonLat) => this.onMapClick(lonLat),
@@ -697,10 +697,10 @@ export class LabView {
       tabs: [{ value: "plans", label: "Plans" }, { value: "routes", label: "Routes" }],
       onTab: () => this.renderDrawer(),
     });
-    this.drawer.body.innerHTML = `<div data-pane="plans"></div><div data-pane="routes"></div>`;
+    this.drawer.body.innerHTML    = `<div data-pane="plans"></div><div data-pane="routes"></div>`;
     this.drawer.actions.innerHTML = `<span class="drawer__paneactions" data-actions="plans"><span class="drawer__info">${Popover.infoButton("Plans", Compare.info())}</span></span><span class="drawer__paneactions" data-actions="routes"></span>`;
-    this.compare = new Compare(this.drawer.body.querySelector("[data-pane=plans]"), { storeKey: "lab.compare", menuHost: this.drawer.actions.querySelector("[data-actions=plans]"), onSelect: (laneKey) => this.pickPlan("a", laneKey) });
-    this.routeTable = new RouteTable(this.drawer.body.querySelector("[data-pane=routes]"), {
+    this.compare                  = new Compare(this.drawer.body.querySelector("[data-pane=plans]"), { storeKey: "lab.compare", menuHost: this.drawer.actions.querySelector("[data-actions=plans]"), onSelect: (laneKey) => this.pickPlan("a", laneKey) });
+    this.routeTable               = new RouteTable(this.drawer.body.querySelector("[data-pane=routes]"), {
       storeKey: "lab.routes",
       menuHost: this.drawer.actions.querySelector("[data-actions=routes]"),
       onIsolate: (vehicleId) => this.select("vehicle", vehicleId),
@@ -759,10 +759,10 @@ export class LabView {
       const [templates, checkpoints, saved] = await Promise.all([this.templates ? null : api.get("/api/scenario/templates"), api.get("/api/checkpoints"), api.get("/api/scenarios")]);
       if (templates) {
         this.templates = templates.templates;
-        this.blank = templates.blank;
+        this.blank     = templates.blank;
       }
       this.checkpoints = checkpoints.checkpoints;
-      this.saved = saved.scenarios;
+      this.saved       = saved.scenarios;
       if (query.episode) {
         await this.adoptRecording(query.episode);
         this.app.router.silent("#/lab");
@@ -776,7 +776,7 @@ export class LabView {
     this.loaded = true;
     if (!this.draft && this.templates) this.adoptTemplate(this.templates[0].key);
     if (!this.draft) {
-      this.built = false;
+      this.built          = false;
       this.root.innerHTML = `<div class="view__pad">${failView(this.notice.cause, this.notice.details)}</div>`;
       return;
     }

@@ -28,8 +28,8 @@ const RUNS_TIMING = Object.freeze({
 });
 
 const SECTION_FIGURES = { summary: "checkpoint", health: "training", curves: "training", logs: "terminal", files: "cabinet" };
-const STYLES = ["solid", "dashed", "dotted"];
-const PAGE = 24;
+const STYLES          = ["solid", "dashed", "dotted"];
+const PAGE            = 24;
 
 export class RunStatus {
   static word(run) {
@@ -72,15 +72,15 @@ export class CurveSet {
   }
 
   static build(tags) {
-    const names = Object.keys(tags).sort();
-    const used = new Set();
+    const names   = Object.keys(tags).sort();
+    const used    = new Set();
     const entries = [];
     for (const tag of names) {
       if (used.has(tag)) continue;
-      const cut = tag.lastIndexOf("/") + 1;
+      const cut  = tag.lastIndexOf("/") + 1;
       const leaf = tag.slice(cut);
       if (leaf.startsWith("old_") || leaf.startsWith("new_")) {
-        const stem = leaf.slice(4);
+        const stem   = leaf.slice(4);
         const oldTag = `${tag.slice(0, cut)}old_${stem}`;
         const newTag = `${tag.slice(0, cut)}new_${stem}`;
         if (tags[oldTag] && tags[newTag]) {
@@ -99,22 +99,22 @@ export class CurveSet {
 
 export class RunsView {
   constructor(app, root) {
-    this.app = app;
-    this.root = root;
-    this.runs = [];
-    this.run = null;
-    this.detail = null;
-    this.section = "summary";
-    this.filter = "";
-    this.token = 0;
-    this.cache = {};
-    this.charts = [];
-    this.smoothing = Store.read("runs.smoothing", 0.6);
-    this.curveState = { search: "", page: 0, log: false, overlay: "" };
-    this.logState = { file: null, search: "", follow: false };
+    this.app         = app;
+    this.root        = root;
+    this.runs        = [];
+    this.run         = null;
+    this.detail      = null;
+    this.section     = "summary";
+    this.filter      = "";
+    this.token       = 0;
+    this.cache       = {};
+    this.charts      = [];
+    this.smoothing   = Store.read("runs.smoothing", 0.6);
+    this.curveState  = { search: "", page: 0, log: false, overlay: "" };
+    this.logState    = { file: null, search: "", follow: false };
     this.followTimer = null;
-    this.shell = null;
-    this.slotNames = [];
+    this.shell       = null;
+    this.slotNames   = [];
 
     root.appendChild(el(`
       <div class="runs">
@@ -124,8 +124,8 @@ export class RunsView {
         </aside>
         <div class="runs__main" data-role="main"></div>
       </div>`));
-    this.list = root.querySelector("[data-role=list]");
-    this.main = root.querySelector("[data-role=main]");
+    this.list   = root.querySelector("[data-role=list]");
+    this.main   = root.querySelector("[data-role=main]");
     this.search = root.querySelector("[data-role=search]");
     this.search.addEventListener("input", () => {
       this.filter = this.search.value.trim().toLowerCase();
@@ -166,7 +166,7 @@ export class RunsView {
   }
 
   renderRail() {
-    const shown = this.runs.filter((run) => !this.filter || run.name.toLowerCase().includes(this.filter));
+    const shown         = this.runs.filter((run) => !this.filter || run.name.toLowerCase().includes(this.filter));
     this.list.innerHTML = shown.length ? shown.map((run) => `
       <a class="runs__item" href="${esc(Links.runs(run.name, this.section))}"${run.name === this.run ? ' aria-current="true"' : ""}>
         <span class="runs__line">${RunStatus.dot(run)}<span class="runs__name">${esc(run.name)}</span><span class="runs__age" data-hint="${esc(`updated ${fmtAge(run.mtime)}: the newest file in the run folder`)}">${esc(fmtAge(run.mtime).replace(/ ago$/, ""))}</span></span>
@@ -260,29 +260,29 @@ export class RunsView {
   }
 
   writeShelf() {
-    const name = SECTION_FIGURES[this.section] || "checkpoint";
+    const name   = SECTION_FIGURES[this.section] || "checkpoint";
     const detail = this.detail;
-    const count = name === "cabinet" && detail ? Math.min(1, detail.files.length / 60) : undefined;
+    const count  = name === "cabinet" && detail ? Math.min(1, detail.files.length / 60) : undefined;
     this.headFigure(name, count);
     if (name === "training") this.writeTraining();
     if (name !== "checkpoint") return;
-    const shelf = FigureStates.checkpoints(this.runs, this.run);
+    const shelf    = FigureStates.checkpoints(this.runs, this.run);
     this.slotNames = shelf.names;
     FigureStates.write(this.shell.figure, shelf.state);
   }
 
   renderShell(info) {
     const detail = this.detail;
-    const seed = detail.reports[0];
+    const seed   = detail.reports[0];
     this.ensureShell();
-    this.shell.title.textContent = detail.name;
-    this.shell.date.innerHTML = `<span data-role="dateline">${esc(RunsView.dateline(detail, info))}</span>${RunStatus.chip(detail)}`;
-    this.shell.kpis.innerHTML = RunsView.progressKpis(detail);
+    this.shell.title.textContent  = detail.name;
+    this.shell.date.innerHTML     = `<span data-role="dateline">${esc(RunsView.dateline(detail, info))}</span>${RunStatus.chip(detail)}`;
+    this.shell.kpis.innerHTML     = RunsView.progressKpis(detail);
     this.shell.controls.innerHTML = `${seed !== undefined ? `<a class="btn btn--primary" href="${esc(Links.diagnose(detail.name, seed))}">Open in Diagnose</a>` : ""}${detail.loadable ? `<button type="button" class="btn btn--sm btn--quiet" data-action="actions" aria-haspopup="dialog" aria-expanded="false">Actions</button>` : ""}<span class="runs__findings" data-role="findings"></span>`;
     this.writeHeadFindings(detail);
     this.writeShelf();
     new Tabs(this.shell.tabs, SECTIONS.map((entry) => ({ ...entry, count: entry.value === "logs" ? detail.logs.length : entry.value === "files" ? detail.files.length : undefined })), this.section, (value) => this.app.router.go(Links.runs(this.run, value)));
-    this.body = this.shell.section;
+    this.body        = this.shell.section;
     this.actionItems = detail.loadable ? [
       { label: "Record episode", href: "#/episode" },
       { label: "Evaluate", href: Links.evaluate(detail.name) },
@@ -303,8 +303,8 @@ export class RunsView {
   }
 
   async renderSummary(token) {
-    const detail = this.detail;
-    const base = `/api/runs/${encodeURIComponent(this.run)}`;
+    const detail  = this.detail;
+    const base    = `/api/runs/${encodeURIComponent(this.run)}`;
     const reports = await Promise.all(detail.reports.map((seed) => this.cached(`evaluation.${seed}`, `${base}/evaluation/${seed}`)));
     if (token !== this.token) return;
 
@@ -313,7 +313,7 @@ export class RunsView {
 
     reports.forEach((report, index) => {
       const meta = report.meta;
-      const run = [["checkpoint", meta.checkpoint_filename], ["update", meta.update_index], ["episodes trained", meta.episode_index], ["training seeds", `${meta.training_seeds[0]} to ${meta.training_seeds[1] - 1}`], ["scenarios", meta.episodes], ["seed", meta.seed], ["picks", meta.greedy ? "greedy" : "sampled"], ["workers", meta.workers], ["seconds", Math.round(meta.seconds)]];
+      const run  = [["checkpoint", meta.checkpoint_filename], ["update", meta.update_index], ["episodes trained", meta.episode_index], ["training seeds", `${meta.training_seeds[0]} to ${meta.training_seeds[1] - 1}`], ["scenarios", meta.episodes], ["seed", meta.seed], ["picks", meta.greedy ? "greedy" : "sampled"], ["workers", meta.workers], ["seconds", Math.round(meta.seconds)]];
       parts.push(`<section class="panel" data-region="evaluation">${panelHead("Evaluation", { note: `seed ${meta.seed}, ${plural(meta.episodes, "scenario")}, ${meta.greedy ? "greedy" : "sampled"}`, info: AgentTable.info(report), actions: `<a class="btn btn--sm btn--quiet" href="${esc(Links.diagnose(this.run, meta.seed))}">Diagnose</a>` })}<div class="panel__body"><div data-role="agents" data-report="${index}"></div>
         <details class="disclosure runs__settings"><summary>Report settings: run, reward, environment</summary><div class="runs__meta3">
           <div><h4 class="ctl__label">Run</h4>${kvTable(run.map(([key, value]) => [key, esc(String(value))]))}</div>
@@ -327,7 +327,7 @@ export class RunsView {
     if (docs.length) parts.push(this.panel("Model documents", "Written by the training script.", docs.map(([file, text]) => `<details class="disclosure" data-doc="${esc(file)}"><summary>${esc(file)}</summary>${MarkdownTable.render(text)}</details>`).join(""), "", `${plural(docs.length, "file")}`));
 
     this.body.innerHTML = parts.join("");
-    this.reports = reports;
+    this.reports        = reports;
     this.drawAgentTables();
   }
 
@@ -382,7 +382,7 @@ export class RunsView {
         sparse.push({ title: chart.title, hint: `${chart.title}: one logged value per tag${steps.length === 1 ? `, step ${steps[0]}` : ""}`, reads: shown.map((entry) => ({ label: entry.label, value: `${fmtFixed(entry.values[0], 3)}${chart.unit ? ` ${chart.unit}` : ""}`, note: steps.length === 1 ? "" : `step ${entry.steps[0]}` })).concat(steps.length === 1 ? [{ label: "step", value: String(steps[0]) }] : []) });
         return;
       }
-      const split = series.length > 3;
+      const split  = series.length > 3;
       const frames = split ? series.map((entry, s) => `<div class="runs__multi"><h4 class="ctl__label">${esc(entry.label)}</h4><div data-chart="${index}" data-series="${s}"></div></div>`).join("") : `<div data-chart="${index}"></div>`;
       const points = chart.series.length ? Math.max(...chart.series.map((entry) => entry.steps.length)) : 0;
       const merged = series.filter((entry) => entry.merged.length > 1).map((entry) => `${entry.merged.join(", ")} are identical`).join("; ");
@@ -413,8 +413,8 @@ export class RunsView {
   }
 
   async drawCurves() {
-    const tags = this.cache.curves.tags;
-    const state = this.curveState;
+    const tags      = this.cache.curves.tags;
+    const state     = this.curveState;
     const errorNode = this.body.querySelector("[data-role=curve-error]");
     errorNode.innerHTML = "";
     let overlay = null;
@@ -426,13 +426,13 @@ export class RunsView {
       }
     }
 
-    const pins = this.pins;
-    const needle = state.search.toLowerCase();
+    const pins    = this.pins;
+    const needle  = state.search.toLowerCase();
     const matched = this.curveEntries.filter((entry) => !needle || entry.series.some((series) => series.tag.toLowerCase().includes(needle)));
-    const single = matched.filter((entry) => entry.series.every((series) => tags[series.tag].values.length <= 1));
+    const single  = matched.filter((entry) => entry.series.every((series) => tags[series.tag].values.length <= 1));
     const charted = matched.filter((entry) => !single.includes(entry));
     const ordered = [...charted.filter((entry) => pins.includes(entry.key)), ...charted.filter((entry) => !pins.includes(entry.key))];
-    const pages = Math.max(1, Math.ceil(ordered.length / PAGE));
+    const pages   = Math.max(1, Math.ceil(ordered.length / PAGE));
     state.page = Math.max(0, Math.min(pages - 1, state.page));
     const shown = ordered.slice(state.page * PAGE, (state.page + 1) * PAGE);
 
@@ -454,17 +454,17 @@ export class RunsView {
     }
     this.body.querySelector("[data-role=curve-reads]").innerHTML = RunsView.readsHtml([...groups].filter(([, reads]) => reads.length).map(([group, reads]) => ({ title: group, hint: `Tags under ${group}/ with a single logged value`, reads })));
 
-    const grid = this.body.querySelector("[data-role=curve-grid]");
+    const grid  = this.body.querySelector("[data-role=curve-grid]");
     this.charts = [];
     if (!shown.length) {
       grid.innerHTML = single.length ? "" : `<p class="muted">No tag contains "${esc(state.search)}".</p>`;
       return;
     }
     let lastGroup = null;
-    const html = [];
+    const html    = [];
     shown.forEach((entry, index) => {
       const pinned = pins.includes(entry.key);
-      const group = pinned ? "Pinned" : CurveSet.group(entry.key);
+      const group  = pinned ? "Pinned" : CurveSet.group(entry.key);
       if (group !== lastGroup) {
         if (lastGroup !== null) html.push("</div>");
         html.push(`<div class="sechead runs__group"><h2>${esc(group)}</h2></div><div class="runs__charts">`);
@@ -496,8 +496,8 @@ export class RunsView {
     }
     const curves = await this.cached("curves", `/api/runs/${encodeURIComponent(this.run)}/curves`);
     if (token !== this.token) return;
-    this.curveEntries = CurveSet.build(curves.tags);
-    const others = this.runs.filter((run) => run.has_events && run.name !== this.run);
+    this.curveEntries   = CurveSet.build(curves.tags);
+    const others        = this.runs.filter((run) => run.has_events && run.name !== this.run);
     this.body.innerHTML = `
       <div class="runs__controls">
         <label class="runs__search">${icon("search")}<input class="input" type="search" placeholder="Search tags" aria-label="Search tags" data-role="curve-search" value="${esc(this.curveState.search)}"></label>
@@ -522,8 +522,8 @@ export class RunsView {
 
   fillLog(jump) {
     const state = this.logState;
-    const node = this.body.querySelector("[data-role=log]");
-    const log = this.detail.logs.find((entry) => entry.name === state.file);
+    const node  = this.body.querySelector("[data-role=log]");
+    const log   = this.detail.logs.find((entry) => entry.name === state.file);
     const count = LogText.fill(node, log.text, state.search);
     this.body.querySelector("[data-role=log-count]").textContent = state.search ? plural(count, "match") : "";
     this.body.querySelector("[data-role=log-file]").closest(".ctl").dataset.hint = `${plural(log.text.split("\n").length, "line")}, the last 256 KB of ${log.name}`;
@@ -586,16 +586,16 @@ export class RunsView {
     }
     const groups = new Map();
     for (const file of files) {
-      const cut = file.rel.lastIndexOf("/");
+      const cut    = file.rel.lastIndexOf("/");
       const folder = cut < 0 ? "" : file.rel.slice(0, cut + 1);
       if (!groups.has(folder)) groups.set(folder, []);
       groups.get(folder).push({ ...file, name: file.rel.slice(cut + 1) });
     }
-    const open = new Set(this.openFolders || []);
+    const open   = new Set(this.openFolders || []);
     const bodies = [...groups].sort(([a], [b]) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b))).map(([folder, entries]) => {
       const rows = entries.map((file) => `<tr><td class="mono files__name">${esc(file.name)}</td><td class="num">${esc(fmtBytes(file.size))}</td></tr>`).join("");
       if (!folder) return `<tbody>${rows}</tbody>`;
-      const size = entries.reduce((sum, file) => sum + file.size, 0);
+      const size  = entries.reduce((sum, file) => sum + file.size, 0);
       const shown = open.has(folder);
       return `<tbody class="files__group${shown ? " is-open" : ""}" data-folder="${esc(folder)}"><tr class="files__head"><td class="mono"><button type="button" class="files__toggle" data-action="folder" aria-expanded="${shown}">${icon("chevron-right")}<span>${esc(folder)}</span></button></td><td class="num">${plural(entries.length, "file")}, ${esc(fmtBytes(size))}</td></tr>${rows}</tbody>`;
     }).join("");
@@ -605,8 +605,8 @@ export class RunsView {
   async renderSection(token) {
     clearInterval(this.followTimer);
     this.followTimer = null;
-    this.charts = [];
-    const body = this.body;
+    this.charts      = [];
+    const body       = this.body;
     body.innerHTML = skeleton(4);
     try {
       if (this.section === "summary") await this.renderSummary(token);
@@ -640,7 +640,7 @@ export class RunsView {
       this.root.scrollTop = 0;
     } else if (action === "pin") {
       const pins = this.pins;
-      const key = button.dataset.key;
+      const key  = button.dataset.key;
       Store.write("runs.pins", pins.includes(key) ? pins.filter((pin) => pin !== key) : [...pins, key]);
       this.drawCurves();
     } else if (action === "folder") {
@@ -670,7 +670,7 @@ export class RunsView {
       for (const chart of this.charts) chart.setOptions({ smoothing: this.smoothing });
     } else if (role === "curve-search" && event.type === "input") {
       this.curveState.search = input.value.trim();
-      this.curveState.page = 0;
+      this.curveState.page   = 0;
       this.drawCurves();
     } else if (role === "curve-overlay" && event.type === "change") {
       this.curveState.overlay = input.value;
@@ -689,18 +689,18 @@ export class RunsView {
     try {
       this.runs = (await api.get("/api/runs")).runs;
     } catch (error) {
-      this.shell = null;
+      this.shell          = null;
       this.main.innerHTML = `<div class="view__pad">${failView("The run list could not be loaded.", error.message, error)}</div>`;
       return;
     }
     if (token !== this.token) return;
 
     const context = this.app.context;
-    const name = parts[0] || (this.runs.some((run) => run.name === context.run) ? context.run : null) || (this.runs[0] ? this.runs[0].name : null);
+    const name    = parts[0] || (this.runs.some((run) => run.name === context.run) ? context.run : null) || (this.runs[0] ? this.runs[0].name : null);
     const section = SECTIONS.some((entry) => entry.value === parts[1]) ? parts[1] : "summary";
     if (!name) {
       this.renderRail();
-      this.shell = null;
+      this.shell          = null;
       this.main.innerHTML = `<div class="view__pad">${emptyBlock("The runs directory is empty. A training run of the default 80 updates takes about 20 minutes.", `<a class="btn btn--primary" href="#/launch/train">Launch train</a>`, EMPTY_FIGURES.checkpoints)}</div>`;
       return;
     }
@@ -710,22 +710,22 @@ export class RunsView {
     }
 
     const changed = name !== this.run;
-    this.run = name;
-    this.section = section;
+    this.run      = name;
+    this.section  = section;
     this.renderRail();
     if (changed) {
-      this.detail = null;
-      this.cache = {};
+      this.detail          = null;
+      this.cache           = {};
       this.curveState.page = 0;
-      this.logState.file = null;
-      this.openFolders = [];
+      this.logState.file   = null;
+      this.openFolders     = [];
       this.ensureShell();
-      this.shell.title.textContent = name;
-      this.shell.date.innerHTML = "";
+      this.shell.title.textContent  = name;
+      this.shell.date.innerHTML     = "";
       this.shell.controls.innerHTML = "";
-      this.shell.kpis.innerHTML = "";
-      this.shell.tabs.innerHTML = "";
-      this.shell.section.innerHTML = skeleton(5);
+      this.shell.kpis.innerHTML     = "";
+      this.shell.tabs.innerHTML     = "";
+      this.shell.section.innerHTML  = skeleton(5);
       this.writeShelf();
     }
     try {
@@ -733,8 +733,8 @@ export class RunsView {
       this.detail = await api.get(`/api/runs/${encodeURIComponent(name)}`);
     } catch (error) {
       if (token !== this.token) return;
-      this.detail = null;
-      this.shell = null;
+      this.detail         = null;
+      this.shell          = null;
       this.main.innerHTML = `<div class="view__pad">${failView(error.status === 404 ? `There is no run named "${name}".` : `Run "${name}" could not be loaded.`, error.message, error)}<p class="runs__back"><a class="btn" href="#/runs">Open the newest run</a></p></div>`;
       return;
     }

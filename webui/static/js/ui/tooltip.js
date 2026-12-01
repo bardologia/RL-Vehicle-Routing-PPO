@@ -1,6 +1,6 @@
 export class Tooltip {
   constructor() {
-    this.node = document.createElement("div");
+    this.node           = document.createElement("div");
     this.node.className = "viz-tip glass";
     this.node.setAttribute("role", "tooltip");
     document.body.appendChild(this.node);
@@ -8,12 +8,12 @@ export class Tooltip {
 
   move(x, y) {
     const box = this.node.getBoundingClientRect();
-    let left = x + 16;
-    let top = y + 16;
+    let left  = x + 16;
+    let top   = y + 16;
     if (left + box.width > window.innerWidth - 8) left = x - box.width - 16;
     if (top + box.height > window.innerHeight - 8) top = y - box.height - 16;
     this.node.style.left = `${Math.max(8, left)}px`;
-    this.node.style.top = `${Math.max(8, top)}px`;
+    this.node.style.top  = `${Math.max(8, top)}px`;
   }
 
   hide() {
@@ -23,7 +23,7 @@ export class Tooltip {
   static rows(title, pairs) {
     const shown = pairs.filter((pair) => pair);
     const keyed = shown.some((pair) => pair[2]);
-    const body = shown.map(([label, value, swatch]) => `<span class="viz-tip__row${keyed ? "" : " viz-tip__row--plain"}">${keyed ? `<i${swatch ? ` style="--sw:${swatch}"` : ""}></i>` : ""}<span>${label}</span><b>${value}</b></span>`).join("");
+    const body  = shown.map(([label, value, swatch]) => `<span class="viz-tip__row${keyed ? "" : " viz-tip__row--plain"}">${keyed ? `<i${swatch ? ` style="--sw:${swatch}"` : ""}></i>` : ""}<span>${label}</span><b>${value}</b></span>`).join("");
     return `${title ? `<span class="viz-tip__title">${title}</span>` : ""}${body}`;
   }
 

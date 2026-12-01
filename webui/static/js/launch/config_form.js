@@ -11,22 +11,22 @@ export class ConfigForm {
   resetForm() {
     clearTimeout(this.refreshTimer);
 
-    this.dirty = {};
-    this.controls = {};
-    this.states = [];
-    this.gates = [];
-    this.sections = [];
-    this.byPath = new Map();
-    this.activeSection = null;
-    this.query = "";
+    this.dirty          = {};
+    this.controls       = {};
+    this.states         = [];
+    this.gates          = [];
+    this.sections       = [];
+    this.byPath         = new Map();
+    this.activeSection  = null;
+    this.query          = "";
     this.currentSection = null;
-    this.config = null;
-    this.layoutEl = null;
-    this.navHost = null;
-    this.nomatchEl = null;
-    this.countEl = null;
-    this.refreshTimer = null;
-    this.shellCache = new Map();
+    this.config         = null;
+    this.layoutEl       = null;
+    this.navHost        = null;
+    this.nomatchEl      = null;
+    this.countEl        = null;
+    this.refreshTimer   = null;
+    this.shellCache     = new Map();
   }
 
   static outcomeParts(outcome) {
@@ -115,10 +115,10 @@ export class ConfigForm {
     this.sweepShells();
 
     let anyVisible = false;
-    const single = this.config && this.config.layout && this.config.layout.mode === "single";
+    const single   = this.config && this.config.layout && this.config.layout.mode === "single";
     this.sections.forEach((section) => {
       const whenHidden = this.sectionHidden(section);
-      const hasRows = this.states.some(({ row, sectionKey }) => sectionKey === section.key && !row.hidden);
+      const hasRows    = this.states.some(({ row, sectionKey }) => sectionKey === section.key && !row.hidden);
       if (section.navBtn) {
         section.navBtn.hidden = whenHidden;
         section.navBtn.classList.toggle("is-empty", searching && !hasRows);
@@ -132,8 +132,8 @@ export class ConfigForm {
   }
 
   setActiveSection(key) {
-    const target = this.sections.find((section) => section.key === key && !this.sectionHidden(section));
-    const fallback = this.sections.find((section) => !this.sectionHidden(section));
+    const target       = this.sections.find((section) => section.key === key && !this.sectionHidden(section));
+    const fallback     = this.sections.find((section) => !this.sectionHidden(section));
     this.activeSection = (target || fallback || this.sections[0]).key;
 
     this.sections.forEach((section) => {
@@ -178,7 +178,7 @@ export class ConfigForm {
   applyRunConfig(values) {
     const changed = [];
     const skipped = [];
-    const locked = [];
+    const locked  = [];
 
     this.dirty = {};
 
@@ -300,7 +300,7 @@ export class ConfigForm {
   }
 
   buildRow(leaf, sectionKey, pinned = false) {
-    const short = pinned ? leaf.path : this.shortName(leaf);
+    const short       = pinned ? leaf.path : this.shortName(leaf);
     const description = this.describe(leaf);
 
     const row = document.createElement("div");
@@ -329,7 +329,7 @@ export class ConfigForm {
       name.insertAdjacentHTML("beforeend", `<small class="cfg-row__required">required</small>`);
       name.dataset.hint = `${name.dataset.hint} Required: the launch stays disabled until it is set.`;
     }
-    const kind = spec ? spec.kind : null;
+    const kind    = spec ? spec.kind : null;
     const choices = Array.isArray(leaf.choices) && leaf.choices.length ? leaf.choices : kind === "choice" ? spec.options : null;
     let control;
 
@@ -425,7 +425,7 @@ export class ConfigForm {
 
   renderLayout(host, cfg) {
     const layout = cfg.layout;
-    this.byPath = new Map(cfg.leaves.map((leaf) => [leaf.path, leaf]));
+    this.byPath  = new Map(cfg.leaves.map((leaf) => [leaf.path, leaf]));
     this.shellCache.clear();
 
     const wrap = document.createElement("div");

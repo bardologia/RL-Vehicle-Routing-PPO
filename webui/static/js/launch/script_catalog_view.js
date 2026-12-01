@@ -7,10 +7,10 @@ export class ScriptCatalogView {
   ];
 
   constructor(view, host) {
-    this.view = view;
-    this.host = host;
+    this.view   = view;
+    this.host   = host;
     this.filter = "All";
-    this.query = "";
+    this.query  = "";
   }
 
   focusSearch() {
@@ -59,7 +59,7 @@ export class ScriptCatalogView {
   }
 
   renderFilters() {
-    const host = this.host.querySelector("[data-role=filters]");
+    const host   = this.host.querySelector("[data-role=filters]");
     const counts = new Map();
     this.scripts.forEach((script) => counts.set(script.category, (counts.get(script.category) || 0) + 1));
     const categories = ["All", ...ScriptCatalogView.SECTIONS.map((section) => section.category)];
@@ -80,7 +80,7 @@ export class ScriptCatalogView {
   }
 
   render(scripts) {
-    this.scripts = scripts;
+    this.scripts        = scripts;
     this.host.innerHTML = `
       <div class="catalog">
         ${this.view.head({ title: "Entry points", figure: true, figureName: "cabinet" })}

@@ -1,6 +1,6 @@
 export class Router {
   constructor(tabs, onRoute) {
-    this.tabs = tabs;
+    this.tabs    = tabs;
     this.onRoute = onRoute;
     this.current = null;
     window.addEventListener("hashchange", () => this.sync());
@@ -22,7 +22,7 @@ export class Router {
   }
 
   static build(parts, query) {
-    const path = parts.filter((part) => part !== null && part !== undefined && part !== "").map((part) => encodeURIComponent(part)).join("/");
+    const path  = parts.filter((part) => part !== null && part !== undefined && part !== "").map((part) => encodeURIComponent(part)).join("/");
     const pairs = Object.entries(query || {}).map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`);
     return `#/${path}${pairs.length ? "?" + pairs.join("&") : ""}`;
   }

@@ -16,9 +16,9 @@ export class StoreCards {
 
 export class SavedRunsPage {
   constructor(view, host) {
-    this.view = view;
-    this.app = view.app;
-    this.host = host;
+    this.view    = view;
+    this.app     = view.app;
+    this.host    = host;
     this.entries = [];
   }
 
@@ -100,9 +100,9 @@ export class SavedRunsPage {
 
 export class TemplatesPage {
   constructor(view, host) {
-    this.view = view;
-    this.app = view.app;
-    this.host = host;
+    this.view    = view;
+    this.app     = view.app;
+    this.host    = host;
     this.entries = [];
   }
 

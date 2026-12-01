@@ -36,17 +36,17 @@ const APP_TIMING  = Object.freeze({
 
 class App {
   constructor() {
-    this.api = api;
-    this.keys = keys;
-    this.views = {};
-    this.sections = {};
-    this.active = null;
-    this.health = null;
+    this.api             = api;
+    this.keys            = keys;
+    this.views           = {};
+    this.sections        = {};
+    this.active          = null;
+    this.health          = null;
     this.healthListeners = [];
-    this.jobs = null;
-    this.jobListeners = [];
-    this.toast = new Toast(document.getElementById("toast"));
-    this.backdrop = new BackdropOrb(document.getElementById("bg-orb"));
+    this.jobs            = null;
+    this.jobListeners    = [];
+    this.toast           = new Toast(document.getElementById("toast"));
+    this.backdrop        = new BackdropOrb(document.getElementById("bg-orb"));
   }
 
   get context() {
@@ -64,7 +64,7 @@ class App {
   bindHints() {
     let hinting = false;
     document.body.addEventListener("pointermove", (event) => {
-      const found = event.target instanceof Element ? event.target.closest("[data-hint]") : null;
+      const found  = event.target instanceof Element ? event.target.closest("[data-hint]") : null;
       const target = found && found.getAttribute("aria-expanded") !== "true" ? found : null;
       if (target) {
         tooltip.show(Tooltip.text(target.dataset.hintTitle ? esc(target.dataset.hintTitle) : "", esc(target.dataset.hint)), event.clientX, event.clientY);
@@ -91,7 +91,7 @@ class App {
     const link = document.querySelector('#tabs a[aria-current="page"]');
     if (!link) return;
     this.tabBar.classList.toggle("is-instant", Boolean(instant));
-    this.tabBar.style.width = `${link.offsetWidth}px`;
+    this.tabBar.style.width     = `${link.offsetWidth}px`;
     this.tabBar.style.transform = `translateX(${link.offsetLeft}px)`;
   }
 
@@ -123,8 +123,8 @@ class App {
 
   servicesBody() {
     const health = this.health || { osrm: false, vroom: false, osrm_url: "", vroom_url: "" };
-    const down = !health.osrm || !health.vroom;
-    const row = (name, key) => `<b>${name}</b><span>${esc(health[`${key}_url`] || "")}</span>${statusChip(health[key] ? "UP" : "DOWN")}`;
+    const down   = !health.osrm || !health.vroom;
+    const row    = (name, key) => `<b>${name}</b><span>${esc(health[`${key}_url`] || "")}</span>${statusChip(health[key] ? "UP" : "DOWN")}`;
     return `
       <div class="svcpop__rows">${row("OSRM", "osrm")}${row("VROOM", "vroom")}</div>
       ${health.unreachable ? `<p class="svcpop__text">The console backend did not answer.</p>` : ""}
@@ -141,7 +141,7 @@ class App {
     const node = Popover.current.node;
     node.querySelector(".svcpop__body").innerHTML = this.servicesBody();
     const figure = node.querySelector("hairline-figure");
-    const state = this.serviceState();
+    const state  = this.serviceState();
     if (JSON.stringify(figure.state) !== JSON.stringify(state)) figure.state = state;
   }
 
@@ -208,7 +208,7 @@ class App {
   mount() {
     this.measureScrollbar();
     FigureState.watch(document.body);
-    const tabs = document.getElementById("tabs");
+    const tabs   = document.getElementById("tabs");
     const holder = document.getElementById("views");
     TABS.forEach((tab, index) => {
       tabs.appendChild(el(`<a href="#/${tab.key}" data-tab="${tab.key}" title="Key ${index + 1}">${tab.label}</a>`));

@@ -11,19 +11,19 @@ export class LaunchPage extends ConfigForm {
 
   constructor(view, host, project) {
     super();
-    this.view = view;
-    this.app = view.app;
-    this.host = host;
-    this.project = project;
-    this.key = null;
-    this.detail = null;
-    this.detach = true;
-    this.pendingImport = null;
-    this.pendingQuery = null;
-    this.loadSeq = 0;
-    this.fired = 0;
-    this.launching = false;
-    this.copyControl = new RunConfigCopy(this, project.roots.runs);
+    this.view            = view;
+    this.app             = view.app;
+    this.host            = host;
+    this.project         = project;
+    this.key             = null;
+    this.detail          = null;
+    this.detach          = true;
+    this.pendingImport   = null;
+    this.pendingQuery    = null;
+    this.loadSeq         = 0;
+    this.fired           = 0;
+    this.launching       = false;
+    this.copyControl     = new RunConfigCopy(this, project.roots.runs);
     this.templateControl = new ConfigTemplates(this);
   }
 
@@ -56,7 +56,7 @@ export class LaunchPage extends ConfigForm {
   }
 
   followBlock() {
-    const next = LaunchPage.FOLLOW[this.detail.key];
+    const next    = LaunchPage.FOLLOW[this.detail.key];
     this.followEl = null;
     if (!next) return null;
 
@@ -64,7 +64,7 @@ export class LaunchPage extends ConfigForm {
     const block = document.createElement("div");
     block.className = "rail-block";
     block.innerHTML = `<span class="rail-block__label">After run</span><select class="select rail-input" aria-label="Follow-up script" data-role="follow"><option value="">nothing</option><option value="${esc(next)}">${esc(title)}</option></select><span class="rail-note" data-role="follow-note"></span>`;
-    this.followEl = block.querySelector("select");
+    this.followEl   = block.querySelector("select");
     this.followNote = block.querySelector("[data-role=follow-note]");
     return block;
   }
@@ -117,11 +117,11 @@ export class LaunchPage extends ConfigForm {
 
   renderGate() {
     if (!this.launchBtn) return;
-    const missing = this.missingRequired();
-    const blocked = missing.length > 0;
-    this.launchBtn.disabled = this.launching || blocked;
-    this.scheduleBtn.disabled = this.launching || blocked;
-    this.requiredNote.hidden = !blocked;
+    const missing                 = this.missingRequired();
+    const blocked                 = missing.length > 0;
+    this.launchBtn.disabled       = this.launching || blocked;
+    this.scheduleBtn.disabled     = this.launching || blocked;
+    this.requiredNote.hidden      = !blocked;
     this.requiredNote.textContent = blocked ? `Set ${missing.join(", ")} to launch: ${this.detail.title} loads the checkpoint of that run.` : "";
   }
 
@@ -148,7 +148,7 @@ export class LaunchPage extends ConfigForm {
 
   renderSkeleton() {
     this.host.innerHTML = `<div class="launch-page">${this.view.head({ title: "Loading", lead: "", dateline: "", figure: true })}<div class="launch-page__wait">${skeleton(4)}</div></div>`;
-    this.headFigure = this.host.querySelector("hairline-figure");
+    this.headFigure     = this.host.querySelector("hairline-figure");
     this.writeDispatch();
   }
 
@@ -156,7 +156,7 @@ export class LaunchPage extends ConfigForm {
     super.refresh();
     if (!this.detail || !this.cmdEl) return;
 
-    const n = Object.keys(this.dirty).length;
+    const n     = Object.keys(this.dirty).length;
     const count = this.countText(n);
 
     this.cmdEl.textContent = this.commandText();
@@ -172,7 +172,7 @@ export class LaunchPage extends ConfigForm {
       ? `The run survives a lost connection or a console restart. Output goes to logs/${this.detail.key}_<stamp>.out.`
       : "Output streams to this console. The run dies if the console server goes down.";
     if (this.followEl) {
-      this.followEl.disabled = this.detach;
+      this.followEl.disabled      = this.detach;
       this.followNote.textContent = this.detach ? "a detached run cannot chain a follow-up" : "";
     }
 
@@ -188,7 +188,7 @@ export class LaunchPage extends ConfigForm {
       <span class="rail-block__label">Execution</span>
       <div class="rail-detach"><button type="button" class="switch" role="switch" aria-label="Detach from server" data-role="detach"><span class="switch__knob"></span></button><span class="rail-detach__label">Detach from server</span></div>
       <p class="rail-note rail-detach__hint" data-role="detach-hint"></p>`;
-    this.detachEl = block.querySelector("[data-role=detach]");
+    this.detachEl   = block.querySelector("[data-role=detach]");
     this.detachHint = block.querySelector("[data-role=detach-hint]");
     this.detachEl.addEventListener("click", () => {
       this.detach = !this.detach;
@@ -209,20 +209,20 @@ export class LaunchPage extends ConfigForm {
 
   applyPending() {
     if (!this.config) return;
-    const query = this.pendingQuery;
+    const query       = this.pendingQuery;
     this.pendingQuery = null;
     if (query) {
       const outcome = this.applyRunConfig(query);
-      const parts = [`Prefilled ${outcome.applied} field${outcome.applied === 1 ? "" : "s"}`, ...ConfigForm.outcomeParts(outcome)];
+      const parts   = [`Prefilled ${outcome.applied} field${outcome.applied === 1 ? "" : "s"}`, ...ConfigForm.outcomeParts(outcome)];
       this.app.toast.show(parts.join(" · "), ConfigForm.outcomeKind(outcome));
     }
 
-    const entry = this.pendingImport;
+    const entry        = this.pendingImport;
     this.pendingImport = null;
     if (!entry || entry.script !== this.key) return;
 
     const outcome = this.applyRunConfig(entry.overrides);
-    const parts = [`${entry.launch ? "Retrying" : "Imported"} "${entry.name}": ${outcome.applied} override${outcome.applied === 1 ? "" : "s"} set`, ...ConfigForm.outcomeParts(outcome)];
+    const parts   = [`${entry.launch ? "Retrying" : "Imported"} "${entry.name}": ${outcome.applied} override${outcome.applied === 1 ? "" : "s"} set`, ...ConfigForm.outcomeParts(outcome)];
     if (entry.launch) parts.push(...this.restoreLaunch(entry.launch));
     this.app.toast.show(parts.join(" · "), ConfigForm.outcomeKind(outcome));
   }
@@ -240,8 +240,8 @@ export class LaunchPage extends ConfigForm {
 
   async launch(queue) {
     if (!this.detail || this.launching || this.missingRequired().length) return;
-    this.launching = true;
-    this.launchBtn.disabled = true;
+    this.launching            = true;
+    this.launchBtn.disabled   = true;
     this.scheduleBtn.disabled = true;
     try {
       const res = await api.post("/api/run", this.launchBody(queue));
@@ -263,7 +263,7 @@ export class LaunchPage extends ConfigForm {
     const name = window.prompt("Name this saved run (optional):", "");
     if (name === null) return;
 
-    const body = this.launchBody(false);
+    const body            = this.launchBody(false);
     this.saveBtn.disabled = true;
     try {
       const res = await api.post("/api/saved-runs", { script_key: body.script_key, title: this.detail.title, name: name.trim(), interpreter: body.interpreter, overrides: body.overrides, follow_up: body.follow_up, detach: body.detach });
@@ -283,9 +283,9 @@ export class LaunchPage extends ConfigForm {
       <button type="button" class="btn rail-action" data-role="schedule" title="Queue this exact configuration to launch when the running job and any earlier queued runs end">${icon("then")}<span>Schedule after current</span><small data-role="count"></small></button>
       <button type="button" class="btn rail-action" data-role="save" title="Store this exact configuration under Saved, to launch or schedule any time later">${icon("save")}<span>Save for later</span><small data-role="count"></small></button>
       <p class="rail-note rail-note--warn" data-role="required-note" hidden></p>`;
-    this.launchBtn = block.querySelector("[data-role=launch]");
-    this.scheduleBtn = block.querySelector("[data-role=schedule]");
-    this.saveBtn = block.querySelector("[data-role=save]");
+    this.launchBtn    = block.querySelector("[data-role=launch]");
+    this.scheduleBtn  = block.querySelector("[data-role=schedule]");
+    this.saveBtn      = block.querySelector("[data-role=save]");
     this.requiredNote = block.querySelector("[data-role=required-note]");
     this.launchBtn.addEventListener("click", () => this.launch(false));
     this.scheduleBtn.addEventListener("click", () => this.launch(true));
@@ -327,7 +327,7 @@ export class LaunchPage extends ConfigForm {
 
     this.headFigure = this.host.querySelector("hairline-figure");
     this.configHost = this.host.querySelector("[data-role=config]");
-    this.factsEl = this.host.querySelector("[data-role=dateline]");
+    this.factsEl    = this.host.querySelector("[data-role=dateline]");
     this.host.querySelectorAll(".launch-main__tabs button").forEach((tab) => tab.addEventListener("click", () => this.setPane(tab.dataset.pane)));
     this.renderSource(detail);
     this.renderRail();
@@ -352,11 +352,11 @@ export class LaunchPage extends ConfigForm {
       return;
     }
 
-    const seq = ++this.loadSeq;
-    this.key = key;
+    const seq   = ++this.loadSeq;
+    this.key    = key;
     this.detail = null;
     this.resetForm();
-    this.detach = true;
+    this.detach        = true;
     this.activeSection = section || null;
     RunPicker.forget();
     this.renderSkeleton();
