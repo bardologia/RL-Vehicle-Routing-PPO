@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from core.shared import Job, RoutingState, Scenario, Vehicle
+from core.shared import Job, RoutingState, Scenario, StateSchemas, Vehicle
 from tests.conftest import FAKE_DEPOT, load_fixture, make_jobs, make_route, make_scenario, make_vehicles
 
 
@@ -27,7 +27,7 @@ def test_scenario_round_trips_through_its_dict():
     restored = Scenario.from_dict(scenario.to_dict())
 
     assert restored == scenario
-    assert scenario.to_dict()["schema"] == Scenario.SCHEMA
+    assert scenario.to_dict()["schema"] == StateSchemas().scenario
 
 
 def test_scenario_refuses_another_schema():
@@ -87,7 +87,7 @@ def test_state_payload_orders_routes_by_vehicle_and_lists_unassigned_jobs():
     state    = RoutingState(routes=[make_route(vehicles[1], jobs[:2], cost=900), make_route(vehicles[0], jobs[2:3], cost=400)], unassigned_ids={3})
     payload  = json.loads(json.dumps(state.to_payload()))
 
-    assert payload["schema"] == RoutingState.SCHEMA
+    assert payload["schema"] == StateSchemas().state
     assert [route["vehicle_id"] for route in payload["routes"]] == [0, 1]
     assert [route["cost"] for route in payload["routes"]] == [400, 900]
     assert payload["routes"][0] == state.routes[0].to_dict()

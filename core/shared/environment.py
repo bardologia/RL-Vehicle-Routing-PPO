@@ -1,15 +1,27 @@
 """The assignment-v1 environment: retrieval jobs arrive one at a time and each joins the route of the vehicle the agent picks."""
 
-from typing import List, Optional, Tuple
+from dataclasses import dataclass
 
 from torch_geometric.data import HeteroData
 
-from tools.logger import NullLogger
-from .graph       import GraphBuilder
-from .rewards     import RewardCalculator
-from .sampling    import ScenarioSampler
-from .services    import VroomClient
-from .state       import Job, Route, RoutingState, Scenario
+from configuration import Config
+from tools.logger  import Logger, NullLogger
+from .graph        import GraphBuilder
+from .rewards      import RewardCalculator
+from .sampling     import ScenarioSampler
+from .services     import VroomClient
+from .state        import Job, Route, RoutingState, Scenario
+
+
+@dataclass(frozen=True)
+class TaskSpec:
+    """Task identifier written into checkpoints, training logs and evaluation metadata.
+
+    Attributes:
+        task : Canonical identifier of the assignment-v1 task.
+    """
+
+    task : str = "assignment-v1"
 
 
 class AssignmentEnvironment:
@@ -30,9 +42,7 @@ class AssignmentEnvironment:
         cursor   : Index of the job waiting for a vehicle; equal to the job count once the episode is over.
     """
 
-    TASK = "assignment-v1"
-
-    def __init__(self, config, vroom: Optional[VroomClient] = None, logger=None, geometry: bool = False):
+    def __init__(self, config: Config, vroom: VroomClient | None = None, logger: Logger | NullLogger | None = None, geometry: bool = False) -> None:
         """Build the sampler, the graph builder, the reward and, unless one is given, a VROOM client on `config.service`."""
         self.config   = config
         self.logger   = logger or NullLogger()
@@ -42,9 +52,9 @@ class AssignmentEnvironment:
         self.graph    = GraphBuilder(config.env)
         self.reward   = RewardCalculator(config.reward)
 
-        self.scenario : Optional[Scenario]     = None
-        self.plan     : Optional[RoutingState] = None
-        self.cursor   : int                    = 0
+        self.scenario : Scenario | None     = None
+        self.plan     : RoutingState | None = None
+        self.cursor   : int                 = 0
 
     @property
     def done(self) -> bool:
@@ -95,38 +105,16 @@ class AssignmentEnvironment:
             raise RuntimeError(f"The episode is over: all {len(self.scenario.jobs)} jobs have been presented")
         return self.graph.build(self.scenario, self.plan, self.cursor)
 
-    def _route_cost(self, vehicle_index: int) -> int:
-        """Return the cost of the vehicle's current route in seconds, 0 when it serves no job."""
-        route = self.plan.route_of_vehicle(vehicle_index)
-        return 0 if route is None else route.cost
-
-    def _insert(self, vehicle_index: int) -> Optional[Route]:
-        """Return the vehicle's route re-solved with the current job added, or None when VROOM leaves any of its jobs unserved.
-
-        Raises:
-            IndexError : When the vehicle index is outside the fleet.
-        """
-        if not 0 <= vehicle_index < self.num_vehicles:
-            raise IndexError(f"Vehicle index {vehicle_index} outside the fleet of {self.num_vehicles}")
-
-        route    = self.plan.route_of_vehicle(vehicle_index)
-        job_ids  = ([] if route is None else route.job_ids) + [self.current_job.id]
-        solution = self.vroom.solve(self.scenario, [vehicle_index], job_ids, self.geometry)
-
-        if solution is None or solution.unassigned_ids:
-            return None
-        return solution.routes[vehicle_index]
-
-    def probe(self, vehicle_index: int) -> Optional[int]:
+    def probe(self, vehicle_index: int) -> int | None:
         """Return the route cost growth in seconds if the current job joined the vehicle, or None when it does not fit; the plan is unchanged."""
         route = self._insert(int(vehicle_index))
         return None if route is None else route.cost - self._route_cost(int(vehicle_index))
 
-    def probes(self) -> List[Optional[int]]:
+    def probes(self) -> list[int | None]:
         """Return `probe` for every vehicle of the fleet, in vehicle order."""
         return [self.probe(vehicle_index) for vehicle_index in range(self.num_vehicles)]
 
-    def step(self, vehicle_index: int) -> Tuple[float, dict]:
+    def step(self, vehicle_index: int) -> tuple[float, dict[str, object]]:
         """Assign the current job to the vehicle and advance to the next job.
 
         Args:
@@ -153,7 +141,7 @@ class AssignmentEnvironment:
         reward       = self.reward.step(increase, route is not None)
         self.cursor += 1
 
-        info = {
+        info : dict[str, object] = {
             "job_id"        : int(job.id),
             "vehicle_id"    : vehicle_index,
             "fitted"        : route is not None,
@@ -162,6 +150,28 @@ class AssignmentEnvironment:
             "reward"        : float(reward),
         }
         return reward, info
+
+    def _route_cost(self, vehicle_index: int) -> int:
+        """Return the cost of the vehicle's current route in seconds, 0 when it serves no job."""
+        route = self.plan.route_of_vehicle(vehicle_index)
+        return 0 if route is None else route.cost
+
+    def _insert(self, vehicle_index: int) -> Route | None:
+        """Return the vehicle's route re-solved with the current job added, or None when VROOM leaves any of its jobs unserved.
+
+        Raises:
+            IndexError : When the vehicle index is outside the fleet.
+        """
+        if not 0 <= vehicle_index < self.num_vehicles:
+            raise IndexError(f"Vehicle index {vehicle_index} outside the fleet of {self.num_vehicles}")
+
+        route    = self.plan.route_of_vehicle(vehicle_index)
+        job_ids  = ([] if route is None else route.job_ids) + [self.current_job.id]
+        solution = self.vroom.solve(self.scenario, [vehicle_index], job_ids, self.geometry)
+
+        if solution is None or solution.unassigned_ids:
+            return None
+        return solution.routes[vehicle_index]
 
     def solve_joint(self) -> RoutingState:
         """Return the reference plan: one VROOM call with every job and every vehicle of the scenario.

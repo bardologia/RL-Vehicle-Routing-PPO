@@ -1,7 +1,36 @@
 """Schema of the assignment-v1 task: retrieval jobs, vehicles, scenarios and the VROOM routes serving them."""
 
-from dataclasses import dataclass, field
-from typing      import Dict, List, Optional, Set, Tuple
+from collections.abc import Iterable, Mapping
+from dataclasses     import dataclass
+from typing          import Self
+
+
+@dataclass(frozen=True)
+class StateSchemas:
+    """Schema identifiers tagged onto serialised scenarios and routing states.
+
+    Attributes:
+        scenario : Schema tag written into scenario dicts.
+        state    : Schema tag written into routing-state payloads.
+    """
+
+    scenario : str = "assignment-scenario-v1"
+    state    : str = "assignment-state-v1"
+
+
+@dataclass(frozen=True)
+class StopKinds:
+    """VROOM step types that represent service stops on a route.
+
+    Attributes:
+        pickup   : Step type for a job pickup.
+        delivery : Step type for a depot delivery.
+        all      : Tuple of both stop step types.
+    """
+
+    pickup   : str             = "pickup"
+    delivery : str             = "delivery"
+    all      : tuple[str, ...] = ("pickup", "delivery")
 
 
 @dataclass
@@ -15,10 +44,10 @@ class Job:
     """
 
     id       : int
-    location : Tuple[float, float]
+    location : tuple[float, float]
     service  : int
 
-    def shipment_payload(self, depot: Tuple[float, float], depot_service: int) -> Dict:
+    def shipment_payload(self, depot: tuple[float, float], depot_service: int) -> dict[str, object]:
         """Return the VROOM shipment that picks the bike up here and delivers it to `depot`; pickup and delivery share the job id."""
         return {
             "amount"   : [1],
@@ -26,14 +55,15 @@ class Job:
             "delivery" : {"id": int(self.id), "location": [float(depot[0]), float(depot[1])], "service": int(depot_service)},
         }
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict[str, object]:
         """Return the job as a JSON-ready dict."""
         return {"id": int(self.id), "location": [float(self.location[0]), float(self.location[1])], "service": int(self.service)}
 
     @classmethod
-    def from_dict(cls, data: Dict) -> "Job":
+    def from_dict(cls, data: Mapping[str, object]) -> Self:
         """Rebuild a job written by `to_dict`."""
-        return cls(id=int(data["id"]), location=(float(data["location"][0]), float(data["location"][1])), service=int(data["service"]))
+        location = data["location"]
+        return cls(id=int(data["id"]), location=(float(location[0]), float(location[1])), service=int(data["service"]))
 
 
 @dataclass
@@ -47,10 +77,10 @@ class Vehicle:
     """
 
     id       : int
-    start    : Tuple[float, float]
+    start    : tuple[float, float]
     capacity : int
 
-    def vroom_payload(self, depot: Tuple[float, float], shift_seconds: int) -> Dict:
+    def vroom_payload(self, depot: tuple[float, float], shift_seconds: int) -> dict[str, object]:
         """Return the VROOM vehicle that starts here, ends at `depot` and works inside [0, shift_seconds]."""
         return {
             "id"          : int(self.id),
@@ -60,14 +90,15 @@ class Vehicle:
             "time_window" : [0, int(shift_seconds)],
         }
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict[str, object]:
         """Return the vehicle as a JSON-ready dict."""
         return {"id": int(self.id), "start": [float(self.start[0]), float(self.start[1])], "capacity": int(self.capacity)}
 
     @classmethod
-    def from_dict(cls, data: Dict) -> "Vehicle":
+    def from_dict(cls, data: Mapping[str, object]) -> Self:
         """Rebuild a vehicle written by `to_dict`."""
-        return cls(id=int(data["id"]), start=(float(data["start"][0]), float(data["start"][1])), capacity=int(data["capacity"]))
+        start = data["start"]
+        return cls(id=int(data["id"]), start=(float(start[0]), float(start[1])), capacity=int(data["capacity"]))
 
 
 @dataclass
@@ -82,25 +113,23 @@ class Scenario:
         depot_service : Service time of one bike delivery at the depot, in seconds.
     """
 
-    SCHEMA = "assignment-scenario-v1"
-
-    depot         : Tuple[float, float]
-    vehicles      : List[Vehicle]
-    jobs          : List[Job]
+    depot         : tuple[float, float]
+    vehicles      : list[Vehicle]
+    jobs          : list[Job]
     shift_seconds : int
     depot_service : int
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Refuse a scenario whose vehicle or job ids differ from their positions."""
         if [vehicle.id for vehicle in self.vehicles] != list(range(len(self.vehicles))):
             raise ValueError(f"Vehicle ids must be 0..{len(self.vehicles) - 1} in order, got {[vehicle.id for vehicle in self.vehicles]}")
         if [job.id for job in self.jobs] != list(range(len(self.jobs))):
             raise ValueError(f"Job ids must be 0..{len(self.jobs) - 1} in order, got {[job.id for job in self.jobs]}")
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict[str, object]:
         """Return the scenario as a JSON-ready dict tagged with its schema."""
         return {
-            "schema"        : self.SCHEMA,
+            "schema"        : StateSchemas().scenario,
             "depot"         : [float(self.depot[0]), float(self.depot[1])],
             "vehicles"      : [vehicle.to_dict() for vehicle in self.vehicles],
             "jobs"          : [job.to_dict() for job in self.jobs],
@@ -109,17 +138,18 @@ class Scenario:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict) -> "Scenario":
+    def from_dict(cls, data: Mapping[str, object]) -> Self:
         """Rebuild a scenario written by `to_dict`.
 
         Raises:
             ValueError : When the payload carries another schema.
         """
-        if data["schema"] != cls.SCHEMA:
+        if data["schema"] != StateSchemas().scenario:
             raise ValueError(f"Unsupported scenario schema: {data['schema']!r}")
 
+        depot = data["depot"]
         return cls(
-            depot         = (float(data["depot"][0]), float(data["depot"][1])),
+            depot         = (float(depot[0]), float(depot[1])),
             vehicles      = [Vehicle.from_dict(vehicle) for vehicle in data["vehicles"]],
             jobs          = [Job.from_dict(job) for job in data["jobs"]],
             shift_seconds = int(data["shift_seconds"]),
@@ -142,12 +172,12 @@ class Stop:
 
     job_id   : int
     kind     : str
-    location : Tuple[float, float]
+    location : tuple[float, float]
     arrival  : int
     service  : int
     load     : int
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict[str, object]:
         """Return the stop as a JSON-ready dict."""
         return {
             "job_id"   : int(self.job_id),
@@ -177,22 +207,23 @@ class Route:
     """
 
     vehicle_id : int
-    stops      : List[Stop]
-    start      : Tuple[float, float]
-    end        : Tuple[float, float]
+    stops      : list[Stop]
+    start      : tuple[float, float]
+    end        : tuple[float, float]
     cost       : int
     duration   : int
     service    : int
     finish     : int
-    geometry   : Optional[str] = None
-    distance   : Optional[int] = None
+    geometry   : str | None = None
+    distance   : int | None = None
 
     @property
-    def job_ids(self) -> List[int]:
+    def job_ids(self) -> list[int]:
         """Return the ids of the jobs picked up, in pickup order."""
-        return [stop.job_id for stop in self.stops if stop.kind == "pickup"]
+        pickup = StopKinds().pickup
+        return [stop.job_id for stop in self.stops if stop.kind == pickup]
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict[str, object]:
         """Return the route as a JSON-ready dict."""
         return {
             "vehicle_id" : int(self.vehicle_id),
@@ -208,7 +239,7 @@ class Route:
         }
 
     @classmethod
-    def from_vroom(cls, route: Dict, geometry: bool) -> "Route":
+    def from_vroom(cls, route: Mapping[str, object], geometry: bool) -> Self:
         """Parse one route of a VROOM solution.
 
         Args:
@@ -218,6 +249,7 @@ class Route:
         Returns:
             The parsed route.
         """
+        kinds = StopKinds().all
         steps = route["steps"]
         stops = [
             Stop(
@@ -229,7 +261,7 @@ class Route:
                 load     = int(step["load"][0]),
             )
             for step in steps
-            if step["type"] in ("pickup", "delivery")
+            if step["type"] in kinds
         ]
 
         return cls(
@@ -254,12 +286,10 @@ class RoutingState:
         unassigned_ids : Ids of the jobs no route serves.
     """
 
-    SCHEMA = "assignment-state-v1"
-
-    def __init__(self, routes: Optional[List[Route]] = None, unassigned_ids: Optional[Set[int]] = None):
+    def __init__(self, routes: Iterable[Route] | None = None, unassigned_ids: Iterable[int] | None = None) -> None:
         """Hold the given routes, keyed by their vehicle id, and the unassigned job ids."""
-        self.routes         = {route.vehicle_id: route for route in routes or []}
-        self.unassigned_ids = set(unassigned_ids or ())
+        self.routes         : dict[int, Route] = {route.vehicle_id: route for route in routes or ()}
+        self.unassigned_ids : set[int]         = set(unassigned_ids or ())
 
     @property
     def cost(self) -> int:
@@ -267,11 +297,11 @@ class RoutingState:
         return sum(route.cost for route in self.routes.values())
 
     @property
-    def assignment(self) -> Dict[int, int]:
+    def assignment(self) -> dict[int, int]:
         """Return the vehicle id serving each assigned job, keyed by job id."""
         return {job_id: route.vehicle_id for route in self.routes.values() for job_id in route.job_ids}
 
-    def route_of_vehicle(self, vehicle_id: int) -> Optional[Route]:
+    def route_of_vehicle(self, vehicle_id: int) -> Route | None:
         """Return the route of the vehicle, or None when it serves no job."""
         return self.routes.get(vehicle_id)
 
@@ -283,20 +313,20 @@ class RoutingState:
         """Record that no route serves the job."""
         self.unassigned_ids.add(int(job_id))
 
-    def copy(self) -> "RoutingState":
+    def copy(self) -> Self:
         """Return a state with its own route table and unassigned set; the Route objects are shared."""
-        return RoutingState(routes=list(self.routes.values()), unassigned_ids=set(self.unassigned_ids))
+        return type(self)(routes=list(self.routes.values()), unassigned_ids=set(self.unassigned_ids))
 
-    def to_payload(self) -> Dict:
+    def to_payload(self) -> dict[str, object]:
         """Return the state as a JSON-ready dict tagged with its schema, routes ordered by vehicle id."""
         return {
-            "schema"     : self.SCHEMA,
+            "schema"     : StateSchemas().state,
             "routes"     : [self.routes[vehicle_id].to_dict() for vehicle_id in sorted(self.routes)],
             "unassigned" : sorted(self.unassigned_ids),
         }
 
     @classmethod
-    def from_vroom(cls, solution: Dict, geometry: bool) -> "RoutingState":
+    def from_vroom(cls, solution: Mapping[str, object], geometry: bool) -> Self:
         """Parse a VROOM solution; an unassigned shipment is listed once although VROOM reports its pickup and its delivery.
 
         Args:
