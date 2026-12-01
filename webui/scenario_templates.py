@@ -1,5 +1,27 @@
 """Hand-built assignment-v1 scenarios for the Lab, each with the behaviour a good agent should show on it."""
 
+from collections.abc import Sequence
+from dataclasses     import dataclass
+
+from configuration import EnvironmentConfig
+
+
+@dataclass(frozen=True)
+class ScenarioTemplateConfig:
+    """Schema, default depot and custom shift durations for built-in Lab templates.
+
+    Attributes:
+        schema                       : Scenario schema marker.
+        default_depot                : Default depot coordinates [longitude, latitude] in Sao Paulo.
+        short_shift_seconds          : Shift duration in seconds for the short-shift template.
+        out_of_reach_shift_seconds   : Shift duration in seconds for the out-of-reach template.
+    """
+
+    schema                     : str                 = "assignment-scenario-v1"
+    default_depot              : tuple[float, float] = (-46.640, -23.545)
+    short_shift_seconds        : int                 = 8400
+    out_of_reach_shift_seconds : int                 = 5400
+
 
 class ScenarioTemplates:
     """Catalog of small assignment scenarios around Sao Paulo.
@@ -10,29 +32,17 @@ class ScenarioTemplates:
         center        : Centre of the sampled area as [longitude, latitude], from the console's env section.
         shift_seconds : Default shift length in seconds, from the console's env section.
         depot_service : Depot delivery time in seconds, from the console's env section.
+        config        : ScenarioTemplateConfig holding schema, default depot and template shift lengths.
     """
 
-    SCHEMA = "assignment-scenario-v1"
-    DEPOT  = [-46.640, -23.545]
-
-    def __init__(self, env_config):
+    def __init__(self, env_config: EnvironmentConfig, config: ScenarioTemplateConfig | None = None) -> None:
         """Keep the area centre, the shift and the depot service time of the console's env section."""
         self.center        = [float(env_config.center[0]), float(env_config.center[1])]
         self.shift_seconds = int(env_config.shift_seconds)
         self.depot_service = int(env_config.depot_service)
+        self.config        = config or ScenarioTemplateConfig()
 
-    def _scenario(self, vehicles, jobs, shift_seconds=None, depot=None):
-        """Return an assignment-scenario-v1 dict from (lon, lat, capacity) vehicles and (lon, lat, service) jobs, ids following list order."""
-        return {
-            "schema"        : self.SCHEMA,
-            "depot"         : list(depot or self.DEPOT),
-            "vehicles"      : [{"id": index, "start": [lon, lat], "capacity": capacity} for index, (lon, lat, capacity) in enumerate(vehicles)],
-            "jobs"          : [{"id": index, "location": [lon, lat], "service": service} for index, (lon, lat, service) in enumerate(jobs)],
-            "shift_seconds" : int(shift_seconds or self.shift_seconds),
-            "depot_service" : self.depot_service,
-        }
-
-    def _two_neighbourhoods(self):
+    def _two_neighbourhoods(self) -> dict[str, object]:
         """Two vehicles in opposite neighbourhoods, jobs alternating between them."""
         return {
             "key"         : "two_neighbourhoods",
@@ -45,7 +55,7 @@ class ScenarioTemplates:
             ),
         }
 
-    def _multi_trip(self):
+    def _multi_trip(self) -> dict[str, object]:
         """One small van and more jobs than it carries."""
         return {
             "key"         : "multi_trip",
@@ -58,7 +68,7 @@ class ScenarioTemplates:
             ),
         }
 
-    def _short_shift(self):
+    def _short_shift(self) -> dict[str, object]:
         """Two vehicles on a shift that only a balanced split of the jobs fits."""
         return {
             "key"         : "short_shift",
@@ -68,11 +78,11 @@ class ScenarioTemplates:
             "scenario"    : self._scenario(
                 [(-46.660, -23.550, 5), (-46.620, -23.545, 5)],
                 [(-46.700, -23.560, 600), (-46.580, -23.540, 600), (-46.710, -23.540, 600), (-46.570, -23.555, 600), (-46.690, -23.575, 600), (-46.590, -23.530, 600), (-46.720, -23.555, 600), (-46.575, -23.565, 600), (-46.705, -23.530, 600), (-46.585, -23.550, 600)],
-                shift_seconds = 8400,
+                shift_seconds = self.config.short_shift_seconds,
             ),
         }
 
-    def _idle_van(self):
+    def _idle_van(self) -> dict[str, object]:
         """A first job closer in a straight line to a van that is better left idle."""
         return {
             "key"         : "idle_van",
@@ -85,7 +95,7 @@ class ScenarioTemplates:
             ),
         }
 
-    def _out_of_reach(self):
+    def _out_of_reach(self) -> dict[str, object]:
         """One job too far to reach within a short shift."""
         return {
             "key"         : "out_of_reach",
@@ -95,14 +105,31 @@ class ScenarioTemplates:
             "scenario"    : self._scenario(
                 [(-46.650, -23.540, 4), (-46.620, -23.560, 4)],
                 [(-46.660, -23.535, 300), (-46.880, -23.190, 300), (-46.615, -23.565, 300), (-46.645, -23.550, 300)],
-                shift_seconds = 5400,
+                shift_seconds = self.config.out_of_reach_shift_seconds,
             ),
         }
 
-    def blank(self):
+    def blank(self) -> dict[str, object]:
         """Return an empty scenario with its depot at the area centre, the console's shift and its depot service time."""
         return self._scenario([], [], depot=self.center)
 
-    def catalog(self):
+    def _scenario(
+        self,
+        vehicles      : Sequence[tuple[float, float, int]],
+        jobs          : Sequence[tuple[float, float, int]],
+        shift_seconds : int | None = None,
+        depot         : Sequence[float] | None = None,
+    ) -> dict[str, object]:
+        """Return an assignment-scenario-v1 dict from (lon, lat, capacity) vehicles and (lon, lat, service) jobs, ids following list order."""
+        return {
+            "schema"        : self.config.schema,
+            "depot"         : list(depot) if depot is not None else list(self.config.default_depot),
+            "vehicles"      : [{"id": index, "start": [lon, lat], "capacity": capacity} for index, (lon, lat, capacity) in enumerate(vehicles)],
+            "jobs"          : [{"id": index, "location": [lon, lat], "service": service} for index, (lon, lat, service) in enumerate(jobs)],
+            "shift_seconds" : int(shift_seconds or self.shift_seconds),
+            "depot_service" : self.depot_service,
+        }
+
+    def catalog(self) -> list[dict[str, object]]:
         """Return the five templates in display order."""
         return [self._two_neighbourhoods(), self._multi_trip(), self._short_shift(), self._idle_van(), self._out_of_reach()]
