@@ -1,5 +1,3 @@
-"""Tests of the Lab templates and the Lab backend: every template is a valid assignment-v1 scenario inside the Sao Paulo area, every agent can play it, and sampling by seed matches the episode sampler."""
-
 import pytest
 
 from configuration      import Config
@@ -14,7 +12,6 @@ LAT_BOUNDS = (-24.2, -23.0)
 
 
 def catalog():
-    """Returns the templates under the default env section."""
     return ScenarioTemplates(Config().env).catalog()
 
 

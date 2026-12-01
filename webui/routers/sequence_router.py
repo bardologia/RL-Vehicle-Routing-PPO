@@ -7,9 +7,26 @@ sequence's live execution state to its definition.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from routers.dispatch import HttpExchange, RouteTable, SubRouter
 from sequence_runner  import SequenceRunner
 from sequence_store   import SequenceStore
+
+
+@dataclass(frozen=True)
+class SequenceRouteConfig:
+    """Lifecycle status guards and HTTP status codes for sequence routes.
+
+    Attributes:
+        active_statuses    : Execution statuses that block deleting a sequence.
+        bad_request_status : HTTP status for invalid deletion requests.
+        not_found_status   : HTTP status for unknown sequence identifiers.
+    """
+
+    active_statuses    : tuple[str, ...] = ("running", "held")
+    bad_request_status : int             = 400
+    not_found_status   : int             = 404
 
 
 class SequenceRouter(SubRouter):
@@ -18,12 +35,14 @@ class SequenceRouter(SubRouter):
     Attributes:
         sequences : Store holding the sequence definitions.
         runner    : Runner advancing started sequences over the process manager.
+        config    : SequenceRouteConfig holding active statuses and HTTP error codes.
     """
 
-    def __init__(self, sequences: SequenceStore, runner: SequenceRunner) -> None:
+    def __init__(self, sequences: SequenceStore, runner: SequenceRunner, config: SequenceRouteConfig | None = None) -> None:
         """Stores the sequence store and runner, then declares the routes."""
         self.sequences = sequences
         self.runner    = runner
+        self.config    = config or SequenceRouteConfig()
 
         super().__init__(("/api/sequences",))
 
@@ -56,7 +75,7 @@ class SequenceRouter(SubRouter):
         """Answers with one sequence's definition and live state, or 404 when unknown."""
         entry = self.sequences.get(sequence_id)
         if entry is None:
-            exchange.send_json({"error": "sequence not found"}, 404)
+            exchange.send_json({"error": "sequence not found"}, self.config.not_found_status)
             return
 
         exchange.send_json({"ok": True, "entry": entry, "state": self.runner.state(sequence_id)})
@@ -72,8 +91,8 @@ class SequenceRouter(SubRouter):
     def remove(self, exchange: HttpExchange, sequence_id: str) -> None:
         """Deletes one sequence, refusing while it is still running or held."""
         state = self.runner.state(sequence_id)
-        if state is not None and state["status"] in ("running", "held"):
-            exchange.send_json({"ok": False, "error": "stop the sequence before deleting it"}, 400)
+        if state is not None and state["status"] in self.config.active_statuses:
+            exchange.send_json({"ok": False, "error": "stop the sequence before deleting it"}, self.config.bad_request_status)
             return
 
         exchange.send_result(self.sequences.delete(sequence_id))

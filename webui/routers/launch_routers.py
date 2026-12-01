@@ -9,6 +9,9 @@ importable config templates and the recorded settings of finished runs.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
+from dataclasses     import dataclass
+from http.server     import BaseHTTPRequestHandler
 
 from config_registry        import ConfigRegistry
 from config_template_store  import ConfigTemplateStore
@@ -24,6 +27,59 @@ from script_config_resolver import ScriptConfigResolver
 from stream_hub             import StreamChannel, StreamHub
 
 
+@dataclass(frozen=True)
+class ProjectMetadata:
+    """Static project card metadata served by the catalog router.
+
+    Attributes:
+        name        : Repository display name.
+        tagline     : Short console subtitle.
+        description : Summary of the routing PPO problem and reference agents.
+        pipelines   : Ordered pipeline labels displayed on the project card.
+    """
+
+    name        : str             = "RL-Vehicle-Routing-PPO"
+    tagline     : str             = "Routing policy control console"
+    description : str             = "A graph policy trained with PPO assigns retrieval jobs one at a time to a vehicle whose route VROOM re-solves, minimising total route hours, and is judged against random, nearest, greedy insertion and the joint VROOM plan."
+    pipelines   : tuple[str, ...] = ("Training", "Evaluation", "Inference")
+
+
+@dataclass(frozen=True)
+class LaunchHttpConfig:
+    """HTTP status codes shared across launch and store routers.
+
+    Attributes:
+        ok_status          : HTTP status code for successful responses.
+        bad_request_status : HTTP status code for malformed request payloads.
+        not_found_status   : HTTP status code for unknown scripts, channels or saved runs.
+    """
+
+    ok_status          : int = 200
+    bad_request_status : int = 400
+    not_found_status   : int = 404
+
+
+@dataclass(frozen=True)
+class StreamConfig:
+    """Server-sent-events keepalive interval, headers and framing settings.
+
+    Attributes:
+        keepalive_s     : Seconds of channel silence between SSE keepalive comments.
+        content_type    : MIME type for SSE responses.
+        cache_control   : Cache-Control header disabling SSE buffering.
+        connection      : Connection header for persistent SSE streams.
+        keepalive_frame : Raw bytes written for each SSE keepalive comment.
+        encoding        : Character encoding for SSE data frames.
+    """
+
+    keepalive_s     : float = 15.0
+    content_type    : str   = "text/event-stream"
+    cache_control   : str   = "no-cache"
+    connection      : str   = "keep-alive"
+    keepalive_frame : bytes = b": keepalive\n\n"
+    encoding        : str   = "utf-8"
+
+
 class CatalogRouter(SubRouter):
     """Serves the project card, the entry-point catalog and each entry's config layout.
 
@@ -34,16 +90,21 @@ class CatalogRouter(SubRouter):
         layout   : Layout builder turning config leaves into console panels.
         registry : Config registry describing every field.
         launcher : Run launcher providing the preferred interpreter per entry.
+        metadata : ProjectMetadata holding static project card fields.
+        http     : LaunchHttpConfig holding HTTP error status codes.
     """
 
-    PROJECT = {
-        "name"        : "RL-Vehicle-Routing-PPO",
-        "tagline"     : "Routing policy control console",
-        "description" : "A graph policy trained with PPO assigns retrieval jobs one at a time to a vehicle whose route VROOM re-solves, minimising total route hours, and is judged against random, nearest, greedy insertion and the joint VROOM plan.",
-        "pipelines"   : ["Training", "Evaluation", "Inference"],
-    }
-
-    def __init__(self, paths: ProjectPaths, catalog: ScriptCatalog, resolver: ScriptConfigResolver, layout: LaunchLayout, registry: ConfigRegistry, launcher: RunLauncher) -> None:
+    def __init__(
+        self,
+        paths    : ProjectPaths,
+        catalog  : ScriptCatalog,
+        resolver : ScriptConfigResolver,
+        layout   : LaunchLayout,
+        registry : ConfigRegistry,
+        launcher : RunLauncher,
+        metadata : ProjectMetadata | None = None,
+        http     : LaunchHttpConfig | None = None,
+    ) -> None:
         """Stores the catalog collaborators and declares the routes."""
         self.paths    = paths
         self.catalog  = catalog
@@ -51,6 +112,8 @@ class CatalogRouter(SubRouter):
         self.layout   = layout
         self.registry = registry
         self.launcher = launcher
+        self.metadata = metadata or ProjectMetadata()
+        self.http     = http or LaunchHttpConfig()
 
         super().__init__(("/api/project", "/api/scripts"))
 
@@ -66,12 +129,15 @@ class CatalogRouter(SubRouter):
         interpreters = self.paths.discover_interpreters()
 
         exchange.send_json({
-            **self.PROJECT,
+            "name"         : self.metadata.name,
+            "tagline"      : self.metadata.tagline,
+            "description"  : self.metadata.description,
+            "pipelines"    : list(self.metadata.pipelines),
             "repo_root"    : str(self.paths.repo_root),
             "roots"        : {"runs": str(self.paths.runs_dir)},
             "interpreters" : interpreters,
             "preferred"    : self.paths.preferred_interpreter(interpreters),
-            "counts"       : {"scripts": len(self.catalog.list_scripts()), "pipelines": len(self.PROJECT["pipelines"])},
+            "counts"       : {"scripts": len(self.catalog.list_scripts()), "pipelines": len(self.metadata.pipelines)},
         })
 
     def scripts(self, exchange: HttpExchange) -> None:
@@ -89,7 +155,7 @@ class CatalogRouter(SubRouter):
             None. Answers 404 for an unknown entry point and a failed result when the layout cannot be built from the resolved leaves.
         """
         if not self.paths.has_script(key):
-            exchange.send_json({"error": f"unknown script '{key}'"}, 404)
+            exchange.send_json({"error": f"unknown script '{key}'"}, self.http.not_found_status)
             return
 
         result = self.resolver.resolve(key, self.launcher.preferred_interpreter(key))
@@ -104,7 +170,7 @@ class CatalogRouter(SubRouter):
     def script_detail(self, exchange: HttpExchange, key: str) -> None:
         """Answers with one entry point's metadata and source, or 404 when unknown."""
         if not self.paths.has_script(key):
-            exchange.send_json({"error": f"unknown script '{key}'"}, 404)
+            exchange.send_json({"error": f"unknown script '{key}'"}, self.http.not_found_status)
             return
 
         detail = self.catalog.get_script(key)
@@ -149,20 +215,30 @@ class JobRouter(SubRouter):
     subscribing and unsubscribing streams through the channel's POST routes.
 
     Attributes:
-        paths     : Project paths used to validate entry-point keys.
-        processes : Process manager owning the jobs.
-        launcher  : Run launcher executing and queueing runs.
-        hub       : Stream hub multiplexing job streams onto page channels.
+        paths        : Project paths used to validate entry-point keys.
+        processes    : Process manager owning the jobs.
+        launcher     : Run launcher executing and queueing runs.
+        hub          : Stream hub multiplexing job streams onto page channels.
+        stream_cfg   : StreamConfig holding SSE keepalive and header settings.
+        http         : LaunchHttpConfig holding HTTP status codes.
     """
 
-    KEEPALIVE_S = 15.0
-
-    def __init__(self, paths: ProjectPaths, processes: ProcessManager, launcher: RunLauncher, hub: StreamHub) -> None:
+    def __init__(
+        self,
+        paths      : ProjectPaths,
+        processes  : ProcessManager,
+        launcher   : RunLauncher,
+        hub        : StreamHub,
+        stream_cfg : StreamConfig | None = None,
+        http       : LaunchHttpConfig | None = None,
+    ) -> None:
         """Stores the process manager, launcher and stream hub, then declares the routes."""
-        self.paths     = paths
-        self.processes = processes
-        self.launcher  = launcher
-        self.hub       = hub
+        self.paths      = paths
+        self.processes  = processes
+        self.launcher   = launcher
+        self.hub        = hub
+        self.stream_cfg = stream_cfg or StreamConfig()
+        self.http       = http or LaunchHttpConfig()
 
         super().__init__(("/api/run", "/api/jobs", "/api/stream"))
 
@@ -187,7 +263,7 @@ class JobRouter(SubRouter):
         key  = body.get("script_key", "")
 
         if not self.paths.has_script(key):
-            exchange.send_json({"error": f"unknown script '{key}'"}, 404)
+            exchange.send_json({"error": f"unknown script '{key}'"}, self.http.not_found_status)
             return
 
         interpreter = body.get("interpreter") or self.launcher.preferred_interpreter(key)
@@ -198,6 +274,38 @@ class JobRouter(SubRouter):
         """Answers with the flattened transcript of one job's log."""
         exchange.send_result(self.processes.job_log(job_id))
 
+    def _open_sse_stream(self, exchange: HttpExchange) -> BaseHTTPRequestHandler:
+        """Writes the 200 SSE response headers and returns the underlying request handler."""
+        handler         = exchange.handler
+        exchange.status = self.http.ok_status
+
+        handler.send_response(self.http.ok_status)
+        handler.send_header("Content-Type",  self.stream_cfg.content_type)
+        handler.send_header("Cache-Control", self.stream_cfg.cache_control)
+        handler.send_header("Connection",    self.stream_cfg.connection)
+        handler.end_headers()
+        return handler
+
+    def _write_event(self, handler: BaseHTTPRequestHandler, event: Mapping[str, object]) -> None:
+        """Writes one event as a server-sent-events data frame and flushes it."""
+        handler.wfile.write(f"data: {json.dumps(dict(event))}\n\n".encode(self.stream_cfg.encoding))
+        handler.wfile.flush()
+
+    def _pump_channel(self, handler: BaseHTTPRequestHandler, channel: StreamChannel) -> None:
+        """Forwards the channel's events to the client until the channel closes."""
+        while True:
+            event = channel.next(self.stream_cfg.keepalive_s)
+
+            if event is None:
+                handler.wfile.write(self.stream_cfg.keepalive_frame)
+                handler.wfile.flush()
+                continue
+
+            if StreamChannel.is_close(event):
+                return
+
+            self._write_event(handler, event)
+
     def stream(self, exchange: HttpExchange) -> None:
         """Opens the page's live-output channel and pumps its events as server-sent events.
 
@@ -205,7 +313,7 @@ class JobRouter(SubRouter):
         subscribes jobs to it through the channel's POST routes. The first frame
         is a ``hello`` carrying the server's boot token, so a page that reconnects
         can tell a restarted server, whose event ids started over, from a dropped
-        connection. A keepalive comment goes out after every KEEPALIVE_S seconds
+        connection. A keepalive comment goes out after every keepalive_s seconds
         of silence. The channel is released when the client leaves, unless a
         reconnect has already replaced it.
 
@@ -216,49 +324,20 @@ class JobRouter(SubRouter):
             None. Answers 400 when the channel parameter is missing.
         """
         channel_id = exchange.text("channel")
-
         if not channel_id:
-            exchange.send_json({"ok": False, "error": "missing channel parameter"}, 400)
+            exchange.send_json({"ok": False, "error": "missing channel parameter"}, self.http.bad_request_status)
             return
 
         channel = self.hub.open(channel_id)
-        handler = exchange.handler
-
-        exchange.status = 200
-        handler.send_response(200)
-        handler.send_header("Content-Type", "text/event-stream")
-        handler.send_header("Cache-Control", "no-cache")
-        handler.send_header("Connection", "keep-alive")
-        handler.end_headers()
+        handler = self._open_sse_stream(exchange)
 
         try:
             self._write_event(handler, {"type": "hello", "channel": channel_id, "boot": self.hub.boot})
             self._pump_channel(handler, channel)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        except (BrokenPipeError, ConnectionResetError) as exc:
+            self.hub.logger.muted(f"stream channel {channel_id} closed by client: {type(exc).__name__}")
         finally:
             self.hub.release(channel)
-
-    def _pump_channel(self, handler, channel: StreamChannel) -> None:
-        """Forwards the channel's events to the client until the channel closes."""
-        while True:
-            event = channel.next(self.KEEPALIVE_S)
-
-            if event is None:
-                handler.wfile.write(b": keepalive\n\n")
-                handler.wfile.flush()
-                continue
-
-            if event is StreamChannel.CLOSE:
-                return
-
-            self._write_event(handler, event)
-
-    @staticmethod
-    def _write_event(handler, event: dict) -> None:
-        """Writes one event as a server-sent-events data frame and flushes it."""
-        handler.wfile.write(f"data: {json.dumps(event)}\n\n".encode("utf-8"))
-        handler.wfile.flush()
 
     def subscribe(self, exchange: HttpExchange, channel_id: str) -> None:
         """Attaches a job's stream to the page's channel.
@@ -281,10 +360,10 @@ class JobRouter(SubRouter):
         after        = exchange.body.get("after", -1)
 
         if not isinstance(after, int) or isinstance(after, bool):
-            exchange.send_json({"ok": False, "error": f"after must be an integer event id, got {after!r}"}, 400)
+            exchange.send_json({"ok": False, "error": f"after must be an integer event id, got {after!r}"}, self.http.bad_request_status)
             return
 
-        exchange.send_result(self.hub.subscribe(channel_id, self.processes, job_id, unit, after), 404)
+        exchange.send_result(self.hub.subscribe(channel_id, self.processes, job_id, unit, after), self.http.not_found_status)
 
     def unsubscribe(self, exchange: HttpExchange, channel_id: str) -> None:
         """Detaches a job's stream from the page's channel; 400 for a malformed body, 404 for an unknown channel."""
@@ -293,7 +372,7 @@ class JobRouter(SubRouter):
             return
 
         job_id, unit = request
-        exchange.send_result(self.hub.unsubscribe(channel_id, job_id, unit), 404)
+        exchange.send_result(self.hub.unsubscribe(channel_id, job_id, unit), self.http.not_found_status)
 
     def _channel_request(self, exchange: HttpExchange) -> tuple[str, int | None] | None:
         """Returns the job id and optional unit index of a channel request, or None after answering 400."""
@@ -301,11 +380,11 @@ class JobRouter(SubRouter):
         unit   = exchange.body.get("unit")
 
         if not isinstance(job_id, str) or not job_id:
-            exchange.send_json({"ok": False, "error": "job_id must be a non-empty string"}, 400)
+            exchange.send_json({"ok": False, "error": "job_id must be a non-empty string"}, self.http.bad_request_status)
             return None
 
         if unit is not None and (not isinstance(unit, int) or isinstance(unit, bool)):
-            exchange.send_json({"ok": False, "error": f"unit must be an integer index or null, got {unit!r}"}, 400)
+            exchange.send_json({"ok": False, "error": f"unit must be an integer index or null, got {unit!r}"}, self.http.bad_request_status)
             return None
 
         return job_id, unit
@@ -322,13 +401,15 @@ class SavedRunRouter(SubRouter):
         paths      : Project paths used to validate entry-point keys.
         saved_runs : Store holding the saved run definitions.
         launcher   : Run launcher validating interpreters and executing relaunches.
+        http       : LaunchHttpConfig holding HTTP error status codes.
     """
 
-    def __init__(self, paths: ProjectPaths, saved_runs: SavedRunStore, launcher: RunLauncher) -> None:
+    def __init__(self, paths: ProjectPaths, saved_runs: SavedRunStore, launcher: RunLauncher, http: LaunchHttpConfig | None = None) -> None:
         """Stores the saved-run store and launcher, then declares the routes."""
         self.paths      = paths
         self.saved_runs = saved_runs
         self.launcher   = launcher
+        self.http       = http or LaunchHttpConfig()
 
         super().__init__(("/api/saved-runs",))
 
@@ -354,7 +435,7 @@ class SavedRunRouter(SubRouter):
 
         error = self.launcher.interpreter_error(interpreter)
         if error:
-            exchange.send_json({"ok": False, "error": error}, 400)
+            exchange.send_json({"ok": False, "error": error}, self.http.bad_request_status)
             return
 
         exchange.send_result(self.saved_runs.save({**body, "interpreter": interpreter}))
@@ -363,12 +444,12 @@ class SavedRunRouter(SubRouter):
         """Relaunches a saved run, optionally through the queue; 404 when the entry is unknown or names a removed entry point."""
         entry = self.saved_runs.get(saved_id)
         if entry is None:
-            exchange.send_json({"ok": False, "error": "saved run not found"}, 404)
+            exchange.send_json({"ok": False, "error": "saved run not found"}, self.http.not_found_status)
             return
 
         missing = [key for key in (entry["script"], entry["follow_up"]) if key and not self.paths.has_script(key)]
         if missing:
-            exchange.send_json({"ok": False, "error": f"saved run points at removed entry point(s): {', '.join(missing)}"}, 404)
+            exchange.send_json({"ok": False, "error": f"saved run points at removed entry point(s): {', '.join(missing)}"}, self.http.not_found_status)
             return
 
         result = self.launcher.execute(entry["script"], entry["interpreter"], entry["overrides"], entry["follow_up"], entry["detach"], bool(exchange.body.get("queue")))

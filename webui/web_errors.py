@@ -9,7 +9,8 @@ class ApiError(Exception):
         message : Text sent as the `error` field of the JSON body.
     """
 
-    def __init__(self, status, message):
+    def __init__(self, status: int, message: str) -> None:
+        """Stores the HTTP status code and error message."""
         super().__init__(message)
         self.status  = status
         self.message = message

@@ -7,8 +7,10 @@ runs the threaded HTTP server together with the background monitors.
 from __future__ import annotations
 
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib     import Path
+from collections.abc import Sequence
+from dataclasses     import dataclass
+from http.server     import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib         import Path
 
 from building_tiles         import BuildingTiles
 from checkpoint_catalog     import CheckpointCatalog
@@ -48,18 +50,44 @@ from routers.static_router    import StaticRouter
 from routers.system_router    import SystemRouter
 
 
+@dataclass(frozen=True)
+class ServerConfig:
+    """Default bind settings, HTTP protocol parameters and banner labels for the console server.
+
+    Attributes:
+        default_host        : Default interface the HTTP server binds to.
+        default_port        : Default TCP port the HTTP server binds to.
+        request_queue_size  : Socket listen backlog for the threaded HTTP server.
+        daemon_threads      : Whether worker handler threads are daemonised.
+        allow_reuse_address : Whether SO_REUSEADDR is enabled on the listening socket.
+        protocol_version    : HTTP protocol version announced by the handler.
+        http_thread_name    : Thread name assigned to the HTTP server loop.
+        banner_title        : Title printed in the startup banner.
+    """
+
+    default_host        : str  = "127.0.0.1"
+    default_port        : int  = 8766
+    request_queue_size  : int  = 64
+    daemon_threads      : bool = True
+    allow_reuse_address : bool = True
+    protocol_version    : str  = "HTTP/1.1"
+    http_thread_name    : str  = "HttpServer"
+    banner_title        : str  = "Routing console"
+
+
 class _Server(ThreadingHTTPServer):
     """Threading HTTP server carrying the request router on the server object."""
 
-    request_queue_size  = 64
-    daemon_threads      = True
-    allow_reuse_address = True
+    request_queue_size  = ServerConfig.request_queue_size
+    daemon_threads      = ServerConfig.daemon_threads
+    allow_reuse_address = ServerConfig.allow_reuse_address
+    router              : RequestRouter
 
 
 class _Handler(BaseHTTPRequestHandler):
     """HTTP/1.1 request handler that delegates every method to the router."""
 
-    protocol_version = "HTTP/1.1"
+    protocol_version = ServerConfig.protocol_version
 
     def do_GET(self) -> None:
         """Routes a GET request through the server's request router."""
@@ -77,7 +105,7 @@ class _Handler(BaseHTTPRequestHandler):
         """Routes a DELETE request through the server's request router."""
         self.server.router.route(self)
 
-    def log_message(self, fmt: str, *args) -> None:
+    def log_message(self, fmt: str, *args: object) -> None:
         """Suppresses the default per-request access logging."""
         return
 
@@ -86,14 +114,22 @@ class WebUIServer:
     """Builds and runs the routing console: components, routes and background loops.
 
     Attributes:
-        host   : Interface the HTTP server binds to.
-        port   : TCP port the HTTP server binds to.
-        logger : Console logger shared by every component.
-        paths  : Project path resolver rooted at the repository.
-        router : Request router holding the sub-routers.
+        host          : Interface the HTTP server binds to.
+        port          : TCP port the HTTP server binds to.
+        server_config : ServerConfig holding bind and HTTP server parameters.
+        logger        : Console logger shared by every component.
+        paths         : Project path resolver rooted at the repository.
+        router        : Request router holding the sub-routers.
     """
 
-    def __init__(self, host: str = "127.0.0.1", port: int = 8766, root: Path | None = None, overpass_endpoints: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        host               : str = ServerConfig.default_host,
+        port               : int = ServerConfig.default_port,
+        root               : Path | None = None,
+        overpass_endpoints : Sequence[str] | None = None,
+        server_config      : ServerConfig | None = None,
+    ) -> None:
         """Constructs every console component and assembles the request router.
 
         Args:
@@ -101,12 +137,20 @@ class WebUIServer:
             port               : TCP port to bind the HTTP server to.
             root               : Root the console operates on; the repository holding this file when None.
             overpass_endpoints : Overpass interpreter URLs for building data, the built-in list when None.
+            server_config      : Optional ServerConfig holding server thread and banner labels.
         """
-        self.host   = host
-        self.port   = port
-        self.logger = WebLogger()
-        self.paths  = ProjectPaths(root)
+        self.server_config = server_config or ServerConfig()
+        self.host          = host
+        self.port          = port
+        self.logger        = WebLogger()
+        self.paths         = ProjectPaths(root)
 
+        self._build_ops_services()
+        self._build_analysis_services(overpass_endpoints)
+        self.router = self._build_router()
+
+    def _build_ops_services(self) -> None:
+        """Instantiates the launch, process, monitoring, telemetry and sequence services."""
         self.resolver    = ScriptConfigResolver(self.paths)
         self.catalog     = ScriptCatalog(self.paths, self.resolver)
         self.layout      = LaunchLayout()
@@ -129,6 +173,8 @@ class WebUIServer:
         self.sequences   = SequenceStore(self.paths, self.logger, self.decisions)
         self.sequencer   = SequenceRunner(self.sequences, self.processes, self.launcher, self.logger)
 
+    def _build_analysis_services(self, overpass_endpoints: Sequence[str] | None) -> None:
+        """Instantiates the run browser, checkpoint catalog, findings, episode, scenario and tile services."""
         self.config      = Config()
         self.run_layout  = RunLayout(self.paths)
         self.checkpoints = CheckpointCatalog(self.run_layout)
@@ -140,7 +186,9 @@ class WebUIServer:
         self.scenarios   = ScenarioStore(self.paths.scenarios_dir)
         self.buildings   = BuildingTiles(self.paths.buildings_dir, overpass_endpoints)
 
-        self.router = RequestRouter(self.logger, [
+    def _build_router(self) -> RequestRouter:
+        """Assembles the top-level RequestRouter from every console sub-router."""
+        return RequestRouter(self.logger, [
             StaticRouter(self.paths),
             HealthRouter(self.lab),
             RunRouter(self.runs, self.checkpoints, self.findings),
@@ -161,7 +209,7 @@ class WebUIServer:
         """Prints the startup banner with the URL, root, script count and interpreter."""
         interpreters = self.paths.discover_interpreters()
 
-        self.logger.banner("Routing console", [
+        self.logger.banner(self.server_config.banner_title, [
             f"URL          http://{self.host}:{self.port}",
             f"repo root    {self.paths.repo_root}",
             f"runs root    {self.paths.runs_dir}",
@@ -187,7 +235,7 @@ class WebUIServer:
         self.energy.start()
         self.sequencer.start()
 
-        worker = threading.Thread(target=server.serve_forever, name="HttpServer", daemon=True)
+        worker = threading.Thread(target=server.serve_forever, name=self.server_config.http_thread_name, daemon=True)
         worker.start()
 
         try:

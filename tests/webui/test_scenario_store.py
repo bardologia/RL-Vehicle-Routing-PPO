@@ -1,5 +1,3 @@
-"""Tests of the saved Lab scenarios: the round trip through the store, replacement, and the refusals of bad names, bad scenarios and unknown names."""
-
 import pytest
 
 from scenario_store import ScenarioStore
@@ -8,7 +6,6 @@ from tests.conftest import make_scenario
 
 
 def body(num_jobs=3):
-    """Returns a request body holding an assignment-v1 scenario."""
     return {"scenario": make_scenario(num_jobs=num_jobs, num_vehicles=2).to_dict()}
 
 
@@ -42,7 +39,7 @@ def test_bad_names_and_scenarios_answer_400(paths):
             store.put(name, body())
         assert raised.value.status == 400
 
-    renumbered = body()
+    renumbered                              = body()
     renumbered["scenario"]["jobs"][0]["id"] = 9
 
     for broken in ({}, {"scenario": {**body()["scenario"], "schema": "dynamic-v0"}}, {"scenario": {**body()["scenario"], "depot": None}}, renumbered):

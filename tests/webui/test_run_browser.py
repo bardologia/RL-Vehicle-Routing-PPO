@@ -1,5 +1,3 @@
-"""Tests of the run browser over a run evaluated by the real pipeline: the run list with its progress and report KPIs, the run detail, the report as written, the schema refusal, and the fixed training-health charts."""
-
 import json
 
 import pytest
@@ -17,7 +15,6 @@ UPDATE_LINES = (
 
 
 def browser(paths):
-    """Returns a run browser over the temporary runs directory with a real checkpoint catalog."""
     layout = RunLayout(paths)
     return RunBrowser(paths, layout, CheckpointCatalog(layout))
 
@@ -89,7 +86,7 @@ def test_health_returns_the_fixed_charts_with_missing_tags_empty(paths, evaluate
 
     charts = {chart["key"]: chart for chart in runs.health("run_a")["charts"]}
 
-    assert list(charts) == [chart["key"] for chart in RunBrowser.HEALTH]
+    assert list(charts) == [chart.key for chart in runs.charts.charts]
     assert charts["return"]["series"] == [{"label": "return", "tag": "rollout/return", "steps": [0, 1], "values": [-6.0, -5.5]}]
     assert [series["label"] for series in charts["seconds"]["series"]] == ["update"]
     assert charts["entropy"]["series"] == []
