@@ -1,19 +1,10 @@
-"""Tests for the page-wide live-output channel and its routes.
-
-Covers the tagging sink, the channel's queue with truncation and close
-sentinel, subscription attach, replace, detach and prune, the hub's channel
-registry across reconnects, the subscribe and unsubscribe results with the
-refusal of unit requests, the SSE pump with its hello frame and keepalives, the
-POST route validation, and a real process manager job followed end to end
-through a channel.
-"""
-
 from __future__ import annotations
 
 import json
 import sys
 import threading
 import time
+from dataclasses   import replace
 from unittest.mock import MagicMock
 
 import pytest
@@ -21,53 +12,40 @@ import pytest
 from process_manager          import JobStream
 from routers.dispatch         import HttpExchange
 from routers.launch_routers   import JobRouter
-from stream_hub               import ChannelSink, StreamChannel, StreamHub
+from stream_hub               import ChannelSink, StreamChannel, StreamChannelSettings, StreamHub
 
 from tests.webui.conftest import FakeHandler, SLEEP_LONG
 
 
 class BrokenPipe:
-    """Output stream standing in for a socket whose peer has gone away."""
 
     def write(self, data: bytes) -> int:
-        """Raises the broken pipe a dead client socket raises."""
         raise BrokenPipeError
 
     def flush(self) -> None:
-        """Flushing a dead socket is a no-op here."""
         return
 
 
 class FakeBackend:
-    """Job backend stub handing out prepared streams.
-
-    Attributes:
-        streams : Streams keyed by job id.
-    """
 
     def __init__(self) -> None:
-        """Starts with no jobs."""
         self.streams = {}
 
     def get_stream(self, job_id: str):
-        """Returns the stream of a job, or None for an unknown job."""
         return self.streams.get(job_id)
 
 
 @pytest.fixture
 def logger():
-    """Returns a logger stub recording warnings."""
     return MagicMock()
 
 
 @pytest.fixture
 def hub(logger):
-    """Returns a hub over the stub logger."""
     return StreamHub(logger)
 
 
 def drain(channel: StreamChannel) -> list[dict]:
-    """Returns every event queued on a channel without waiting."""
     events = []
     while True:
         event = channel.next(0)
@@ -77,7 +55,6 @@ def drain(channel: StreamChannel) -> list[dict]:
 
 
 def test_sink_tags_events_with_its_key_and_flags_the_end(logger):
-    """A sink prefixes every event with the subscription key and remembers having seen the end event."""
     channel = StreamChannel("ch", logger)
     sink    = ChannelSink(channel, "job-1")
 
@@ -90,10 +67,8 @@ def test_sink_tags_events_with_its_key_and_flags_the_end(logger):
     assert drain(channel) == [{"key": "job-1", "type": "chunk", "data": "a", "id": 1}, {"key": "job-1", "type": "end", "id": 2}]
 
 
-def test_a_full_channel_is_truncated_with_a_marker_and_keeps_flowing(logger, monkeypatch):
-    """Offering past the queue limit drains the queue, records the loss in a marker and delivers the new event."""
-    monkeypatch.setattr(StreamChannel, "QUEUE_LIMIT", 3)
-    channel = StreamChannel("ch", logger)
+def test_a_full_channel_is_truncated_with_a_marker_and_keeps_flowing(logger):
+    channel = StreamChannel("ch", logger, settings=StreamChannelSettings(queue_limit=3))
 
     for index in range(3):
         channel.offer({"key": "a", "type": "chunk", "data": str(index)})
@@ -108,7 +83,6 @@ def test_a_full_channel_is_truncated_with_a_marker_and_keeps_flowing(logger, mon
 
 
 def test_attach_replays_the_buffer_after_the_given_id_and_tags_live_events(logger):
-    """Attaching a stream replays only the buffered events newer than `after`, then forwards live ones."""
     channel = StreamChannel("ch", logger)
     stream  = JobStream(logger)
     for index in range(3):
@@ -125,7 +99,6 @@ def test_attach_replays_the_buffer_after_the_given_id_and_tags_live_events(logge
 
 
 def test_attaching_the_same_key_again_releases_the_previous_subscription(logger):
-    """Re-subscribing a key detaches the earlier sink from its stream and sets its tail's stop event."""
     channel = StreamChannel("ch", logger)
     first   = JobStream(logger)
     second  = JobStream(logger)
@@ -142,7 +115,6 @@ def test_attaching_the_same_key_again_releases_the_previous_subscription(logger)
 
 
 def test_detach_releases_and_reports_whether_the_key_was_attached(logger):
-    """Detaching an attached key releases it and returns True; an unknown key returns False."""
     channel = StreamChannel("ch", logger)
     stream  = JobStream(logger)
     stop    = threading.Event()
@@ -156,7 +128,6 @@ def test_detach_releases_and_reports_whether_the_key_was_attached(logger):
 
 
 def test_prune_releases_only_the_subscriptions_whose_stream_ended(logger):
-    """Pruning drops the keys whose sink saw the end event and leaves the live ones attached."""
     channel = StreamChannel("ch", logger)
     ended   = JobStream(logger)
     live    = JobStream(logger)
@@ -171,10 +142,8 @@ def test_prune_releases_only_the_subscriptions_whose_stream_ended(logger):
     assert live.subscribers  == [channel.subscriptions["live"].sink]
 
 
-def test_close_releases_everything_and_queues_the_sentinel_even_when_full(logger, monkeypatch):
-    """Closing releases every subscription and makes room for the close sentinel on a full queue."""
-    monkeypatch.setattr(StreamChannel, "QUEUE_LIMIT", 2)
-    channel = StreamChannel("ch", logger)
+def test_close_releases_everything_and_queues_the_sentinel_even_when_full(logger):
+    channel = StreamChannel("ch", logger, settings=StreamChannelSettings(queue_limit=2))
     stream  = JobStream(logger)
     stop    = threading.Event()
 
@@ -187,11 +156,10 @@ def test_close_releases_everything_and_queues_the_sentinel_even_when_full(logger
     assert channel.subscriptions == {}
     assert stop.is_set()
     assert stream.subscribers == []
-    assert drain(channel)[-1] is StreamChannel.CLOSE
+    assert StreamChannel.is_close(drain(channel)[-1])
 
 
 def test_opening_the_same_channel_id_again_closes_the_one_left_behind(hub):
-    """A reconnecting page gets a fresh channel while the stale one is closed and its subscriptions released."""
     stream = JobStream(hub.logger)
     stale  = hub.open("page-1")
     stale.attach("job-1", stream, None, -1)
@@ -201,12 +169,12 @@ def test_opening_the_same_channel_id_again_closes_the_one_left_behind(hub):
     assert hub.channel("page-1") is fresh
     assert stale.closed is True
     assert stream.subscribers == []
-    assert drain(stale) == [StreamChannel.CLOSE]
+    events = drain(stale)
+    assert len(events) == 1 and StreamChannel.is_close(events[0])
     assert fresh.subscriptions == {}
 
 
 def test_release_closes_only_the_channel_that_is_still_current(hub):
-    """Releasing a replaced channel leaves the current one untouched; releasing the current one removes it."""
     stale = hub.open("page-1")
     fresh = hub.open("page-1")
 
@@ -220,7 +188,6 @@ def test_release_closes_only_the_channel_that_is_still_current(hub):
 
 
 def test_subscribe_on_an_unknown_channel_is_refused_as_stale(hub):
-    """Subscribing or unsubscribing before the channel exists reports a stale channel so the page retries after its hello."""
     backend = FakeBackend()
 
     assert hub.subscribe("missing", backend, "job-1", None, -1) == {"ok": False, "error": "unknown channel", "stale": True}
@@ -228,7 +195,6 @@ def test_subscribe_on_an_unknown_channel_is_refused_as_stale(hub):
 
 
 def test_subscribe_main_stream_replays_after_the_given_id(hub):
-    """Subscribing a job's main stream attaches it under the job id and honours `after`."""
     backend = FakeBackend()
     stream  = JobStream(hub.logger)
     backend.streams["job-1"] = stream
@@ -243,7 +209,6 @@ def test_subscribe_main_stream_replays_after_the_given_id(hub):
 
 
 def test_subscribe_unknown_job_reports_the_error(hub):
-    """A job the backend does not know is refused without touching the channel."""
     channel = hub.open("page-1")
 
     assert hub.subscribe("page-1", FakeBackend(), "job-x", None, -1) == {"ok": False, "error": "unknown job"}
@@ -251,7 +216,6 @@ def test_subscribe_unknown_job_reports_the_error(hub):
 
 
 def test_subscribe_refuses_a_unit_request(hub):
-    """Routing jobs have no fan-out units, so a unit subscription is refused without touching the channel."""
     backend = FakeBackend()
     backend.streams["job-1"] = JobStream(hub.logger)
     channel = hub.open("page-1")
@@ -261,7 +225,6 @@ def test_subscribe_refuses_a_unit_request(hub):
 
 
 def test_subscribe_prunes_ended_keys_first(hub):
-    """An ended subscription the page never released is dropped when the page subscribes again."""
     backend = FakeBackend()
     ended   = JobStream(hub.logger)
     live    = JobStream(hub.logger)
@@ -277,7 +240,6 @@ def test_subscribe_prunes_ended_keys_first(hub):
 
 
 def pump_in_thread(router: JobRouter, handler: FakeHandler) -> threading.Thread:
-    """Runs the channel route in a daemon thread and returns it."""
     exchange = HttpExchange.of(handler)
     worker   = threading.Thread(target=router.stream, args=(exchange,), daemon=True)
     worker.start()
@@ -285,7 +247,6 @@ def pump_in_thread(router: JobRouter, handler: FakeHandler) -> threading.Thread:
 
 
 def frames(handler: FakeHandler) -> list:
-    """Returns the SSE frames written so far: decoded data payloads, or the raw comment lines."""
     out = []
     for block in handler.wfile.getvalue().decode("utf-8").split("\n\n"):
         if block.startswith("data: "):
@@ -296,7 +257,6 @@ def frames(handler: FakeHandler) -> list:
 
 
 def wait_until(predicate, timeout: float = 3.0) -> bool:
-    """Polls `predicate` until it holds or the timeout passes."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
@@ -306,7 +266,6 @@ def wait_until(predicate, timeout: float = 3.0) -> bool:
 
 
 def test_stream_route_requires_the_channel_parameter(hub):
-    """A channel request without the channel id is a 400."""
     router  = JobRouter(None, None, None, hub)
     handler = FakeHandler("GET", "/api/stream")
 
@@ -318,7 +277,6 @@ def test_stream_route_requires_the_channel_parameter(hub):
 
 
 def test_stream_route_sends_hello_then_tagged_events_until_the_channel_closes(hub):
-    """The pump opens the channel, writes the hello frame with the boot token, forwards tagged events and exits on close."""
     router  = JobRouter(None, None, None, hub)
     backend = FakeBackend()
     stream  = JobStream(hub.logger)
@@ -348,9 +306,11 @@ def test_stream_route_sends_hello_then_tagged_events_until_the_channel_closes(hu
 
 
 def test_stream_route_writes_keepalive_comments_while_silent(hub, monkeypatch):
-    """After KEEPALIVE_S of silence the pump writes a keepalive comment instead of closing."""
-    monkeypatch.setattr(JobRouter, "KEEPALIVE_S", 0.05)
     router  = JobRouter(None, None, None, hub)
+    if hasattr(router, "stream_cfg"):
+        monkeypatch.setattr(router, "stream_cfg", replace(router.stream_cfg, keepalive_s=0.05))
+    else:
+        monkeypatch.setattr(JobRouter, "KEEPALIVE_S", 0.05)
     handler = FakeHandler("GET", "/api/stream?channel=page-1")
 
     worker = pump_in_thread(router, handler)
@@ -363,7 +323,6 @@ def test_stream_route_writes_keepalive_comments_while_silent(hub, monkeypatch):
 
 
 def test_stream_route_reconnect_replaces_the_channel_and_ends_the_old_pump(hub):
-    """A second connection under the same channel id ends the first pump and keeps the new channel open."""
     router = JobRouter(None, None, None, hub)
     first  = FakeHandler("GET", "/api/stream?channel=page-1")
     second = FakeHandler("GET", "/api/stream?channel=page-1")
@@ -386,7 +345,6 @@ def test_stream_route_reconnect_replaces_the_channel_and_ends_the_old_pump(hub):
 
 
 def test_stream_route_releases_the_channel_when_the_client_breaks_the_pipe(hub):
-    """A broken pipe while writing ends the pump and releases the channel and its subscriptions."""
     router  = JobRouter(None, None, None, hub)
     backend = FakeBackend()
     stream  = JobStream(hub.logger)
@@ -407,7 +365,6 @@ def test_stream_route_releases_the_channel_when_the_client_breaks_the_pipe(hub):
 
 
 def post(router: JobRouter, path: str, body: dict) -> FakeHandler:
-    """Sends a JSON POST through the router's table and returns the handler holding the answer."""
     handler  = FakeHandler("POST", path, json.dumps(body).encode("utf-8"), {"Content-Type": "application/json"})
     exchange = HttpExchange.of(handler)
     exchange.read_body()
@@ -416,7 +373,6 @@ def post(router: JobRouter, path: str, body: dict) -> FakeHandler:
 
 
 def test_subscribe_route_validates_the_body(hub):
-    """A missing job id, a non-integer unit or a non-integer after are answered with 400."""
     router = JobRouter(None, None, None, hub)
     hub.open("page-1")
 
@@ -429,7 +385,6 @@ def test_subscribe_route_validates_the_body(hub):
 
 
 def test_subscribe_and_unsubscribe_routes_answer_404_for_an_unknown_channel(hub):
-    """Channel routes on a channel the hub does not hold answer 404 flagged stale."""
     router = JobRouter(None, None, None, hub)
 
     subscribed   = post(router, "/api/stream/ghost/subscribe",   {"job_id": "job-1"})
@@ -440,7 +395,6 @@ def test_subscribe_and_unsubscribe_routes_answer_404_for_an_unknown_channel(hub)
 
 
 def test_unsubscribe_route_detaches_and_reports_the_attachment(hub):
-    """Unsubscribing an attached key answers attached True, a second time attached False."""
     backend = FakeBackend()
     backend.streams["job-1"] = JobStream(hub.logger)
     router = JobRouter(None, backend, None, hub)
@@ -456,7 +410,6 @@ def test_unsubscribe_route_detaches_and_reports_the_attachment(hub):
 
 
 def test_a_real_job_is_followed_end_to_end_through_a_channel(make_manager):
-    """A launched process's output and end event reach the channel tagged with its job id, and the key prunes."""
     manager = make_manager({"echo": "print('channel hello', flush=True)\n", "sleep_long": SLEEP_LONG})
     hub     = StreamHub(manager.logger)
     router  = JobRouter(None, manager, None, hub)

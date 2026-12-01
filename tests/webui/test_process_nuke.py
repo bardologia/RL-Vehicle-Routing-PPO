@@ -1,11 +1,3 @@
-"""Tests for the scope of the emergency stop.
-
-The nuke and the throttle act on the console's jobs, their descendants and the
-project's entry scripts only: an unrelated process of the same user, the test
-runner and its ancestors are never targets, and a nuke clears the queue,
-stops the targets and leaves the outsider running.
-"""
-
 from __future__ import annotations
 
 import os
@@ -26,13 +18,11 @@ SPAWNER = "import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c',
 
 @pytest.fixture
 def manager(make_manager):
-    """Returns a process manager with a long sleeper and a script that spawns a grandchild."""
     return make_manager({"sleep_long": SLEEP_LONG, "spawner": SPAWNER})
 
 
 @pytest.fixture
 def spawned():
-    """Yields a list of Popen handles killed and reaped at teardown."""
     procs = []
     yield procs
     for proc in procs:
@@ -41,13 +31,13 @@ def spawned():
 
 
 def _children(pid: int) -> list[int]:
-    """Returns the direct children of a pid read from /proc."""
     found = []
     for entry in os.listdir("/proc"):
         if not entry.isdigit():
             continue
         try:
-            raw = open(f"/proc/{entry}/stat").read()
+            with open(f"/proc/{entry}/stat", encoding="utf-8") as handle:
+                raw = handle.read()
         except OSError:
             continue
         if int(raw[raw.rindex(")") + 2:].split()[1]) == pid:
@@ -56,7 +46,6 @@ def _children(pid: int) -> list[int]:
 
 
 def test_an_unrelated_process_is_never_a_target(manager, spawned):
-    """A sleeping Python process of this user that is neither a job nor an entry script is not targeted."""
     outsider = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     spawned.append(outsider)
     time.sleep(0.3)
@@ -69,7 +58,6 @@ def test_an_unrelated_process_is_never_a_target(manager, spawned):
 
 
 def test_a_project_entry_script_is_a_target(manager, spawned, tmp_path):
-    """A process running a script under main/ is targeted although the console never launched it."""
     script = tmp_path / "main" / "loose_run.py"
     script.write_text(SLEEPER)
     process = subprocess.Popen([sys.executable, str(script)], start_new_session=True)
@@ -80,7 +68,6 @@ def test_a_project_entry_script_is_a_target(manager, spawned, tmp_path):
 
 
 def test_a_running_job_and_its_descendants_are_targets(manager):
-    """A console job and the grandchild it spawned are both targeted."""
     job_id = manager.launch("spawner", sys.executable)["job_id"]
     pid    = job_record(manager, job_id)["pid"]
 
@@ -95,7 +82,6 @@ def test_a_running_job_and_its_descendants_are_targets(manager):
 
 
 def test_the_nuke_stops_the_jobs_clears_the_queue_and_spares_the_outsider(manager, spawned):
-    """A nuke cancels the queued job, stops the running one and leaves an unrelated process alive."""
     outsider = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     spawned.append(outsider)
 

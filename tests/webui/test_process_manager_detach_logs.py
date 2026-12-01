@@ -1,10 +1,3 @@
-"""Tests for log tailing of detached and adopted runs and for job transcripts.
-
-Covers discovery of the redirected log file of a process that re-execs itself
-into a new session, streaming that file into the job stream, bounded catch-up
-on a pre-existing large log, the exit marker that settles a detached run, the
-transcript every attached job writes, and the job_log transcript endpoint.
-"""
 from __future__ import annotations
 
 import subprocess
@@ -14,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from process_manager import ProcessManagerSettings, log_tailer_settings
 from tests.webui.conftest import job_record
 
 DETACHER = "import os, subprocess, sys\nchild = os.path.join(os.getcwd(), 'child.py')\nlog = os.path.join(os.getcwd(), 'detached.out')\nsink = open(log, 'ab')\nproc = subprocess.Popen([sys.executable, '-u', child], stdout=sink, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)\nprint(f'detached fake as pid {proc.pid}, immune to hangup')\nprint(f'output: {log}')\n"
@@ -24,17 +18,14 @@ SLEEPER  = "import time\ntime.sleep(120)\n"
 
 @pytest.fixture
 def manager(make_manager, tmp_path):
-    """Returns a process manager whose fake_detach script spawns a detached ticking child."""
     (tmp_path / "child.py").write_text(TICKER)
-    instance                  = make_manager({"fake_detach": DETACHER})
-    instance.ORPHAN_MIN_AGE_S = 0.0
-    instance.ORPHAN_RESCAN_S  = 0.0
+    instance          = make_manager({"fake_detach": DETACHER})
+    instance.settings = ProcessManagerSettings(orphan_min_age_s=0.0, orphan_rescan_s=0.0)
     return instance
 
 
 @pytest.fixture
 def spawned():
-    """Yields a list of Popen handles killed and reaped at teardown."""
     procs = []
     yield procs
     for proc in procs:
@@ -43,7 +34,6 @@ def spawned():
 
 
 def stream_text(manager, job_id: str) -> str:
-    """Returns the concatenated chunk text buffered in the job's stream."""
     stream = manager.streams[job_id]
     with stream.lock:
         events = list(stream.buffer)
@@ -51,17 +41,6 @@ def stream_text(manager, job_id: str) -> str:
 
 
 def wait_for_text(manager, job_id: str, needle: str, timeout: float = 20.0) -> bool:
-    """Waits until `needle` appears in the job stream.
-
-    Args:
-        manager : Process manager holding the stream.
-        job_id  : Identifier of the job to watch.
-        needle  : Substring to wait for.
-        timeout : Maximum wait in seconds.
-
-    Returns:
-        True if the needle appeared before the timeout.
-    """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if needle in stream_text(manager, job_id):
@@ -71,11 +50,6 @@ def wait_for_text(manager, job_id: str, needle: str, timeout: float = 20.0) -> b
 
 
 def wait_for_log_path(manager, job_id: str, timeout: float = 20.0) -> str | None:
-    """Waits for the job record to expose the log of the detached process, past the launcher's own transcript.
-
-    Returns:
-        The log path string, or None if none appeared before the timeout.
-    """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         path = job_record(manager, job_id).get("log_path")
@@ -86,7 +60,6 @@ def wait_for_log_path(manager, job_id: str, timeout: float = 20.0) -> str | None
 
 
 def test_detached_run_streams_its_log_into_the_job_stream(manager, tmp_path):
-    """A detached run's redirected log is discovered and streamed from first to last line."""
     job_id = manager.launch("fake_detach", sys.executable, detach=True)["job_id"]
 
     assert wait_for_log_path(manager, job_id) == str(tmp_path / "detached.out")
@@ -95,7 +68,6 @@ def test_detached_run_streams_its_log_into_the_job_stream(manager, tmp_path):
 
 
 def test_detached_stream_ends_only_after_the_log_is_drained(manager):
-    """The job is only marked finished after the whole detached log has been drained."""
     job_id = manager.launch("fake_detach", sys.executable, detach=True)["job_id"]
 
     assert wait_for_log_path(manager, job_id)
@@ -111,7 +83,6 @@ def test_detached_stream_ends_only_after_the_log_is_drained(manager):
 
 
 def test_detached_run_that_dies_immediately_still_shows_its_output(manager, tmp_path):
-    """A detached child that exits at once still has its log discovered and streamed."""
     (tmp_path / "child.py").write_text(CRASHER)
 
     job_id = manager.launch("fake_detach", sys.executable, detach=True)["job_id"]
@@ -121,7 +92,6 @@ def test_detached_run_that_dies_immediately_still_shows_its_output(manager, tmp_
 
 
 def test_adopted_orphan_streams_its_redirected_log(manager, spawned, tmp_path):
-    """An adopted orphan's redirected log is recorded and streamed into the job."""
     script = tmp_path / "main" / "orphan_tick.py"
     script.write_text(TICKER)
     log = tmp_path / "orphan.out"
@@ -139,7 +109,6 @@ def test_adopted_orphan_streams_its_redirected_log(manager, spawned, tmp_path):
 
 
 def test_orphan_on_a_terminal_or_pipe_reports_no_log(manager, spawned, tmp_path):
-    """An orphan whose stdout is a pipe reports no log path."""
     script = tmp_path / "main" / "orphan_sleep.py"
     script.write_text(SLEEPER)
     proc = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, start_new_session=True)
@@ -154,15 +123,12 @@ def test_orphan_on_a_terminal_or_pipe_reports_no_log(manager, spawned, tmp_path)
 
 
 def test_catchup_on_a_large_existing_log_is_bounded(manager, spawned, tmp_path):
-    """Catch-up on a log larger than CATCHUP_MAX streams only a bounded tail plus new output."""
-    from process_manager import LogTailer
-
     script = tmp_path / "main" / "orphan_tick.py"
     script.write_text(TICKER)
     log = tmp_path / "big.out"
     log.write_bytes(b"stale\n" * 400000)
 
-    assert log.stat().st_size > 2 * LogTailer.CATCHUP_MAX
+    assert log.stat().st_size > 2 * log_tailer_settings.catchup_max
 
     with open(log, "ab") as sink:
         proc = subprocess.Popen([sys.executable, "-u", str(script)], stdout=sink, stderr=subprocess.STDOUT, start_new_session=True)
@@ -173,11 +139,10 @@ def test_catchup_on_a_large_existing_log_is_bounded(manager, spawned, tmp_path):
 
     job_id = manager.list_jobs()[0]["job_id"]
     assert wait_for_text(manager, job_id, "tick 11")
-    assert len(stream_text(manager, job_id)) < 2 * LogTailer.CATCHUP_MAX
+    assert len(stream_text(manager, job_id)) < 2 * log_tailer_settings.catchup_max
 
 
 def test_job_log_returns_the_flattened_transcript(manager, tmp_path):
-    """job_log returns the untruncated, ANSI-free transcript with its file path."""
     job_id = manager.launch("fake_detach", sys.executable, detach=True)["job_id"]
 
     assert wait_for_log_path(manager, job_id)
@@ -193,7 +158,6 @@ def test_job_log_returns_the_flattened_transcript(manager, tmp_path):
 
 
 def test_job_log_reports_when_there_is_no_file(manager, spawned, tmp_path):
-    """job_log reports unavailability with a reason when the job writes to a pipe."""
     script = tmp_path / "main" / "orphan_sleep.py"
     script.write_text(SLEEPER)
     proc = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, start_new_session=True)
@@ -210,7 +174,6 @@ def test_job_log_reports_when_there_is_no_file(manager, spawned, tmp_path):
 
 
 def test_job_log_serves_the_tail_of_a_large_file(manager, tmp_path):
-    """job_log truncates to the last LOG_VIEW_BYTES of a large file."""
     job_id = manager.launch("fake_detach", sys.executable, detach=True)["job_id"]
 
     assert wait_for_log_path(manager, job_id)
@@ -225,18 +188,16 @@ def test_job_log_serves_the_tail_of_a_large_file(manager, tmp_path):
     payload = manager.job_log(job_id)
 
     assert payload["truncated"] is True
-    assert payload["shown"] == manager.LOG_VIEW_BYTES
+    assert payload["shown"] == manager.settings.log_view_bytes
     assert "THE_LAST_MARKER" in payload["text"]
     assert "THE_TAIL_MARKER" not in payload["text"]
 
 
 def test_job_log_rejects_an_unknown_job(manager):
-    """job_log rejects an unknown job id."""
     assert manager.job_log("nope") == {"ok": False, "error": "unknown job"}
 
 
 def test_log_path_resolves_only_regular_files(manager, tmp_path):
-    """The log path resolver returns the regular file for a live pid and None once it exits."""
     log = tmp_path / "resolve.out"
 
     with open(log, "ab") as sink:
@@ -256,7 +217,6 @@ TALKER = "print('attached line one')\nprint('attached line two')\n"
 
 
 def wait_for_end(manager, job_id: str, timeout: float = 20.0) -> dict:
-    """Waits until the job leaves the running state and returns its record."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         record = job_record(manager, job_id)
@@ -267,7 +227,6 @@ def wait_for_end(manager, job_id: str, timeout: float = 20.0) -> dict:
 
 
 def test_a_detached_run_whose_marker_records_a_failure_ends_failed(manager, tmp_path):
-    """The exit marker beside the log settles a detached run that raised as failed, with its exit code."""
     (tmp_path / "child.py").write_text(MARKED)
 
     job_id = manager.launch("fake_detach", sys.executable, detach=True)["job_id"]
@@ -279,7 +238,6 @@ def test_a_detached_run_whose_marker_records_a_failure_ends_failed(manager, tmp_
 
 
 def test_a_detached_run_whose_marker_records_success_ends_finished(manager, tmp_path):
-    """A marker of 0 settles a detached run as finished with an ok verdict."""
     (tmp_path / "child.py").write_text(CLEAN)
 
     job_id = manager.launch("fake_detach", sys.executable, detach=True)["job_id"]
@@ -291,7 +249,6 @@ def test_a_detached_run_whose_marker_records_success_ends_finished(manager, tmp_
 
 
 def test_a_detached_run_without_a_marker_ends_with_an_unknown_verdict(manager):
-    """A detached run that wrote no marker is finished with an unknown verdict and no exit code."""
     job_id = manager.launch("fake_detach", sys.executable, detach=True)["job_id"]
     record = wait_for_end(manager, job_id)
 
@@ -301,7 +258,6 @@ def test_a_detached_run_without_a_marker_ends_with_an_unknown_verdict(manager):
 
 
 def test_an_attached_job_writes_its_output_to_a_transcript(make_manager, tmp_path):
-    """An attached job's output lands in its transcript under the jobs directory, readable through job_log."""
     manager = make_manager({"talker": TALKER})
     job_id  = manager.launch("talker", sys.executable)["job_id"]
     record  = wait_for_end(manager, job_id)
@@ -315,7 +271,6 @@ def test_an_attached_job_writes_its_output_to_a_transcript(make_manager, tmp_pat
 
 
 def test_job_log_of_a_queued_job_says_it_has_not_started(make_manager):
-    """A queued job has no transcript yet and job_log says so."""
     manager = make_manager({"sleeper": SLEEPER, "talker": TALKER})
     manager.launch("sleeper", sys.executable)
     queued  = manager.enqueue("talker", sys.executable)["job_id"]

@@ -13,9 +13,30 @@ from __future__ import annotations
 import queue
 import threading
 import uuid
+from collections.abc import Mapping
+from dataclasses     import dataclass, field
 
 from process_manager import JobStream
 from web_logger      import WebLogger
+
+
+_close_sentinel: dict[str, object] = {"type": "close"}
+
+
+@dataclass(frozen=True)
+class StreamChannelSettings:
+    """Queue capacity and close sentinel for multiplexed stream channels.
+
+    Attributes:
+        queue_limit    : Maximum queued events before a slow viewer is truncated.
+        close_sentinel : Unique sentinel event waking a stream pump on channel close.
+    """
+
+    queue_limit    : int               = 8000
+    close_sentinel : dict[str, object] = field(default_factory=lambda: _close_sentinel)
+
+
+stream_channel_settings = StreamChannelSettings()
 
 
 class ChannelSink:
@@ -23,7 +44,7 @@ class ChannelSink:
 
     Attributes:
         channel : Channel the tagged events are offered to.
-        key     : Subscription key carried by every event, the job id or ``<job id>/<unit index>``.
+        key     : Subscription key carried by every event, the job id or `<job id>/<unit index>`.
         ended   : Whether the stream has published its end event through this sink.
     """
 
@@ -33,7 +54,7 @@ class ChannelSink:
         self.key     = key
         self.ended   = False
 
-    def put_nowait(self, event: dict) -> None:
+    def put_nowait(self, event: Mapping[str, object]) -> None:
         """Offers one stream event to the channel tagged with the key, never blocking and never raising."""
         if event.get("type") == "end":
             self.ended = True
@@ -74,50 +95,35 @@ class StreamChannel:
     Attributes:
         channel_id    : Identifier the page chose for the connection.
         logger        : Console logger warning about truncations.
-        events        : Outgoing queue of tagged events, capped at QUEUE_LIMIT.
+        settings      : Queue limit and close sentinel configuration.
+        events        : Outgoing queue of tagged events.
         subscriptions : Attached streams keyed by subscription key.
         dropped       : Total events dropped by truncations on this channel.
         closed        : Whether the channel has been closed.
     """
 
-    QUEUE_LIMIT = 8000
-    CLOSE       = {"type": "close"}
-
-    def __init__(self, channel_id: str, logger: WebLogger) -> None:
+    def __init__(self, channel_id: str, logger: WebLogger, settings: StreamChannelSettings = stream_channel_settings) -> None:
         """Creates an empty channel.
 
         Args:
             channel_id : Identifier the page chose for the connection.
             logger     : Console logger for truncation warnings.
+            settings   : Queue limit and close sentinel configuration.
         """
-        self.channel_id    = channel_id
-        self.logger        = logger
-        self.events        = queue.Queue(maxsize=self.QUEUE_LIMIT)
-        self.subscriptions = {}
-        self.dropped       = 0
-        self.closed        = False
-        self.offer_lock    = threading.Lock()
-        self.lock          = threading.Lock()
+        self.channel_id                                    = channel_id
+        self.logger                                        = logger
+        self.settings                                      = settings
+        self.events:        queue.Queue[dict[str, object]] = queue.Queue(maxsize=settings.queue_limit)
+        self.subscriptions: dict[str, ChannelSubscription] = {}
+        self.dropped                                       = 0
+        self.closed                                        = False
+        self.offer_lock                                    = threading.Lock()
+        self.lock                                          = threading.Lock()
 
-    def offer(self, event: dict) -> None:
-        """Queues one tagged event, truncating the queue with a marker when it is full.
-
-        Args:
-            event : Tagged stream event, carrying the subscription key under ``key``.
-        """
-        with self.offer_lock:
-            try:
-                self.events.put_nowait(event)
-                return
-            except queue.Full:
-                pass
-
-            dropped       = self._drain()
-            self.dropped += dropped
-            self.events.put_nowait({"key": None, "type": "truncated", "dropped": dropped})
-            self.events.put_nowait(event)
-
-        self.logger.warning(f"a console channel fell {dropped} events behind and was truncated; the on-disk logs keep the full output")
+    @staticmethod
+    def is_close(event: object) -> bool:
+        """Returns whether `event` is the close sentinel emitted when a channel shuts down."""
+        return event is stream_channel_settings.close_sentinel
 
     def _drain(self) -> int:
         """Empties the outgoing queue and returns how many events it held."""
@@ -130,7 +136,28 @@ class StreamChannel:
             except queue.Empty:
                 return dropped
 
-    def next(self, timeout: float) -> dict | None:
+    def offer(self, event: Mapping[str, object]) -> None:
+        """Queues one tagged event, truncating the queue with a marker when it is full.
+
+        Args:
+            event : Tagged stream event, carrying the subscription key under `key`.
+        """
+        item    = dict(event)
+        dropped = 0
+
+        with self.offer_lock:
+            try:
+                self.events.put_nowait(item)
+                return
+            except queue.Full:
+                dropped       = self._drain()
+                self.dropped += dropped
+                self.events.put_nowait({"key": None, "type": "truncated", "dropped": dropped})
+                self.events.put_nowait(item)
+
+        self.logger.warning(f"a console channel fell {dropped} events behind and was truncated; the on-disk logs keep the full output")
+
+    def next(self, timeout: float) -> dict[str, object] | None:
         """Returns the next outgoing event, or None when none arrived within `timeout` seconds."""
         try:
             return self.events.get(timeout=timeout)
@@ -191,10 +218,10 @@ class StreamChannel:
 
         with self.offer_lock:
             try:
-                self.events.put_nowait(self.CLOSE)
+                self.events.put_nowait(self.settings.close_sentinel)
             except queue.Full:
                 self._drain()
-                self.events.put_nowait(self.CLOSE)
+                self.events.put_nowait(self.settings.close_sentinel)
 
 
 class StreamHub:
@@ -208,10 +235,10 @@ class StreamHub:
 
     def __init__(self, logger: WebLogger) -> None:
         """Creates a hub with no channels."""
-        self.logger   = logger
-        self.boot     = uuid.uuid4().hex
-        self.channels = {}
-        self.lock     = threading.Lock()
+        self.logger                               = logger
+        self.boot                                 = uuid.uuid4().hex
+        self.channels: dict[str, StreamChannel]   = {}
+        self.lock                                 = threading.Lock()
 
     def open(self, channel_id: str) -> StreamChannel:
         """Opens a fresh channel under `channel_id`, closing the one a reconnecting page left behind.
@@ -243,11 +270,11 @@ class StreamHub:
         """Returns the subscription key of a job's main stream or of one of its units."""
         return job_id if unit is None else f"{job_id}/{unit}"
 
-    def subscribe(self, channel_id: str, backend, job_id: str, unit: int | None, after: int) -> dict:
+    def subscribe(self, channel_id: str, backend: object, job_id: str, unit: int | None, after: int) -> dict[str, object]:
         """Attaches a job's main stream to a channel.
 
         Routing jobs have no fan-out units, so a request naming a unit is
-        refused; the ``unit`` field stays in the API so the page protocol is the
+        refused; the `unit` field stays in the API so the page protocol is the
         one of the other consoles.
 
         Args:
@@ -258,8 +285,8 @@ class StreamHub:
             after      : Last event id the page already holds for the stream, -1 for none.
 
         Returns:
-            Dictionary with ``ok`` and the subscription ``key``; ``ok`` False with an
-            ``error`` for an unknown channel (also flagged ``stale``), an unknown job or
+            Dictionary with `ok` and the subscription `key`; `ok` False with an
+            `error` for an unknown channel (also flagged `stale`), an unknown job or
             a unit request.
         """
         channel = self.channel(channel_id)
@@ -280,7 +307,7 @@ class StreamHub:
         channel.attach(key, stream, None, after)
         return {"ok": True, "key": key}
 
-    def unsubscribe(self, channel_id: str, job_id: str, unit: int | None) -> dict:
+    def unsubscribe(self, channel_id: str, job_id: str, unit: int | None) -> dict[str, object]:
         """Detaches a job's main stream or one unit tail from a channel.
 
         Args:
@@ -289,8 +316,8 @@ class StreamHub:
             unit       : Unit index, None for the main stream.
 
         Returns:
-            Dictionary with ``ok``, the ``key`` and whether the key was ``attached``;
-            ``ok`` False with an ``error`` for an unknown channel (flagged ``stale``).
+            Dictionary with `ok`, the `key` and whether the key was `attached`;
+            `ok` False with an `error` for an unknown channel (flagged `stale`).
         """
         channel = self.channel(channel_id)
 
