@@ -1,16 +1,86 @@
+"""Background host and GPU resource monitor with TensorBoard publishing and threshold warnings."""
+
+from __future__ import annotations
+
 import os
 import threading
 import time
+from collections.abc import Callable
+from dataclasses     import dataclass
+from pathlib         import Path
+from types           import TracebackType
 
 import psutil
 import torch
 
+from configuration.monitor import MonitorConfig
+from tools.tracker         import Tracker
+
+
+@dataclass(frozen=True)
+class MonitorConstants:
+    """Metric names, unit conversion factors and scope labels used by `ResourceMonitor`.
+
+    Attributes:
+        tb_scalars          : Host scalar names forwarded to TensorBoard.
+        tb_gpu_scalars      : Per-GPU scalar suffixes forwarded to TensorBoard.
+        peak_keys           : Metric keys tracked for run-long peak usage.
+        shm_path            : Filesystem path inspected for shared memory usage.
+        bytes_per_gb        : Number of bytes in one gibibyte.
+        bytes_per_mb        : Number of bytes in one mebibyte.
+        min_dt_s            : Minimum elapsed time floor when computing disk throughput.
+        min_join_timeout_s  : Minimum seconds to wait when joining the polling thread.
+        join_timeout_factor : Multiplier applied to the poll interval for thread join timeout.
+        pct_scale           : Factor converting a ratio to a percentage.
+        system_scope        : TensorBoard scope for system metrics.
+        peak_prefix         : TensorBoard prefix for peak system metrics.
+        thread_name         : Name assigned to the background polling daemon thread.
+        pct_suffix          : Suffix identifying percentage-valued peak metrics.
+        pct_unit            : Display unit for percentage peak metrics.
+        gb_unit             : Display unit for gigabyte peak metrics.
+    """
+
+    tb_scalars          : tuple[str, ...] = ("ram_pct", "proc_rss_gb", "swap_pct", "shm_pct", "cpu_pct", "proc_cpu_pct", "disk_read_mb_s", "disk_write_mb_s", "vram_used_gb", "vram_pct")
+    tb_gpu_scalars      : tuple[str, ...] = ("vram_pct", "vram_used_gb", "alloc_gb", "reserved_gb")
+    peak_keys           : tuple[str, ...] = ("ram_used_gb", "ram_pct", "proc_rss_gb", "swap_used_gb", "shm_used_gb", "vram_used_gb", "vram_pct")
+    shm_path            : str             = "/dev/shm"
+    bytes_per_gb        : float           = 1024.0 ** 3
+    bytes_per_mb        : float           = 1024.0 ** 2
+    min_dt_s            : float           = 1e-6
+    min_join_timeout_s  : float           = 5.0
+    join_timeout_factor : float           = 2.0
+    pct_scale           : float           = 100.0
+    system_scope        : str             = "system"
+    peak_prefix         : str             = "peak"
+    thread_name         : str             = "ResourceMonitor"
+    pct_suffix          : str             = "_pct"
+    pct_unit            : str             = "%"
+    gb_unit             : str             = "GB"
+
+
+monitor_constants = MonitorConstants()
+
 
 class ResourceMonitor:
-    TB_SCALARS     = ("ram_pct", "proc_rss_gb", "swap_pct", "shm_pct", "cpu_pct", "proc_cpu_pct", "disk_read_mb_s", "disk_write_mb_s", "vram_used_gb", "vram_pct")
-    TB_GPU_SCALARS = ("vram_pct", "vram_used_gb", "alloc_gb", "reserved_gb")
+    """Polls host RAM, swap, CPU, disk, shared memory and GPU VRAM on a daemon thread.
 
-    def __init__(self, config, logger=None, tracker=None, step_getter=None):
+    Attributes:
+        config      : Resource monitoring thresholds and polling interval.
+        logger      : Optional logger receiving startup tables, threshold warnings and peak summaries.
+        tracker     : Optional tracker receiving TensorBoard system scalars.
+        step_getter : Zero-argument callable returning the current global step for TensorBoard writes.
+        peak        : Highest observed values for the tracked peak metrics.
+    """
+
+    def __init__(self, config: MonitorConfig, logger: object | None = None, tracker: Tracker | None = None, step_getter: Callable[[], int] | None = None) -> None:
+        """Initializes monitoring configuration, process handles, GPU state and peak accumulators.
+
+        Args:
+            config      : Monitoring configuration dataclass.
+            logger      : Optional logger instance.
+            tracker     : Optional TensorBoard tracker instance.
+            step_getter : Optional callable returning the current global step.
+        """
         self.config      = config
         self.logger      = logger
         self.tracker     = tracker
@@ -23,7 +93,8 @@ class ResourceMonitor:
         self._init_threading()
         self._init_peak_tracking()
 
-    def _load_config(self):
+    def _load_config(self) -> None:
+        """Copies typed configuration values onto instance attributes."""
         self.enabled         = bool(self.config.enabled)
         self.interval        = float(self.config.poll_interval_sec)
         self.log_to_tb       = bool(self.config.log_to_tensorboard)
@@ -33,101 +104,96 @@ class ResourceMonitor:
         self.warn_shm_pct    = float(self.config.warn_shm_pct)
         self.warn_cooldown_s = float(self.config.warn_cooldown_sec)
 
-    def _init_process(self):
+    def _init_process(self) -> None:
+        """Captures the current process handle and primes psutil CPU percentage counters."""
         self.process = psutil.Process(os.getpid())
         self.process.cpu_percent(None)
         psutil.cpu_percent(None, percpu=False)
 
-    def _init_gpu(self):
+    def _init_gpu(self) -> None:
+        """Detects CUDA availability and visible GPU count."""
         self._cuda_ok   = torch.cuda.is_available()
         self._gpu_count = torch.cuda.device_count() if self._cuda_ok else 0
 
-    def _init_disk_tracking(self):
+    def _init_disk_tracking(self) -> None:
+        """Snapshots baseline disk I/O counters and timestamp."""
         self._last_disk_io = psutil.disk_io_counters()
         self._last_disk_t  = time.time()
 
-    def _init_threading(self):
-        self._stop_evt    = threading.Event()
-        self._thread      = None
-        self._sample_idx  = 0
-        self._last_warn_t = {}
+    def _init_threading(self) -> None:
+        """Initializes thread coordination primitives and warning cooldown tracking."""
+        self._stop_evt    : threading.Event          = threading.Event()
+        self._thread      : threading.Thread | None  = None
+        self._sample_idx  : int                      = 0
+        self._last_warn_t : dict[str, float]         = {}
 
-    def _init_peak_tracking(self):
-        self.peak = {
-            "ram_used_gb"  : 0.0,
-            "ram_pct"      : 0.0,
-            "proc_rss_gb"  : 0.0,
-            "swap_used_gb" : 0.0,
-            "shm_used_gb"  : 0.0,
-            "vram_used_gb" : 0.0,
-            "vram_pct"     : 0.0,
-        }
+    def _init_peak_tracking(self) -> None:
+        """Initializes all tracked peak metrics to zero."""
+        self.peak: dict[str, float] = {key: 0.0 for key in monitor_constants.peak_keys}
 
-    @staticmethod
-    def _bytes_to_gb(value):
-        return float(value) / (1024.0 ** 3)
-
-    def _get_shm_usage(self):
-        try:
-            usage = psutil.disk_usage("/dev/shm")
-            return self._bytes_to_gb(usage.used), float(usage.percent)
-        except (FileNotFoundError, PermissionError, OSError):
-            return 0.0, 0.0
-
-    def _sample_ram_metrics(self, metrics):
+    def _sample_ram_metrics(self, metrics: dict[str, float]) -> None:
+        """Records host virtual memory statistics into `metrics`."""
         vm = psutil.virtual_memory()
         metrics["ram_used_gb"]      = self._bytes_to_gb(vm.used)
         metrics["ram_available_gb"] = self._bytes_to_gb(vm.available)
         metrics["ram_total_gb"]     = self._bytes_to_gb(vm.total)
         metrics["ram_pct"]          = float(vm.percent)
 
-    def _sample_swap_metrics(self, metrics):
+    def _sample_swap_metrics(self, metrics: dict[str, float]) -> None:
+        """Records host swap usage statistics into `metrics`."""
         sm = psutil.swap_memory()
         metrics["swap_used_gb"] = self._bytes_to_gb(sm.used)
         metrics["swap_pct"]     = float(sm.percent)
 
-    def _sample_process_memory_metrics(self, metrics):
+    def _sample_process_memory_metrics(self, metrics: dict[str, float]) -> None:
+        """Records current process RSS and VMS in gigabytes."""
         mi = self.process.memory_info()
         metrics["proc_rss_gb"] = self._bytes_to_gb(mi.rss)
         metrics["proc_vms_gb"] = self._bytes_to_gb(mi.vms)
 
-    def _sample_process_stats(self, metrics):
-        try:
-            metrics["proc_num_threads"] = float(self.process.num_threads())
-            metrics["proc_num_fds"]     = float(self.process.num_fds())
-        except (psutil.AccessDenied, AttributeError):
-            pass
+    def _sample_process_stats(self, metrics: dict[str, float]) -> None:
+        """Records process thread count and open file descriptor count when supported."""
+        metrics["proc_num_threads"] = float(self.process.num_threads())
+        if hasattr(self.process, "num_fds"):
+            metrics["proc_num_fds"] = float(self.process.num_fds())
 
-    def _sample_cpu_metrics(self, metrics):
+    def _sample_cpu_metrics(self, metrics: dict[str, float]) -> None:
+        """Records host and process CPU percentages and POSIX load averages."""
         metrics["cpu_pct"]      = float(psutil.cpu_percent(None, percpu=False))
         metrics["proc_cpu_pct"] = float(self.process.cpu_percent(None))
-        try:
-            la1, la5, la15 = os.getloadavg()
+        if hasattr(os, "getloadavg"):
+            la1, la5, la15         = os.getloadavg()
             metrics["loadavg_1m"]  = float(la1)
             metrics["loadavg_5m"]  = float(la5)
             metrics["loadavg_15m"] = float(la15)
-        except (AttributeError, OSError):
-            pass
 
-    def _sample_shm_metrics(self, metrics):
-        shm_used_gb, shm_pct = self._get_shm_usage()
+    def _get_shm_usage(self) -> tuple[float, float]:
+        """Returns shared memory usage as (used_gb, percent), or zeros when unavailable."""
+        shm_path = Path(monitor_constants.shm_path)
+        if not shm_path.exists():
+            return 0.0, 0.0
+        usage = psutil.disk_usage(str(shm_path))
+        return self._bytes_to_gb(usage.used), float(usage.percent)
+
+    def _sample_shm_metrics(self, metrics: dict[str, float]) -> None:
+        """Records shared memory usage into `metrics`."""
+        shm_used_gb, shm_pct   = self._get_shm_usage()
         metrics["shm_used_gb"] = shm_used_gb
         metrics["shm_pct"]     = shm_pct
 
-    def _sample_disk_io_metrics(self, metrics):
+    def _sample_disk_io_metrics(self, metrics: dict[str, float]) -> None:
+        """Computes read and write disk throughput in MB/s since the previous sample."""
         now = time.time()
-        try:
-            io = psutil.disk_io_counters()
-            dt = max(now - self._last_disk_t, 1e-6)
-            if io is not None and self._last_disk_io is not None:
-                metrics["disk_read_mb_s"]  = (io.read_bytes - self._last_disk_io.read_bytes) / dt / (1024.0 ** 2)
-                metrics["disk_write_mb_s"] = (io.write_bytes - self._last_disk_io.write_bytes) / dt / (1024.0 ** 2)
-            self._last_disk_io = io
-            self._last_disk_t  = now
-        except (PermissionError, OSError):
-            pass
+        io  = psutil.disk_io_counters()
+        dt  = max(now - self._last_disk_t, monitor_constants.min_dt_s)
+        if io is not None and self._last_disk_io is not None:
+            metrics["disk_read_mb_s"]  = (io.read_bytes - self._last_disk_io.read_bytes) / dt / monitor_constants.bytes_per_mb
+            metrics["disk_write_mb_s"] = (io.write_bytes - self._last_disk_io.write_bytes) / dt / monitor_constants.bytes_per_mb
+        self._last_disk_io = io
+        self._last_disk_t  = now
 
-    def _sample_gpu_metrics(self, metrics):
+    def _sample_gpu_metrics(self, metrics: dict[str, float]) -> tuple[float, float]:
+        """Records per-GPU VRAM usage and returns aggregate (used_gb, total_gb)."""
         gpu_used  = 0.0
         gpu_total = 0.0
 
@@ -140,7 +206,7 @@ class ResourceMonitor:
             metrics[f"gpu{i}_vram_used_gb"]  = used_gb
             metrics[f"gpu{i}_vram_free_gb"]  = self._bytes_to_gb(free)
             metrics[f"gpu{i}_vram_total_gb"] = total_gb
-            metrics[f"gpu{i}_vram_pct"]      = 100.0 * used / max(total, 1)
+            metrics[f"gpu{i}_vram_pct"]      = monitor_constants.pct_scale * used / max(total, 1)
             metrics[f"gpu{i}_alloc_gb"]      = self._bytes_to_gb(torch.cuda.memory_allocated(i))
             metrics[f"gpu{i}_reserved_gb"]   = self._bytes_to_gb(torch.cuda.memory_reserved(i))
             metrics[f"gpu{i}_max_alloc_gb"]  = self._bytes_to_gb(torch.cuda.max_memory_allocated(i))
@@ -150,12 +216,19 @@ class ResourceMonitor:
 
         return gpu_used, gpu_total
 
-    def _update_peak_metrics(self, metrics):
+    @staticmethod
+    def _bytes_to_gb(value: float) -> float:
+        """Converts a byte count into gibibytes."""
+        return float(value) / monitor_constants.bytes_per_gb
+
+    def _update_peak_metrics(self, metrics: dict[str, float]) -> None:
+        """Updates run-long peak records with any higher values from `metrics`."""
         for key in list(self.peak.keys()):
             if key in metrics and metrics[key] > self.peak[key]:
                 self.peak[key] = float(metrics[key])
 
-    def _maybe_warn(self, key, message):
+    def _maybe_warn(self, key: str, message: str) -> None:
+        """Logs a warning for `key` if the per-key cooldown period has elapsed."""
         if self.logger is None:
             return
 
@@ -167,7 +240,8 @@ class ResourceMonitor:
         self._last_warn_t[key] = now
         self.logger.warning(f"[ResourceMonitor] {message}")
 
-    def _check_warnings(self, metrics):
+    def _check_warnings(self, metrics: dict[str, float]) -> None:
+        """Checks sampled resource percentages against configured warning thresholds."""
         if metrics["ram_pct"] >= self.warn_ram_pct:
             self._maybe_warn("ram", f"RAM usage {metrics['ram_pct']:.1f}% ({metrics['ram_used_gb']:.2f}/{metrics['ram_total_gb']:.2f} GB) >= threshold {self.warn_ram_pct:.1f}% (proc RSS {metrics.get('proc_rss_gb', 0.0):.2f} GB, shm {metrics['shm_used_gb']:.2f} GB)")
 
@@ -180,8 +254,13 @@ class ResourceMonitor:
         if metrics["shm_pct"] >= self.warn_shm_pct:
             self._maybe_warn("shm", f"/dev/shm usage {metrics['shm_pct']:.1f}% ({metrics['shm_used_gb']:.2f} GB) >= threshold {self.warn_shm_pct:.1f}% (DataLoader workers may exhaust shared memory)")
 
-    def sample(self):
-        metrics = {}
+    def sample(self) -> dict[str, float]:
+        """Collects one snapshot of host and GPU metrics, updates peaks and checks warnings.
+
+        Returns:
+            Mapping of metric names to floating-point readings.
+        """
+        metrics: dict[str, float] = {}
 
         self._sample_ram_metrics(metrics)
         self._sample_swap_metrics(metrics)
@@ -194,27 +273,30 @@ class ResourceMonitor:
         gpu_used, gpu_total = self._sample_gpu_metrics(metrics)
 
         metrics["vram_used_gb"] = gpu_used
-        metrics["vram_pct"]     = (100.0 * gpu_used / gpu_total) if gpu_total > 0 else 0.0
+        metrics["vram_pct"]     = (monitor_constants.pct_scale * gpu_used / gpu_total) if gpu_total > 0 else 0.0
 
         self._update_peak_metrics(metrics)
         self._check_warnings(metrics)
 
         return metrics
 
-    def _tb_metrics(self, metrics):
-        allowed = set(self.TB_SCALARS)
+    def _tb_metrics(self, metrics: dict[str, float]) -> dict[str, float]:
+        """Filters sampled metrics down to the subset published to TensorBoard."""
+        allowed = set(monitor_constants.tb_scalars)
         for i in range(self._gpu_count):
-            allowed.update(f"gpu{i}_{suffix}" for suffix in self.TB_GPU_SCALARS)
+            allowed.update(f"gpu{i}_{suffix}" for suffix in monitor_constants.tb_gpu_scalars)
 
         return {key: value for key, value in metrics.items() if key in allowed}
 
-    def _publish(self, metrics):
+    def _publish(self, metrics: dict[str, float]) -> None:
+        """Publishes filtered system metrics to TensorBoard when enabled and active."""
         if not (self.log_to_tb and self.tracker is not None and self.tracker.active):
             return
 
-        self.tracker.log_metrics("system", self._tb_metrics(metrics), int(self.step_getter() or 0))
+        self.tracker.log_metrics(monitor_constants.system_scope, self._tb_metrics(metrics), int(self.step_getter() or 0))
 
-    def _run(self):
+    def _run(self) -> None:
+        """Polling loop executed on the background daemon thread until stopped."""
         while not self._stop_evt.is_set():
             try:
                 metrics = self.sample()
@@ -226,7 +308,8 @@ class ResourceMonitor:
 
             self._stop_evt.wait(self.interval)
 
-    def _log_startup_info(self):
+    def _log_startup_info(self) -> None:
+        """Logs the active monitoring configuration table when a logger is attached."""
         if self.logger is None:
             return
 
@@ -239,7 +322,8 @@ class ResourceMonitor:
             "Warn thresholds" : f"RAM>={self.warn_ram_pct:.0f}%  VRAM>={self.warn_vram_pct:.0f}%  SWAP>={self.warn_swap_pct:.0f}%  SHM>={self.warn_shm_pct:.0f}%",
         })
 
-    def start(self):
+    def start(self) -> None:
+        """Starts the background resource polling thread when monitoring is enabled."""
         if not self.enabled:
             if self.logger is not None:
                 self.logger.subsection("[ResourceMonitor] disabled by config")
@@ -251,46 +335,52 @@ class ResourceMonitor:
         self._log_startup_info()
 
         self._stop_evt.clear()
-        self._thread = threading.Thread(target=self._run, name="ResourceMonitor", daemon=True)
+        self._thread = threading.Thread(target=self._run, name=monitor_constants.thread_name, daemon=True)
         self._thread.start()
 
-    def _stop_thread(self):
+    def _stop_thread(self) -> None:
+        """Signals the background thread to stop and waits for it to join."""
         if self._thread is None:
             return
 
         self._stop_evt.set()
-        self._thread.join(timeout=max(self.interval * 2, 5.0))
+        self._thread.join(timeout=max(self.interval * monitor_constants.join_timeout_factor, monitor_constants.min_join_timeout_s))
         self._thread = None
 
-    def _publish_peaks(self):
+    def _publish_peaks(self) -> None:
+        """Writes accumulated peak metrics to TensorBoard when a tracker is active."""
         if not (self.tracker is not None and self.tracker.active):
             return
 
-        with self.tracker.scope("system"):
-            self.tracker.log_metrics("peak", self.peak, int(self.step_getter() or 0))
+        with self.tracker.scope(monitor_constants.system_scope):
+            self.tracker.log_metrics(monitor_constants.peak_prefix, self.peak, int(self.step_getter() or 0))
 
-    def _log_peak_metrics(self):
+    def _log_peak_metrics(self) -> None:
+        """Logs a formatted summary table of run-long peak resource metrics."""
         if self.logger is None:
             return
 
-        peaks = {}
+        peaks: dict[str, object] = {}
         for key, value in self.peak.items():
-            unit                 = "%" if key.endswith("_pct") else "GB"
+            unit                 = monitor_constants.pct_unit if key.endswith(monitor_constants.pct_suffix) else monitor_constants.gb_unit
             peaks[f"peak {key}"] = f"{value:.2f} {unit}"
         peaks["Total samples"] = self._sample_idx
 
         self.logger.section("[Resource Monitor - Peaks]")
         self.logger.kv_table(peaks)
 
-    def stop(self):
+    def stop(self) -> None:
+        """Stops the polling thread, publishes peaks to TensorBoard and logs the peak summary."""
         self._stop_thread()
         self._publish_peaks()
         self._log_peak_metrics()
 
-    def __enter__(self):
+    def __enter__(self) -> ResourceMonitor:
+        """Starts monitoring on context entry and returns self."""
         self.start()
         return self
 
-    def __exit__(self, exc_type, exc, tb):
+    def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None) -> bool:
+        """Stops monitoring on context exit without suppressing exceptions."""
         self.stop()
         return False

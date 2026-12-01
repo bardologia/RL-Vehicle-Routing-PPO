@@ -1,6 +1,33 @@
 """TensorBoard telemetry of an assignment-v1 training run: per-episode outcomes and one row of rollout and PPO statistics per update."""
 
-from typing import Dict, Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses     import dataclass
+
+from tools.tracker import Tracker
+
+
+@dataclass(frozen=True)
+class TelemetryTags:
+    """TensorBoard tag prefixes and per-episode metric keys written by `PPOTelemetry`.
+
+    Attributes:
+        episode_prefix : Prefix for per-episode scalar metrics.
+        rollout_prefix : Prefix for per-update rollout summary metrics.
+        ppo_prefix     : Prefix for per-update PPO optimization metrics.
+        return_key     : Key name for episode total return.
+        hours_key      : Key name for episode total route hours.
+        unassigned_key : Key name for episode unassigned job count.
+    """
+
+    episode_prefix : str = "episode"
+    rollout_prefix : str = "rollout"
+    ppo_prefix     : str = "ppo"
+    return_key     : str = "return"
+    hours_key      : str = "route_hours"
+    unassigned_key : str = "unassigned"
+
+
+telemetry_tags = TelemetryTags()
 
 
 class PPOTelemetry:
@@ -15,16 +42,21 @@ class PPOTelemetry:
         tracker : Tracker the scalars go to.
     """
 
-    def __init__(self, tracker):
-        """Keep the tracker."""
+    def __init__(self, tracker: Tracker) -> None:
+        """Stores the tracker receiving telemetry scalars."""
         self.tracker = tracker
 
-    def episodes(self, episodes: Iterable) -> None:
-        """Write the return, route hours and unassigned job count of every episode at its global episode index."""
+    def episodes(self, episodes: Iterable[object]) -> None:
+        """Writes the return, route hours and unassigned job count of every episode at its global episode index."""
         for episode in episodes:
-            self.tracker.log_metrics("episode", {"return": episode.episode_return, "route_hours": episode.route_hours, "unassigned": episode.unassigned}, episode.index)
+            metrics = {
+                telemetry_tags.return_key     : episode.episode_return,
+                telemetry_tags.hours_key      : episode.route_hours,
+                telemetry_tags.unassigned_key : episode.unassigned,
+            }
+            self.tracker.log_metrics(telemetry_tags.episode_prefix, metrics, episode.index)
 
-    def update(self, update_index: int, rollout: Dict[str, float], ppo: Dict[str, float]) -> None:
-        """Write one update's rollout summary under rollout/ and its PPO statistics under ppo/."""
-        self.tracker.log_metrics("rollout", rollout, update_index)
-        self.tracker.log_metrics("ppo", ppo, update_index)
+    def update(self, update_index: int, rollout: Mapping[str, float], ppo: Mapping[str, float]) -> None:
+        """Writes one update's rollout summary under rollout/ and its PPO statistics under ppo/."""
+        self.tracker.log_metrics(telemetry_tags.rollout_prefix, rollout, update_index)
+        self.tracker.log_metrics(telemetry_tags.ppo_prefix, ppo, update_index)
