@@ -5,7 +5,6 @@ from model.policy_model import Policy, PolicyCheckpoint
 
 @pytest.fixture
 def trained_run(cpu_config, tmp_path, seeded, fake_vroom):
-    """A run directory under tmp_path/runs holding a freshly initialised assignment-v1 checkpoint, with cpu_config.io pointing at it."""
     run_dir = tmp_path / "runs" / "run"
     run_dir.mkdir(parents=True)
 

@@ -1,6 +1,6 @@
 import pytest
 
-from core.inference import AgentRoster, Choice, GreedyInsertionAgent, JointAgent, ModelAgent, NearestAgent, RandomAgent
+from core.inference import AgentNames, AgentRoster, Choice, GreedyInsertionAgent, JointAgent, ModelAgent, NearestAgent, RandomAgent
 from core.shared import Job, Scenario, Vehicle
 from tests.conftest import FAKE_DEPOT, ScriptedPolicy, make_scenario
 
@@ -97,11 +97,12 @@ def test_a_sequential_return_equals_the_return_of_its_plan(environment, name):
 
 
 def test_roster_builds_every_agent_by_name():
-    agents = AgentRoster(policy=ScriptedPolicy([0]), greedy=False).build_all(AgentRoster.NAMES)
+    names  = AgentNames().all
+    agents = AgentRoster(policy=ScriptedPolicy([0]), greedy=False).build_all(names)
 
-    assert [agent.NAME for agent in agents.values()] == list(AgentRoster.NAMES)
+    assert [agent.name for agent in agents.values()] == list(names)
     assert agents["model"].greedy is False
-    assert [agent.SEQUENTIAL for agent in agents.values()] == [True, True, True, True, False]
+    assert [agent.sequential for agent in agents.values()] == [True, True, True, True, False]
 
 
 def test_roster_refuses_an_unknown_name_and_a_model_without_policy():
