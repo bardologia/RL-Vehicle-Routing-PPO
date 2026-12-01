@@ -7,26 +7,53 @@ displays so a captured log file can be rendered as static text in the web UI.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class AnsiPatternSpec:
+    """Compiled ANSI escape patterns and terminal geometry constants.
+
+    Attributes:
+        csi              : Pattern matching CSI sequences with parameter and final byte.
+        osc              : Pattern matching OSC sequences terminated by BEL or ST.
+        lone             : Pattern matching two-byte ESC sequences.
+        move             : Pattern matching cursor movement or erase CSI sequences.
+        ctrl             : Pattern matching non-newline ASCII control bytes.
+        tab_width        : Column stride for horizontal tab stops.
+        min_printable    : Lowest printable ASCII code point.
+        move_finals      : CSI final bytes dispatched to cursor movement.
+        reset_col_finals : CSI final bytes that also reset cursor column to zero.
+    """
+
+    csi              : re.Pattern      = re.compile(r"\x1b\[([0-9;:?]*)[ -/]*([@-~])")
+    osc              : re.Pattern      = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+    lone             : re.Pattern      = re.compile(r"\x1b[@-Z\\-_]")
+    move             : re.Pattern      = re.compile(r"\x1b\[[0-9;:?]*[ -/]*[@-GJK]")
+    ctrl             : re.Pattern      = re.compile(r"[\x00-\x09\x0b-\x1f]")
+    tab_width        : int             = 8
+    min_printable    : int             = 32
+    move_finals      : tuple[str, ...] = ("A", "B", "C", "D", "E", "F", "G")
+    reset_col_finals : tuple[str, ...] = ("E", "F")
+
+
+ansi_pattern_spec = AnsiPatternSpec()
 
 
 class AnsiTranscript:
     """Virtual terminal screen that replays ANSI escapes into plain lines.
 
     Attributes:
+        spec  : Compiled ANSI escape patterns and terminal constants.
         lines : Screen buffer, one list of single characters per row.
         row   : Zero-based index of the row the cursor sits on.
         col   : Zero-based column the cursor sits on within the current row.
     """
 
-    CSI  = re.compile(r"\x1b\[([0-9;:?]*)[ -/]*([@-~])")
-    OSC  = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
-    LONE = re.compile(r"\x1b[@-Z\\-_]")
-    MOVE = re.compile(r"\x1b\[[0-9;:?]*[ -/]*[@-GJK]")
-    CTRL = re.compile(r"[\x00-\x09\x0b-\x1f]")
-
-    def __init__(self) -> None:
+    def __init__(self, spec: AnsiPatternSpec = ansi_pattern_spec) -> None:
         """Creates an empty one-row screen with the cursor at the origin."""
-        self.lines = [[]]
+        self.spec  = spec
+        self.lines: list[list[str]] = [[]]
         self.row   = 0
         self.col   = 0
 
@@ -41,8 +68,8 @@ class AnsiTranscript:
             elif char == "\r":
                 self.col = 0
             elif char == "\t":
-                self.col += 8 - (self.col % 8)
-            elif ord(char) >= 32:
+                self.col += self.spec.tab_width - (self.col % self.spec.tab_width)
+            elif ord(char) >= self.spec.min_printable:
                 line = self.lines[self.row]
                 while len(line) < self.col:
                     line.append(" ")
@@ -53,7 +80,7 @@ class AnsiTranscript:
                 self.col += 1
 
     def _count(self, params: str, default: int = 1) -> int:
-        """Returns the first numeric escape parameter, or ``default`` when absent."""
+        """Returns the first numeric escape parameter, or `default` when absent."""
         head = params.split(";")[0]
         return int(head) if head.isdigit() else default
 
@@ -84,7 +111,7 @@ class AnsiTranscript:
         self.col   = 0
 
     def _move(self, params: str, final: str) -> None:
-        """Moves the cursor for the CUU/CUD/CUF/CUB/CNL/CPL/CHA escape ``final``."""
+        """Moves the cursor for the CUU/CUD/CUF/CUB/CNL/CPL/CHA escape `final`."""
         count = self._count(params)
 
         if final == "A":
@@ -100,7 +127,7 @@ class AnsiTranscript:
         elif final == "F":
             self.row = max(0, self.row - count)
 
-        if final in ("E", "F"):
+        if final in self.spec.reset_col_finals:
             self.col = 0
         elif final == "G":
             self.col = max(0, self._count(params) - 1)
@@ -114,22 +141,22 @@ class AnsiTranscript:
             self._erase_line(params)
         elif final == "J":
             self._erase_display(params)
-        elif final in ("A", "B", "C", "D", "E", "F", "G"):
+        elif final in self.spec.move_finals:
             self._move(params, final)
 
     def _colours_only(self, text: str) -> str | None:
-        """Returns the stripped text when it carries only colour escapes, else ``None``."""
-        if self.MOVE.search(text) is not None:
+        """Returns the stripped text when it carries only colour escapes, else `None`."""
+        if self.spec.move.search(text) is not None:
             return None
 
-        plain = self.CSI.sub("", text)
-        if self.CTRL.search(plain) is not None:
+        plain = self.spec.csi.sub("", text)
+        if self.spec.ctrl.search(plain) is not None:
             return None
 
         return "\n".join(line.rstrip() for line in plain.split("\n"))
 
     def flatten(self, text: str) -> str:
-        """Returns ``text`` rendered as plain scrollback with escape sequences applied.
+        """Returns `text` rendered as plain scrollback with escape sequences applied.
 
         Colour-only input is stripped directly; input containing cursor motion or
         erase sequences is replayed onto the screen buffer first.
@@ -140,7 +167,7 @@ class AnsiTranscript:
         Returns:
             Newline-joined plain text with trailing whitespace removed per line.
         """
-        text  = self.LONE.sub("", self.OSC.sub("", text))
+        text  = self.spec.lone.sub("", self.spec.osc.sub("", text))
         plain = self._colours_only(text)
 
         if plain is not None:
@@ -148,7 +175,7 @@ class AnsiTranscript:
 
         cursor = 0
 
-        for match in self.CSI.finditer(text):
+        for match in self.spec.csi.finditer(text):
             self._put(text[cursor : match.start()])
             self._control(match.group(1), match.group(2))
             cursor = match.end()

@@ -1,4 +1,3 @@
-"""Tests covering the console logger's tags, colouring and banner layout."""
 from __future__ import annotations
 
 import re
@@ -6,12 +5,12 @@ import re
 import pytest
 
 from log_transcript import AnsiTranscript
+from tools.logger   import logging_settings
 from web_logger     import WebLogger
 
 
 @pytest.fixture
 def plain():
-    """Returns a logger with colour disabled."""
     logger         = WebLogger()
     logger.enabled = False
     return logger
@@ -19,19 +18,16 @@ def plain():
 
 @pytest.fixture
 def coloured():
-    """Returns a logger with colour enabled."""
     logger         = WebLogger()
     logger.enabled = True
     return logger
 
 
 def _lines(capsys) -> list[str]:
-    """Returns the captured stdout lines."""
     return capsys.readouterr().out.splitlines()
 
 
 def test_every_level_prints_its_own_tag(plain, capsys):
-    """Each level prints its own tag in the order the calls were made."""
     plain.info("started")
     plain.ok("done")
     plain.warning("slow")
@@ -44,7 +40,6 @@ def test_every_level_prints_its_own_tag(plain, capsys):
 
 
 def test_a_plain_line_carries_a_timestamp_and_the_message(plain, capsys):
-    """A plain line carries a timestamp, the level tag and the message."""
     plain.info("job 1234 started")
     line = _lines(capsys)[0]
 
@@ -52,19 +47,17 @@ def test_a_plain_line_carries_a_timestamp_and_the_message(plain, capsys):
 
 
 def test_colour_is_only_emitted_for_a_terminal(plain, coloured, capsys):
-    """Escape codes are emitted only for the terminal-attached logger."""
     plain.error("crashed")
     assert "\x1b" not in _lines(capsys)[0]
 
     coloured.error("crashed")
     line = _lines(capsys)[0]
 
-    assert line.startswith(WebLogger.COLORS["ERROR"])
-    assert WebLogger.RESET in line
+    assert line.startswith(logging_settings.web_colors["ERROR"])
+    assert logging_settings.web_reset in line
 
 
 def test_a_coloured_line_survives_the_transcript_that_strips_it(coloured, capsys):
-    """A coloured line survives the transcript flattening of the console's .out view intact."""
     coloured.warning("gpu 0 is busy")
     raw = _lines(capsys)[0]
 
@@ -75,7 +68,6 @@ def test_a_coloured_line_survives_the_transcript_that_strips_it(coloured, capsys
 
 
 def test_the_banner_box_is_wide_enough_for_its_widest_line(plain, capsys):
-    """The banner box is sized to its widest body line."""
     plain.banner("Console", ["url  http://127.0.0.1:8765", "envs 2"])
     lines = _lines(capsys)
 
@@ -89,7 +81,6 @@ def test_the_banner_box_is_wide_enough_for_its_widest_line(plain, capsys):
 
 
 def test_a_banner_with_no_body_still_draws_its_box(plain, capsys):
-    """A banner with no body still draws a three-line box around its title."""
     plain.banner("Ready", [])
     lines = _lines(capsys)
 
@@ -98,7 +89,6 @@ def test_a_banner_with_no_body_still_draws_its_box(plain, capsys):
 
 
 def test_emitted_lines_land_in_the_ring():
-    """Every emitted line is recorded with its time, level and message."""
     logger = WebLogger()
     logger.info("hello")
     logger.error("boom")
@@ -109,11 +99,10 @@ def test_emitted_lines_land_in_the_ring():
 
 
 def test_the_ring_is_bounded_and_recent_respects_the_limit():
-    """The ring keeps at most RING_LIMIT lines and recent trims to the requested count."""
     logger = WebLogger()
-    for index in range(WebLogger.RING_LIMIT + 25):
+    for index in range(logging_settings.web_ring_limit + 25):
         logger.muted(f"line {index}")
 
-    assert len(logger.recent(limit=10 ** 6)) == WebLogger.RING_LIMIT
+    assert len(logger.recent(limit=10 ** 6)) == logging_settings.web_ring_limit
     assert len(logger.recent(limit=5))       == 5
-    assert logger.recent(limit=1)[0]["message"] == f"line {WebLogger.RING_LIMIT + 24}"
+    assert logger.recent(limit=1)[0]["message"] == f"line {logging_settings.web_ring_limit + 24}"

@@ -10,23 +10,28 @@ from __future__ import annotations
 
 import ast
 import json
-from pathlib import Path
+from collections.abc import Mapping, MutableMapping, Sequence
+from dataclasses     import dataclass, field
+from pathlib         import Path
 
 from project_paths import ProjectPaths
 
 
-class ConfigRegistry:
-    """Collects the configuration dataclasses, their fields and their descriptions.
+@dataclass(frozen=True)
+class ConfigRegistrySpec:
+    """IO and section-display settings for configuration metadata collection.
 
     Attributes:
-        paths        : Project paths providing the configuration directory and its signature.
-        descriptions : Curated section, class and field descriptions loaded from disk.
-        collected    : Cache of (signature, groups), None until the first collection.
+        descriptions_file : JSON filename shipped beside this module with curated descriptions.
+        section_titles    : Display titles keyed by configuration section name.
+        section_order     : Canonical display ordering of configuration sections.
+        encoding          : Character encoding for source and JSON files.
+        required_label    : Display label for a dataclass field with no default.
+        factory_label     : Display label for an opaque `field(...)` default.
     """
 
-    DESCRIPTIONS_FILE = "config_descriptions.json"
-
-    SECTION_TITLES = {
+    descriptions_file : str            = "config_descriptions.json"
+    section_titles    : dict[str, str] = field(default_factory=lambda: {
         "service"     : "Services",
         "io"          : "Run Files",
         "environment" : "Environment",
@@ -38,48 +43,42 @@ class ConfigRegistry:
         "evaluation"  : "Evaluation",
         "inference"   : "Inference",
         "monitor"     : "Resource Monitor",
-    }
+    })
+    section_order     : tuple[str, ...] = ("service", "io", "environment", "learning", "model", "training", "reward", "ppo", "evaluation", "inference", "monitor")
+    encoding          : str             = "utf-8"
+    required_label    : str             = "required"
+    factory_label     : str             = "factory"
 
-    SECTION_ORDER = ["service", "io", "environment", "learning", "model", "training", "reward", "ppo", "evaluation", "inference", "monitor"]
 
-    def __init__(self, paths: ProjectPaths) -> None:
+config_registry_spec = ConfigRegistrySpec()
+
+
+class ConfigRegistry:
+    """Collects the configuration dataclasses, their fields and their descriptions.
+
+    Attributes:
+        paths        : Project paths providing the configuration directory and its signature.
+        spec         : Registry filename and section-display settings.
+        descriptions : Curated section, class and field descriptions loaded from disk.
+        collected    : Cache of (signature, groups), None until the first collection.
+    """
+
+    def __init__(self, paths: ProjectPaths, spec: ConfigRegistrySpec = config_registry_spec) -> None:
         """Loads the description file and prepares an empty parse cache.
 
         Args:
             paths : Project paths locating the configuration package.
+            spec  : Registry filename and section-display settings.
         """
         self.paths        = paths
+        self.spec         = spec
         self.descriptions = self._load_descriptions()
-        self.collected    = None
+        self.collected:   tuple[tuple[tuple[str, int], ...], list[dict[str, object]]] | None = None
 
-    def _load_descriptions(self) -> dict:
+    def _load_descriptions(self) -> dict[str, dict[str, object]]:
         """Returns the parsed config_descriptions.json shipped next to this module."""
-        path = Path(__file__).resolve().parent / self.DESCRIPTIONS_FILE
-        return json.loads(path.read_text(encoding="utf-8"))
-
-    def _parse_module(self, path: Path) -> list[dict]:
-        """Extracts the annotated dataclasses declared at the top level of a module.
-
-        Args:
-            path : Python source file inside the configuration package.
-
-        Returns:
-            One entry per dataclass carrying at least one annotated field, with the
-            class name and its parsed fields.
-        """
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-
-        classes = []
-        for node in tree.body:
-            if not isinstance(node, ast.ClassDef):
-                continue
-            if not self._is_dataclass(node):
-                continue
-            fields = self._parse_fields(node)
-            if not fields:
-                continue
-            classes.append({"name": node.name, "fields": fields})
-        return classes
+        path = Path(__file__).resolve().parent / self.spec.descriptions_file
+        return json.loads(path.read_text(encoding=self.spec.encoding))
 
     def _is_dataclass(self, node: ast.ClassDef) -> bool:
         """Returns whether the class carries a bare or called `dataclass` decorator."""
@@ -91,7 +90,39 @@ class ConfigRegistry:
                 return True
         return False
 
-    def _parse_fields(self, node: ast.ClassDef) -> list[dict]:
+    def _safe_unparse(self, node: ast.expr | None) -> str:
+        """Returns the source text of an expression node, empty string for None."""
+        if node is None:
+            return ""
+        return ast.unparse(node)
+
+    def _format_default(self, value: ast.expr | None) -> str:
+        """Renders a field default as source text for display.
+
+        Args:
+            value : Default expression node, or None for a field without a default.
+
+        Returns:
+            "required" when there is no default, the unparsed source of a plain
+            default, "<factory>()" for a `field(default_factory=...)`, the unparsed
+            source of a `field(default=...)`, or "factory" for any other `field(...)`.
+        """
+        if value is None:
+            return self.spec.required_label
+        if isinstance(value, ast.Call):
+            func     = value.func
+            is_field = (isinstance(func, ast.Name) and func.id == "field") or (isinstance(func, ast.Attribute) and func.attr == "field")
+            if is_field:
+                for kw in value.keywords:
+                    if kw.arg == "default_factory":
+                        inner = self._safe_unparse(kw.value)
+                        return f"{inner}()"
+                    if kw.arg == "default":
+                        return self._safe_unparse(kw.value)
+                return self.spec.factory_label
+        return self._safe_unparse(value)
+
+    def _parse_fields(self, node: ast.ClassDef) -> list[dict[str, object]]:
         """Returns the annotated fields of a dataclass, split into source blocks.
 
         A blank line between two annotated assignments starts a new group, which the
@@ -104,9 +135,9 @@ class ConfigRegistry:
             One entry per annotated field with its name, unparsed annotation,
             rendered default and zero-based group index.
         """
-        fields   = []
-        group    = 0
-        prev_end = None
+        fields:   list[dict[str, object]] = []
+        group                             = 0
+        prev_end: int | None              = None
         for item in node.body:
             if not isinstance(item, ast.AnnAssign):
                 continue
@@ -129,44 +160,36 @@ class ConfigRegistry:
             })
         return fields
 
-    def _format_default(self, value: ast.expr | None) -> str:
-        """Renders a field default as source text for display.
+    def _parse_module(self, path: Path) -> list[dict[str, object]]:
+        """Extracts the annotated dataclasses declared at the top level of a module.
 
         Args:
-            value : Default expression node, or None for a field without a default.
+            path : Python source file inside the configuration package.
 
         Returns:
-            "required" when there is no default, the unparsed source of a plain
-            default, "<factory>()" for a `field(default_factory=...)`, the unparsed
-            source of a `field(default=...)`, or "factory" for any other `field(...)`.
+            One entry per dataclass carrying at least one annotated field, with the
+            class name and its parsed fields.
         """
-        if value is None:
-            return "required"
-        if isinstance(value, ast.Call):
-            func     = value.func
-            is_field = (isinstance(func, ast.Name) and func.id == "field") or (isinstance(func, ast.Attribute) and func.attr == "field")
-            if is_field:
-                for kw in value.keywords:
-                    if kw.arg == "default_factory":
-                        inner = self._safe_unparse(kw.value)
-                        return f"{inner}()"
-                    if kw.arg == "default":
-                        return self._safe_unparse(kw.value)
-                return "factory"
-        return self._safe_unparse(value)
+        tree = ast.parse(path.read_text(encoding=self.spec.encoding))
 
-    def _safe_unparse(self, node: ast.expr | None) -> str:
-        """Returns the source text of an expression node, empty string for None."""
-        if node is None:
-            return ""
-        return ast.unparse(node)
+        classes: list[dict[str, object]] = []
+        for node in tree.body:
+            if not isinstance(node, ast.ClassDef):
+                continue
+            if not self._is_dataclass(node):
+                continue
+            fields = self._parse_fields(node)
+            if not fields:
+                continue
+            classes.append({"name": node.name, "fields": fields})
+        return classes
 
     def _section_units(self) -> list[tuple[str, list[Path]]]:
         """Groups the configuration package into sections of source files.
 
         Each subpackage becomes one section holding its modules recursively, and
         each top-level module becomes a section of its own. Sections named in
-        SECTION_ORDER come first, in that order, and any others follow.
+        section_order come first, in that order, and any others follow.
 
         Returns:
             List of (section name, module paths) pairs in display order.
@@ -181,39 +204,40 @@ class ConfigRegistry:
         for f in files:
             units[f.stem] = [f]
 
-        known = [s for s in self.SECTION_ORDER if s in units]
-        extra = [s for s in units if s not in self.SECTION_ORDER]
+        known = [s for s in self.spec.section_order if s in units]
+        extra = [s for s in units if s not in self.spec.section_order]
         return [(s, units[s]) for s in known + extra]
 
     def _rel_module(self, path: Path) -> str:
         """Returns the module path relative to the configuration directory, suffix stripped."""
         return path.relative_to(self.paths.config_dir).with_suffix("").as_posix()
 
-    def _attach_descriptions(self, cls: dict) -> None:
+    def _attach_descriptions(self, cls: MutableMapping[str, object]) -> None:
         """Writes the curated class summary and per-field descriptions into a class entry.
 
         Args:
             cls : Parsed class entry, already carrying its module path.
 
         Raises:
-            KeyError : If the class or any of its fields is unclaimed in the descriptions file, which is how new settings are caught.
+            KeyError : If the class or any of its fields is unclaimed in the descriptions file.
         """
-        entry       = self.descriptions["configs"][f"{cls['module']}::{cls['name']}"]
+        configs     = self.descriptions["configs"]
+        entry       = configs[f"{cls['module']}::{cls['name']}"]
         cls["desc"] = entry["summary"]
         field_descs = entry["fields"]
-        for field in cls["fields"]:
-            field["desc"] = field_descs[field["name"]]
+        for field_entry in cls["fields"]:
+            field_entry["desc"] = field_descs[field_entry["name"]]
 
-    def _parse_sections(self) -> list[dict]:
+    def _parse_sections(self) -> list[dict[str, object]]:
         """Parses every section and returns the described class groups.
 
         Returns:
             One entry per non-empty section with its module name, display title,
             section description and the described dataclasses it contains.
         """
-        groups = []
+        groups: list[dict[str, object]] = []
         for section, files in self._section_units():
-            classes = []
+            classes: list[dict[str, object]] = []
             for path in files:
                 for cls in self._parse_module(path):
                     cls["module"] = self._rel_module(path)
@@ -223,13 +247,13 @@ class ConfigRegistry:
                 continue
             groups.append({
                 "module"  : section,
-                "title"   : self.SECTION_TITLES.get(section, section.replace("_", " ").title()),
+                "title"   : self.spec.section_titles.get(section, section.replace("_", " ").title()),
                 "desc"    : self.descriptions["sections"][section],
                 "classes" : classes,
             })
         return groups
 
-    def collect(self) -> list[dict]:
+    def collect(self) -> list[dict[str, object]]:
         """Returns the described config sections, reparsing only when the sources change.
 
         Returns:
@@ -245,15 +269,15 @@ class ConfigRegistry:
         self.collected = (signature, groups)
         return groups
 
-    def leaf_descriptions(self, leaves: list[dict]) -> dict:
+    def leaf_descriptions(self, leaves: Sequence[Mapping[str, str]]) -> dict[str, str]:
         """Returns the description of every resolved config leaf, keyed by its dotted path.
 
         Args:
-            leaves : Resolved leaves, each carrying its ``path`` and the ``section_class`` of the dataclass it belongs to.
+            leaves : Resolved leaves, each carrying its `path` and the `section_class` of the dataclass it belongs to.
 
         Returns:
             Mapping of dotted path to field description, for the launch form's field hints.
         """
-        fields = {cls["name"]: {field["name"]: field["desc"] for field in cls["fields"]} for group in self.collect() for cls in group["classes"]}
+        fields = {cls["name"]: {field_item["name"]: field_item["desc"] for field_item in cls["fields"]} for group in self.collect() for cls in group["classes"]}
 
         return {leaf["path"]: fields[leaf["section_class"]][leaf["path"].split(".", 1)[1]] for leaf in leaves}

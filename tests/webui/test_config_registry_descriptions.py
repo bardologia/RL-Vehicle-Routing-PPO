@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from config_registry        import ConfigRegistry
+from config_registry        import ConfigRegistry, config_registry_spec
 from project_paths          import ProjectPaths
 from script_config_resolver import ScriptConfigResolver
 
@@ -26,7 +26,7 @@ def _classes(groups):
 
 
 def test_collect_covers_every_configuration_module(groups):
-    assert [group["module"] for group in groups] == ConfigRegistry.SECTION_ORDER
+    assert [group["module"] for group in groups] == list(config_registry_spec.section_order)
 
 
 def test_every_section_class_and_field_is_described(groups):

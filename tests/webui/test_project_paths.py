@@ -1,28 +1,19 @@
-"""Tests for the console's project path registry.
-
-Covers the directories derived from the root, the root override that keeps a
-console off the live repository, the refusal of a root that is not a routing
-checkout, the entry-point registry and the interpreter preference.
-"""
-
 from __future__ import annotations
 
 import sys
 
 import pytest
 
-from project_paths import ProjectPaths
+from project_paths import ProjectPaths, project_path_spec
 
 
 def _root(path):
-    """Creates the directories a routing checkout must hold under a temporary root."""
-    for name in ProjectPaths.REQUIRED_DIRS:
+    for name in project_path_spec.required_dirs:
         (path / name).mkdir(parents=True)
     return path
 
 
 def test_a_root_override_moves_every_state_directory(tmp_path):
-    """Jobs, saved runs, templates, sequences and telemetry all live under the given root's logs/webui."""
     paths = ProjectPaths(_root(tmp_path))
 
     assert paths.repo_root == tmp_path
@@ -33,13 +24,11 @@ def test_a_root_override_moves_every_state_directory(tmp_path):
 
 
 def test_a_root_that_is_not_a_checkout_is_refused(tmp_path):
-    """A root missing a required directory is refused, naming what is missing."""
     with pytest.raises(ValueError, match="missing main, configuration, core, webui"):
         ProjectPaths(tmp_path)
 
 
 def test_the_entry_registry_names_the_three_scripts(tmp_path):
-    """The three routing scripts map to main/<key>.py and the shared Config; anything else is unknown."""
     paths = ProjectPaths(_root(tmp_path))
     entry = paths.script_entry("infer")
 
@@ -51,7 +40,6 @@ def test_the_entry_registry_names_the_three_scripts(tmp_path):
 
 
 def test_the_routing_environment_is_preferred(tmp_path):
-    """The routing-ppo environment wins over others, the first one is the fallback, the running one the last resort."""
     paths = ProjectPaths(_root(tmp_path))
     found = [{"label": "conda:base", "path": "/base/python"}, {"label": "conda:routing-ppo", "path": "/env/python"}]
 
