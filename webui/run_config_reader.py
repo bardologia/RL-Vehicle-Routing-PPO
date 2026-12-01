@@ -12,38 +12,54 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
+from collections.abc import Mapping
+from dataclasses     import dataclass, field
+from pathlib         import Path
 
 from config_value_render import ConfigValueRenderer
 from web_logger          import WebLogger
+
+
+@dataclass(frozen=True)
+class RunConfigMapping:
+    """File pattern and meta-to-config field mapping for evaluation reports.
+
+    Attributes:
+        report_pattern  : Compiled filename pattern matching evaluation report JSON files.
+        sections        : Meta sub-blocks and the config section name each maps onto.
+        scalars         : Top-level meta keys and the dotted config path each maps onto.
+        identity_leaves : Dotted paths naming the source run itself, withheld from every read.
+        encoding        : Text encoding used when reading evaluation reports.
+    """
+
+    report_pattern  : re.Pattern[str]          = field(default_factory=lambda: re.compile(r"^evaluation_seed(\d+)\.json$"))
+    sections        : tuple[tuple[str, str], ...] = (("env", "env"), ("reward", "reward"))
+    scalars         : tuple[tuple[str, str], ...] = (
+        ("run_name",            "io.run_name"),
+        ("checkpoint_filename", "io.checkpoint_filename"),
+        ("seed",                "evaluation.seed"),
+        ("episodes",            "evaluation.episodes"),
+        ("greedy",              "evaluation.greedy"),
+        ("workers",             "evaluation.workers"),
+    )
+    identity_leaves : tuple[str, ...]          = ("io.run_name",)
+    encoding        : str                      = "utf-8"
 
 
 class RunConfigReader:
     """Finds and reads the evaluation settings recorded in run directories.
 
     Attributes:
-        REPORT          : File name pattern of an evaluation report.
-        SECTIONS        : Meta blocks and the config section their keys map onto.
-        SCALARS         : Top-level meta keys and the dotted config path each maps onto.
-        IDENTITY_LEAVES : Dotted paths naming the source run itself; withheld from every read.
-        logger          : Web logger used to record what each listing and read found.
+        logger  : Web logger used to record what each listing and read found.
+        mapping : RunConfigMapping defining report matching and config path mappings.
     """
 
-    REPORT          = re.compile(r"^evaluation_seed(\d+)\.json$")
-    SECTIONS        = {"env": "env", "reward": "reward"}
-    SCALARS         = {"run_name": "io.run_name", "checkpoint_filename": "io.checkpoint_filename", "seed": "evaluation.seed", "episodes": "evaluation.episodes", "greedy": "evaluation.greedy", "workers": "evaluation.workers"}
-    IDENTITY_LEAVES = ("io.run_name",)
-
-    def __init__(self, logger: WebLogger) -> None:
+    def __init__(self, logger: WebLogger, mapping: RunConfigMapping | None = None) -> None:
         """Stores the logger used to report listing and read results."""
-        self.logger = logger
+        self.logger  = logger
+        self.mapping = mapping or RunConfigMapping()
 
-    def _report(self, run_dir: Path) -> Path | None:
-        """Returns the most recently written evaluation report of a run directory, or None."""
-        reports = [path for path in run_dir.iterdir() if path.is_file() and self.REPORT.match(path.name)]
-        return max(reports, key=lambda path: path.stat().st_mtime) if reports else None
-
-    def list_runs(self, raw_base: str) -> dict:
+    def list_runs(self, raw_base: str) -> dict[str, object]:
         """Lists every run directory directly below a root that holds an evaluation report.
 
         Args:
@@ -60,6 +76,7 @@ class RunConfigReader:
         for run_dir in sorted(base.iterdir()):
             if not run_dir.is_dir() or run_dir.name.startswith("."):
                 continue
+
             found = self._report(run_dir)
             if found is not None:
                 entries.append({"name": run_dir.name, "path": str(run_dir), "source": found.name})
@@ -67,20 +84,21 @@ class RunConfigReader:
         self.logger.info(f"run configs: listed {len(entries)} under {base}")
         return {"ok": True, "base": str(base), "runs": entries}
 
-    def _flatten(self, meta: dict) -> dict:
+    def _flatten(self, meta: Mapping[str, object]) -> dict[str, str]:
         """Maps an evaluation report's meta block onto dotted config paths with rendered values."""
-        mapping = {}
+        mapping: dict[str, str] = {}
 
-        for block, section in self.SECTIONS.items():
-            for name, value in meta[block].items():
+        for block, section in self.mapping.sections:
+            section_values = meta[block]
+            for name, value in section_values.items():
                 mapping[f"{section}.{name}"] = ConfigValueRenderer.render(value)
 
-        for name, path in self.SCALARS.items():
+        for name, path in self.mapping.scalars:
             mapping[path] = ConfigValueRenderer.render(meta[name])
 
         return mapping
 
-    def read(self, raw_path: str) -> dict:
+    def read(self, raw_path: str) -> dict[str, object]:
         """Reads the recorded settings of one run as dotted paths with rendered values.
 
         The run's own name is split out into ``identity`` instead of being
@@ -102,13 +120,18 @@ class RunConfigReader:
             return {"ok": False, "error": f"{run_dir.name} holds no evaluation report; only evaluated runs record their settings"}
 
         try:
-            meta = json.loads(found.read_text(encoding="utf-8"))["meta"]
+            meta = json.loads(found.read_text(encoding=self.mapping.encoding))["meta"]
         except (OSError, ValueError, KeyError) as exc:
             return {"ok": False, "error": f"could not read the meta block of {found}: {exc}"}
 
         mapping  = self._flatten(meta)
-        rendered = {path: value for path, value in mapping.items() if path not in self.IDENTITY_LEAVES}
-        identity = sorted(path for path in mapping if path in self.IDENTITY_LEAVES)
+        rendered = {path: value for path, value in mapping.items() if path not in self.mapping.identity_leaves}
+        identity = sorted(path for path in mapping if path in self.mapping.identity_leaves)
 
         self.logger.info(f"run configs: read {len(rendered)} fields from {found}, {len(identity)} identity fields withheld")
         return {"ok": True, "run": run_dir.name, "source": found.name, "config": rendered, "identity": identity}
+
+    def _report(self, run_dir: Path) -> Path | None:
+        """Returns the most recently written evaluation report of a run directory, or None."""
+        reports = [path for path in run_dir.iterdir() if path.is_file() and self.mapping.report_pattern.match(path.name)]
+        return max(reports, key=lambda path: path.stat().st_mtime) if reports else None
