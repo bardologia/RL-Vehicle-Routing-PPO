@@ -87,28 +87,33 @@ def _build_field_groups(widgets: WidgetSpecs) -> dict[str, object]:
     }
 
 
+def _build_train_layout(widgets: WidgetSpecs, g: Mapping[str, object]) -> dict[str, object]:
+    """Builds the declared launch form layout for the train entry point."""
+    return {
+        "essentials": ["io.run_name", {"path": "training.num_updates", "widget": widgets.num_updates}, {"path": "io.resume_from_run", "widget": widgets.pick_run}],
+        "sections": [
+            {"key": "run", "title": "Run", "panels": [{"kind": "fields", "groups": [g["group_run"]]}]},
+            {"key": "training", "title": "Training", "panels": [{"kind": "fields", "groups": [
+                {"title": "Loop", "fields": [{"path": "training.episodes_per_update", "widget": widgets.num_episodes}, {"path": "training.minibatch_size", "widget": widgets.num_batch}, {"path": "training.num_epochs", "widget": widgets.num_epochs}]},
+                {"title": "Compute", "fields": [{"path": "training.device", "widget": widgets.ch_device}, {"path": "training.workers", "widget": widgets.num_workers}]},
+            ]}]},
+            {"key": "optimisation", "title": "Optimisation", "panels": [{"kind": "fields", "groups": [g["group_lr"], g["group_entropy"], g["group_ppo"]]}]},
+            g["scenario_section"],
+            g["reward_section"],
+            {"key": "model", "title": "Model", "panels": [{"kind": "fields", "groups": [g["group_arch"]]}]},
+            {"key": "monitoring", "title": "Monitoring", "panels": [{"kind": "fields", "groups": [g["group_monitor"]]}]},
+            g["services_section"],
+        ],
+        "hidden_sections": ["evaluation", "inference"],
+    }
+
+
 def _build_layouts(widgets: WidgetSpecs) -> dict[str, dict[str, object]]:
     """Constructs the per-script launch form layout dictionary from shared widgets."""
     g = _build_field_groups(widgets)
 
     return {
-        "train": {
-            "essentials": ["io.run_name", {"path": "training.num_updates", "widget": widgets.num_updates}, {"path": "io.resume_from_run", "widget": widgets.pick_run}],
-            "sections": [
-                {"key": "run", "title": "Run", "panels": [{"kind": "fields", "groups": [g["group_run"]]}]},
-                {"key": "training", "title": "Training", "panels": [{"kind": "fields", "groups": [
-                    {"title": "Loop", "fields": [{"path": "training.episodes_per_update", "widget": widgets.num_episodes}, {"path": "training.minibatch_size", "widget": widgets.num_batch}, {"path": "training.num_epochs", "widget": widgets.num_epochs}]},
-                    {"title": "Compute", "fields": [{"path": "training.device", "widget": widgets.ch_device}, {"path": "training.workers", "widget": widgets.num_workers}]},
-                ]}]},
-                {"key": "optimisation", "title": "Optimisation", "panels": [{"kind": "fields", "groups": [g["group_lr"], g["group_entropy"], g["group_ppo"]]}]},
-                g["scenario_section"],
-                g["reward_section"],
-                {"key": "model", "title": "Model", "panels": [{"kind": "fields", "groups": [g["group_arch"]]}]},
-                {"key": "monitoring", "title": "Monitoring", "panels": [{"kind": "fields", "groups": [g["group_monitor"]]}]},
-                g["services_section"],
-            ],
-            "hidden_sections": ["evaluation", "inference"],
-        },
+        "train": _build_train_layout(widgets, g),
         "evaluate": {
             "essentials": [{"path": "io.run_name", "widget": widgets.need_run}, {"path": "evaluation.episodes", "widget": widgets.num_eval}],
             "sections": [

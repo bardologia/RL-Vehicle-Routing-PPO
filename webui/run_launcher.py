@@ -6,6 +6,8 @@ and hands the run to the process manager, immediately or through the queue.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from process_manager import ProcessManager
 from project_paths   import ProjectPaths
 from web_logger      import WebLogger
@@ -42,7 +44,7 @@ class RunLauncher:
             return ""
         return f"unknown interpreter '{interpreter}'; pick one of the environments listed by the console"
 
-    def execute(self, key: str, interpreter: str, overrides: dict, follow_up: str | None, detach: bool, queue: bool) -> dict:
+    def execute(self, key: str, interpreter: str, overrides: Mapping[str, object], follow_up: str | None, detach: bool, queue: bool) -> dict[str, object]:
         """Launches or queues an entry point.
 
         Args:
