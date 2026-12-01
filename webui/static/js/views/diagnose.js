@@ -75,6 +75,180 @@ export class DiagnoseView {
 
   leave() {}
 
+  writeFigures() {
+    FigureStates.write(this.figures.diverge, FigureStates.diverge(this.report));
+    FigureStates.write(this.figures.share, FigureStates.share(this.report));
+  }
+
+  clearReport() {
+    this.run = null;
+    this.seed = null;
+    this.report = null;
+    this.findings = [];
+    this.table = null;
+    this.dateline.textContent = "";
+    this.kpis.innerHTML = "";
+    this.flags.innerHTML = "";
+    this.evaluateLink.href = "#/launch/evaluate";
+    this.writeFigures();
+  }
+
+  renderSelectors(run, missing) {
+    const ordered = [...this.runs].sort((a, b) => Number(Boolean(b.loadable && b.reports.length)) - Number(Boolean(a.loadable && a.reports.length)) || Number(b.reports.length > 0) - Number(a.reports.length > 0));
+    const placeholder = run ? "" : `<option value="" selected disabled>${missing ? `${esc(missing)} (not found)` : "no run selected"}</option>`;
+    this.runSelect.innerHTML = placeholder + ordered.map((entry) => `<option value="${esc(entry.name)}"${run && entry.name === run.name ? " selected" : ""}>${esc(entry.name)}${entry.reports.length ? "" : " (no report)"}${entry.loadable === false ? " (not loadable)" : ""}</option>`).join("");
+    this.runSelect.disabled = !this.runs.length;
+    const seeds = run ? run.reports.map((report) => report.seed) : [];
+    this.seedSelect.innerHTML = seeds.length ? seeds.map((seed) => `<option value="${seed}"${seed === this.seed ? " selected" : ""}>${seed}</option>`).join("") : `<option>none</option>`;
+    this.seedSelect.disabled = seeds.length < 2;
+    this.seedWrap.hidden = seeds.length < 2;
+  }
+
+  renderFacts() {
+    const meta = this.report.meta;
+    this.dateline.textContent = [plural(meta.episodes, "scenario"), `seeds ${meta.seed} to ${meta.seed + meta.episodes - 1}`, meta.greedy ? "greedy" : "sampled", `update ${meta.update_index}`, `${Math.round(meta.seconds)} s`].join(", ");
+    const actions = { report: `<a class="btn btn--sm" href="${esc(Links.evaluate(this.run))}">Evaluate this run</a>`, curves: `<a class="btn btn--sm" href="${esc(Links.runs(this.run, "health"))}">Training health</a>` };
+    this.flags.innerHTML = FindingsList.strip(this.findings, { actions, scope: `Rules over report seed ${this.seed}, the checkpoint and the training curves.` });
+  }
+
+  renderDecisions() {
+    const model = this.report.model;
+    const ev = model.explained_variance;
+    const decisions = `of ${fmtInt(model.decisions)} decisions`;
+    this.kpis.innerHTML = kpiRow([
+      { key: "confidence", label: "Chosen probability", value: fmtFixed(model.mean_chosen_probability, 2), subs: [decisions], title: `Mean policy probability of the vehicle the model picked, over its ${this.report.meta.greedy ? "greedy" : "sampled"} picks on the report scenarios.` },
+      { key: "critic", label: "Critic", value: isNum(ev) ? fmtFixed(ev, 2) : NONE, subs: ["explained variance"], title: isNum(ev) ? "Explained variance of the critic's value estimate against the return to go, over the same decisions." : "The returns to go do not vary, so explained variance is undefined." },
+      { key: "bias", label: "Value bias", value: fmtSigned(model.value_bias, 3), unit: "pts", subs: ["estimate minus return"], title: "Mean value estimate minus the return to go, in points." },
+    ], { columns: 3 });
+  }
+
+  scatterHeight(node) {
+    const table = this.content.querySelector("[data-panel=scenarios] .dtable");
+    if (!table || !table.offsetHeight) return 320;
+    const height = table.getBoundingClientRect().bottom - 18 - node.getBoundingClientRect().top;
+    return Math.round(Math.max(240, Math.min(420, height)));
+  }
+
+  scenarioHash(scenario) {
+    return Links.episode(this.run, this.seed, scenario.index);
+  }
+
+  openScenario(scenario) {
+    this.app.router.go(this.scenarioHash(scenario));
+  }
+
+  drawScatter() {
+    const node = this.content.querySelector("[data-role=scatter]");
+    const reference = this.reference;
+    const points = this.report.scenarios.map((scenario) => ({ x: scenario.return[reference], y: scenario.return.model, title: `Scenario ${scenario.index}, ${plural(scenario.jobs, "job")}, ${plural(scenario.vehicles, "vehicle")}`, scenario }));
+    Scatter.render(node, points, { xLabel: `${Agents.label(reference)} return`, yLabel: "model return", height: this.scatterHeight(node), onClick: (point) => this.openScenario(point.scenario) });
+  }
+
+  drawCharts() {
+    AgentTable.render(this.content.querySelector("[data-role=agents]"), this.report);
+    this.drawScatter();
+    IntervalPlot.render(this.content.querySelector("[data-role=by-size]"), ScenarioGroups.rows(this.report), { zeroLine: true, signed: true, xLabel: "model minus greedy insertion, pts" });
+    const shares = this.report.model.vehicle_share.map((share, index) => ({ label: String(index), value: share * 100, tip: Tooltip.rows(`vehicle index ${index}`, [["share of picks", `${fmtFixed(share * 100, 1)}%`], ["picks", fmtInt(this.report.model.decisions)]]) }));
+    ColumnChart.render(this.content.querySelector("[data-role=vehicle-share]"), shares, { xLabel: "vehicle index", yLabel: "% of picks", height: 212, digits: 1 });
+  }
+
+  buildScenarios() {
+    const versus = (agent) => (row) => row.return.model - row.return[agent];
+    const signed = (value) => `<span class="${isNum(value) && Math.abs(value) > 5e-7 ? (value > 0 ? "gain" : "loss") : ""}">${fmtSigned(value)}</span>`;
+    const worst = Math.max(1e-9, ...this.report.scenarios.map((row) => Math.max(0, -versus("greedy_insertion")(row))));
+    const agentReturn = (agent) => ({ key: `return_${agent}`, label: Agents.label(agent), unit: "pts", numeric: true, hideable: true, hidden: true, full: `Return of ${Agents.label(agent)}`, sortValue: (row) => row.return[agent], render: (row) => fmtSigned(row.return[agent]) });
+
+    const columns = [
+      { key: "index", label: "Scenario", numeric: true, render: (row) => `<a href="${esc(this.scenarioHash(row))}" data-hint="Replay with every agent in Episode">${row.index}</a>` },
+      { key: "seed", label: "Seed", numeric: true, hideable: true, hidden: true },
+      { key: "jobs", label: "Jobs", numeric: true },
+      { key: "vehicles", label: "Vehicles", numeric: true },
+      { key: "vs_greedy", label: "Vs greedy", full: "Model minus greedy insertion return", unit: "pts", numeric: true, sortValue: versus("greedy_insertion"), render: (row) => signed(versus("greedy_insertion")(row)), bar: { value: (row) => Math.max(0, -versus("greedy_insertion")(row)), max: () => worst } },
+      { key: "vs_joint", label: "Vs joint", full: "Model minus VROOM joint return", unit: "pts", numeric: true, sortValue: versus("vroom_joint"), render: (row) => signed(versus("vroom_joint")(row)) },
+      { key: "route_hours", label: "Route", full: "Model route hours", unit: "h", numeric: true, sortValue: (row) => row.route_hours.model, render: (row) => fmtFixed(row.route_hours.model, 2) },
+      { key: "gap", label: "Gap", full: "Model route hours over the VROOM joint plan", unit: "%", numeric: true, sortValue: (row) => row.gap_pct.model, render: (row) => fmtSigned(row.gap_pct.model, 1) },
+      { key: "unassigned", label: "Unassigned", full: "Jobs the model left unassigned", unit: "jobs", numeric: true, sortValue: (row) => row.unassigned.model, render: (row) => (row.unassigned.model ? `<span class="loss">${row.unassigned.model}</span>` : "0") },
+      ...Agents.NAMES.filter((agent) => this.report.agents[agent]).map(agentReturn),
+    ];
+
+    this.table = new DataTable(this.content.querySelector("[data-role=scenarios]"), {
+      columns,
+      rowKey: (row) => row.index,
+      storeKey: "diagnose.scenarios",
+      menuHost: this.content.querySelector("[data-panel=scenarios] [data-role=panel-actions]"),
+      sort: { key: "vs_greedy", descending: false },
+      onOpen: (row) => this.openScenario(row),
+      emptyText: "The report holds no scenario.",
+    });
+    this.table.setRows(this.report.scenarios);
+    const first = this.table.sortedRows()[0];
+    if (first) this.table.setSelected(first.index);
+  }
+
+  moveRow(step) {
+    if (!this.table || !this.report) return false;
+    const rows = this.table.sortedRows();
+    const at = rows.findIndex((row) => String(row.index) === this.table.selected);
+    const next = rows[Math.max(0, Math.min(rows.length - 1, at + step))];
+    if (next) this.table.setSelected(next.index, true);
+    return true;
+  }
+
+  openSelected() {
+    if (!this.table || !this.report || this.table.selected === null) return false;
+    const focus = document.activeElement;
+    if (focus && focus !== document.body && !this.table.container.contains(focus)) return false;
+    this.openScenario(this.table.find(this.table.selected));
+    return true;
+  }
+
+  focusPanel(key) {
+    focusTarget(this.content.querySelector(`[data-panel="${CSS.escape(key)}"]`));
+  }
+
+  render() {
+    this.renderFacts();
+    const meta = this.report.meta;
+    const model = this.report.model;
+    this.content.innerHTML = `
+      <section class="panel" data-panel="agents">
+        ${panelHead("Agents", { note: `pts, n = ${meta.episodes}`, info: AgentTable.info(this.report) })}
+        <div class="panel__body" data-role="agents"></div>
+      </section>
+      <div class="grid-12">
+        <section class="panel span-5 diag__scatter" data-panel="paired-scatter">
+          ${panelHead("Model against", { note: "pts", info: infoText("One point per scenario: the model's return against the return of the chosen agent on the same scenario.", "Points above the diagonal are scenarios the model won. Click a point to replay the scenario in Episode with every agent."), actions: `<span data-role="reference"></span>` })}
+          <div class="panel__body"><div data-role="scatter"></div></div>
+        </section>
+        <section class="panel panel--flush span-7" data-panel="scenarios">
+          ${panelHead("Scenarios", { note: "worst for the model first", info: infoText("One row per held-out scenario. Vs greedy and vs joint are the model's return minus that agent's on the same scenario, in points; negative means the model did worse. Route hours, gap and unassigned are the model's.", "J and K move, Enter or a click replays the scenario in Episode with the five agents. The Columns menu holds the seed and every agent's return.") })}
+          <div class="panel__body"><div data-role="scenarios" class="diag__scenarios"></div></div>
+        </section>
+      </div>
+      <div class="grid-12">
+        <section class="panel span-7" data-panel="by-size">
+          ${panelHead("Model minus greedy insertion by scenario size", { note: "pts per scenario", info: infoText("Mean paired return difference, model minus greedy insertion, over the scenarios of each fleet size and each band of job counts, with a 95% Student t interval.", "A group of one scenario has no interval.") })}
+          <div class="panel__body"><div data-role="by-size"></div></div>
+        </section>
+        <section class="panel span-5" data-panel="decisions">
+          ${panelHead("Vehicle share", { note: `% of ${fmtInt(model.decisions)} picks`, info: infoText("Share of the model's picks per fleet index, over every decision on the report scenarios.", "Index 2 exists only in fleets of three or more and index 3 only in fleets of four, so their shares are lower by construction. One index taking 90% of the picks fails the collapse rule.") })}
+          <div class="panel__body"><div data-role="vehicle-share"></div></div>
+        </section>
+      </div>`;
+
+    const available = REFERENCES.filter((key) => this.report.agents[key]).map((key) => ({ value: key, label: Agents.label(key) }));
+    if (!available.some((option) => option.value === this.reference)) this.reference = available[0].value;
+    new Segmented(this.content.querySelector("[data-role=reference]"), available, this.reference, (value) => {
+      this.reference = value;
+      this.drawScatter();
+    }, "Reference agent");
+
+    this.writeFigures();
+    this.buildScenarios();
+    this.renderDecisions();
+    this.drawCharts();
+  }
+
   async enter(parts, query) {
     const token = (this.token += 1);
     this.errorNode.innerHTML = "";
@@ -142,179 +316,5 @@ export class DiagnoseView {
     this.findings = findings.findings;
     this.render();
     if (query.panel) this.focusPanel(query.panel);
-  }
-
-  clearReport() {
-    this.run = null;
-    this.seed = null;
-    this.report = null;
-    this.findings = [];
-    this.table = null;
-    this.dateline.textContent = "";
-    this.kpis.innerHTML = "";
-    this.flags.innerHTML = "";
-    this.evaluateLink.href = "#/launch/evaluate";
-    this.writeFigures();
-  }
-
-  writeFigures() {
-    FigureStates.write(this.figures.diverge, FigureStates.diverge(this.report));
-    FigureStates.write(this.figures.share, FigureStates.share(this.report));
-  }
-
-  renderSelectors(run, missing) {
-    const ordered = [...this.runs].sort((a, b) => Number(Boolean(b.loadable && b.reports.length)) - Number(Boolean(a.loadable && a.reports.length)) || Number(b.reports.length > 0) - Number(a.reports.length > 0));
-    const placeholder = run ? "" : `<option value="" selected disabled>${missing ? `${esc(missing)} (not found)` : "no run selected"}</option>`;
-    this.runSelect.innerHTML = placeholder + ordered.map((entry) => `<option value="${esc(entry.name)}"${run && entry.name === run.name ? " selected" : ""}>${esc(entry.name)}${entry.reports.length ? "" : " (no report)"}${entry.loadable === false ? " (not loadable)" : ""}</option>`).join("");
-    this.runSelect.disabled = !this.runs.length;
-    const seeds = run ? run.reports.map((report) => report.seed) : [];
-    this.seedSelect.innerHTML = seeds.length ? seeds.map((seed) => `<option value="${seed}"${seed === this.seed ? " selected" : ""}>${seed}</option>`).join("") : `<option>none</option>`;
-    this.seedSelect.disabled = seeds.length < 2;
-    this.seedWrap.hidden = seeds.length < 2;
-  }
-
-  renderFacts() {
-    const meta = this.report.meta;
-    this.dateline.textContent = [plural(meta.episodes, "scenario"), `seeds ${meta.seed} to ${meta.seed + meta.episodes - 1}`, meta.greedy ? "greedy" : "sampled", `update ${meta.update_index}`, `${Math.round(meta.seconds)} s`].join(", ");
-    const actions = { report: `<a class="btn btn--sm" href="${esc(Links.evaluate(this.run))}">Evaluate this run</a>`, curves: `<a class="btn btn--sm" href="${esc(Links.runs(this.run, "health"))}">Training health</a>` };
-    this.flags.innerHTML = FindingsList.strip(this.findings, { actions, scope: `Rules over report seed ${this.seed}, the checkpoint and the training curves.` });
-  }
-
-  render() {
-    this.renderFacts();
-    const meta = this.report.meta;
-    const model = this.report.model;
-    this.content.innerHTML = `
-      <section class="panel" data-panel="agents">
-        ${panelHead("Agents", { note: `pts, n = ${meta.episodes}`, info: AgentTable.info(this.report) })}
-        <div class="panel__body" data-role="agents"></div>
-      </section>
-      <div class="grid-12">
-        <section class="panel span-5 diag__scatter" data-panel="paired-scatter">
-          ${panelHead("Model against", { note: "pts", info: infoText("One point per scenario: the model's return against the return of the chosen agent on the same scenario.", "Points above the diagonal are scenarios the model won. Click a point to replay the scenario in Episode with every agent."), actions: `<span data-role="reference"></span>` })}
-          <div class="panel__body"><div data-role="scatter"></div></div>
-        </section>
-        <section class="panel panel--flush span-7" data-panel="scenarios">
-          ${panelHead("Scenarios", { note: "worst for the model first", info: infoText("One row per held-out scenario. Vs greedy and vs joint are the model's return minus that agent's on the same scenario, in points; negative means the model did worse. Route hours, gap and unassigned are the model's.", "J and K move, Enter or a click replays the scenario in Episode with the five agents. The Columns menu holds the seed and every agent's return.") })}
-          <div class="panel__body"><div data-role="scenarios" class="diag__scenarios"></div></div>
-        </section>
-      </div>
-      <div class="grid-12">
-        <section class="panel span-7" data-panel="by-size">
-          ${panelHead("Model minus greedy insertion by scenario size", { note: "pts per scenario", info: infoText("Mean paired return difference, model minus greedy insertion, over the scenarios of each fleet size and each band of job counts, with a 95% Student t interval.", "A group of one scenario has no interval.") })}
-          <div class="panel__body"><div data-role="by-size"></div></div>
-        </section>
-        <section class="panel span-5" data-panel="decisions">
-          ${panelHead("Vehicle share", { note: `% of ${fmtInt(model.decisions)} picks`, info: infoText("Share of the model's picks per fleet index, over every decision on the report scenarios.", "Index 2 exists only in fleets of three or more and index 3 only in fleets of four, so their shares are lower by construction. One index taking 90% of the picks fails the collapse rule.") })}
-          <div class="panel__body"><div data-role="vehicle-share"></div></div>
-        </section>
-      </div>`;
-
-    const available = REFERENCES.filter((key) => this.report.agents[key]).map((key) => ({ value: key, label: Agents.label(key) }));
-    if (!available.some((option) => option.value === this.reference)) this.reference = available[0].value;
-    new Segmented(this.content.querySelector("[data-role=reference]"), available, this.reference, (value) => {
-      this.reference = value;
-      this.drawScatter();
-    }, "Reference agent");
-
-    this.writeFigures();
-    this.buildScenarios();
-    this.renderDecisions();
-    this.drawCharts();
-  }
-
-  renderDecisions() {
-    const model = this.report.model;
-    const ev = model.explained_variance;
-    const decisions = `of ${fmtInt(model.decisions)} decisions`;
-    this.kpis.innerHTML = kpiRow([
-      { key: "confidence", label: "Chosen probability", value: fmtFixed(model.mean_chosen_probability, 2), subs: [decisions], title: `Mean policy probability of the vehicle the model picked, over its ${this.report.meta.greedy ? "greedy" : "sampled"} picks on the report scenarios.` },
-      { key: "critic", label: "Critic", value: isNum(ev) ? fmtFixed(ev, 2) : NONE, subs: ["explained variance"], title: isNum(ev) ? "Explained variance of the critic's value estimate against the return to go, over the same decisions." : "The returns to go do not vary, so explained variance is undefined." },
-      { key: "bias", label: "Value bias", value: fmtSigned(model.value_bias, 3), unit: "pts", subs: ["estimate minus return"], title: "Mean value estimate minus the return to go, in points." },
-    ], { columns: 3 });
-  }
-
-  drawCharts() {
-    AgentTable.render(this.content.querySelector("[data-role=agents]"), this.report);
-    this.drawScatter();
-    IntervalPlot.render(this.content.querySelector("[data-role=by-size]"), ScenarioGroups.rows(this.report), { zeroLine: true, signed: true, xLabel: "model minus greedy insertion, pts" });
-    const shares = this.report.model.vehicle_share.map((share, index) => ({ label: String(index), value: share * 100, tip: Tooltip.rows(`vehicle index ${index}`, [["share of picks", `${fmtFixed(share * 100, 1)}%`], ["picks", fmtInt(this.report.model.decisions)]]) }));
-    ColumnChart.render(this.content.querySelector("[data-role=vehicle-share]"), shares, { xLabel: "vehicle index", yLabel: "% of picks", height: 212, digits: 1 });
-  }
-
-  drawScatter() {
-    const node = this.content.querySelector("[data-role=scatter]");
-    const reference = this.reference;
-    const points = this.report.scenarios.map((scenario) => ({ x: scenario.return[reference], y: scenario.return.model, title: `Scenario ${scenario.index}, ${plural(scenario.jobs, "job")}, ${plural(scenario.vehicles, "vehicle")}`, scenario }));
-    Scatter.render(node, points, { xLabel: `${Agents.label(reference)} return`, yLabel: "model return", height: this.scatterHeight(node), onClick: (point) => this.openScenario(point.scenario) });
-  }
-
-  scatterHeight(node) {
-    const table = this.content.querySelector("[data-panel=scenarios] .dtable");
-    if (!table || !table.offsetHeight) return 320;
-    const height = table.getBoundingClientRect().bottom - 18 - node.getBoundingClientRect().top;
-    return Math.round(Math.max(240, Math.min(420, height)));
-  }
-
-  scenarioHash(scenario) {
-    return Links.episode(this.run, this.seed, scenario.index);
-  }
-
-  openScenario(scenario) {
-    this.app.router.go(this.scenarioHash(scenario));
-  }
-
-  buildScenarios() {
-    const versus = (agent) => (row) => row.return.model - row.return[agent];
-    const signed = (value) => `<span class="${isNum(value) && Math.abs(value) > 5e-7 ? (value > 0 ? "gain" : "loss") : ""}">${fmtSigned(value)}</span>`;
-    const worst = Math.max(1e-9, ...this.report.scenarios.map((row) => Math.max(0, -versus("greedy_insertion")(row))));
-    const agentReturn = (agent) => ({ key: `return_${agent}`, label: Agents.label(agent), unit: "pts", numeric: true, hideable: true, hidden: true, full: `Return of ${Agents.label(agent)}`, sortValue: (row) => row.return[agent], render: (row) => fmtSigned(row.return[agent]) });
-
-    const columns = [
-      { key: "index", label: "Scenario", numeric: true, render: (row) => `<a href="${esc(this.scenarioHash(row))}" data-hint="Replay with every agent in Episode">${row.index}</a>` },
-      { key: "seed", label: "Seed", numeric: true, hideable: true, hidden: true },
-      { key: "jobs", label: "Jobs", numeric: true },
-      { key: "vehicles", label: "Vehicles", numeric: true },
-      { key: "vs_greedy", label: "Vs greedy", full: "Model minus greedy insertion return", unit: "pts", numeric: true, sortValue: versus("greedy_insertion"), render: (row) => signed(versus("greedy_insertion")(row)), bar: { value: (row) => Math.max(0, -versus("greedy_insertion")(row)), max: () => worst } },
-      { key: "vs_joint", label: "Vs joint", full: "Model minus VROOM joint return", unit: "pts", numeric: true, sortValue: versus("vroom_joint"), render: (row) => signed(versus("vroom_joint")(row)) },
-      { key: "route_hours", label: "Route", full: "Model route hours", unit: "h", numeric: true, sortValue: (row) => row.route_hours.model, render: (row) => fmtFixed(row.route_hours.model, 2) },
-      { key: "gap", label: "Gap", full: "Model route hours over the VROOM joint plan", unit: "%", numeric: true, sortValue: (row) => row.gap_pct.model, render: (row) => fmtSigned(row.gap_pct.model, 1) },
-      { key: "unassigned", label: "Unassigned", full: "Jobs the model left unassigned", unit: "jobs", numeric: true, sortValue: (row) => row.unassigned.model, render: (row) => (row.unassigned.model ? `<span class="loss">${row.unassigned.model}</span>` : "0") },
-      ...Agents.NAMES.filter((agent) => this.report.agents[agent]).map(agentReturn),
-    ];
-
-    this.table = new DataTable(this.content.querySelector("[data-role=scenarios]"), {
-      columns,
-      rowKey: (row) => row.index,
-      storeKey: "diagnose.scenarios",
-      menuHost: this.content.querySelector("[data-panel=scenarios] [data-role=panel-actions]"),
-      sort: { key: "vs_greedy", descending: false },
-      onOpen: (row) => this.openScenario(row),
-      emptyText: "The report holds no scenario.",
-    });
-    this.table.setRows(this.report.scenarios);
-    const first = this.table.sortedRows()[0];
-    if (first) this.table.setSelected(first.index);
-  }
-
-  moveRow(step) {
-    if (!this.table || !this.report) return false;
-    const rows = this.table.sortedRows();
-    const at = rows.findIndex((row) => String(row.index) === this.table.selected);
-    const next = rows[Math.max(0, Math.min(rows.length - 1, at + step))];
-    if (next) this.table.setSelected(next.index, true);
-    return true;
-  }
-
-  openSelected() {
-    if (!this.table || !this.report || this.table.selected === null) return false;
-    const focus = document.activeElement;
-    if (focus && focus !== document.body && !this.table.container.contains(focus)) return false;
-    this.openScenario(this.table.find(this.table.selected));
-    return true;
-  }
-
-  focusPanel(key) {
-    focusTarget(this.content.querySelector(`[data-panel="${CSS.escape(key)}"]`));
   }
 }

@@ -93,25 +93,6 @@ export class OverviewView {
     focusTarget(this.root.querySelector("[data-region=findings]"));
   }
 
-  pickSlot(slot) {
-    const name = this.slotNames[slot];
-    const run = this.runs ? this.runs.find((entry) => entry.name === name) : null;
-    if (!run) return;
-    if (!run.has_checkpoint) {
-      this.app.router.go(Links.runs(run.name));
-      return;
-    }
-    this.selected = run.name;
-    this.nodes.run.value = run.name;
-    this.renderCheckpoints();
-    this.loadRun();
-  }
-
-  enter() {
-    this.load();
-    if (!this.timer) this.timer = setInterval(() => this.loadActivity(), OVERVIEW_TIMING.activityPollMs);
-  }
-
   leave() {
     clearInterval(this.timer);
     this.timer = null;
@@ -136,33 +117,74 @@ export class OverviewView {
     if (event.target.closest('a[href="#/episode"]') && this.run) this.app.setContext(this.run.name, this.run.reports.length ? this.run.reports[0].seed : null);
   }
 
-  async load() {
-    const token = (this.token += 1);
-    this.nodes.error.innerHTML = "";
-    let runs;
-    let checkpoints;
-    try {
-      [runs, checkpoints] = await Promise.all([api.get("/api/runs"), api.get("/api/checkpoints")]);
-    } catch (error) {
-      this.nodes.error.innerHTML = failView("The runs and checkpoints could not be loaded.", error.message, error);
+  static dateline(run, seed, report) {
+    const parts = [`updated ${fmtAge(run.mtime)}`];
+    if (run.progress) parts.push(`update ${run.progress.update} of ${run.progress.updates}${run.progress.complete ? "" : ", training"}`);
+    if (seed !== null) parts.push(`report seed ${seed}`);
+    if (report) parts.push(`n = ${report.meta.episodes}`, report.meta.greedy ? "greedy" : "sampled");
+    return parts.join(", ");
+  }
+
+  static boardNote(sentence, actionHtml) {
+    return `<div class="over__note"><p>${esc(sentence)}</p>${actionHtml || ""}</div>`;
+  }
+
+  renderHead() {
+    const tiles = [...(this.statusTiles || [])];
+    if (this.findingCounts) tiles.push({ key: "findings", label: "Findings", detail: "fail / warn", value: `${this.findingCounts.FAIL} / ${this.findingCounts.WARN}`, subs: [`of ${plural(this.findingTotal, "rule")}`], title: "Rules flagged FAIL and WARN for this run. Click to open the list." });
+    this.nodes.kpis.innerHTML = tiles.length ? kpiRow(tiles, { columns: 4 }) : "";
+    const link = this.nodes.kpis.querySelector(".kpi[data-kpi=findings]");
+    if (link) {
+      link.tabIndex = 0;
+      link.setAttribute("role", "link");
+      link.classList.add("kpi--link");
+    }
+  }
+
+  drawBoard() {
+    if (!this.report) return;
+    const info = Popover.infoButton("Agents", infoText(`Mean episode return of every agent in the report of the selected run, and its paired difference against greedy insertion, both with a 95% interval, in points, n = ${this.report.meta.episodes}.`, "Hover a row for its interval. Diagnose holds the full agent table and the scenarios."));
+    AgentTable.render(this.nodes.status, this.report, { set: "brief", tail: info });
+  }
+
+  renderStatus(run, seed) {
+    const record = run.loadable ? `<a class="btn btn--sm btn--quiet" href="#/episode">Record episode</a>` : "";
+    if (!run.loadable) {
+      this.nodes["status-actions"].innerHTML = `<a class="btn" href="${esc(Links.runs(run.name))}">Open run</a>`;
+      this.nodes.status.innerHTML = errorBlock(`${run.name} does not load: ${run.reason || "no reason given"}.`);
       return;
     }
-    if (token !== this.token) return;
-    this.runs = runs.runs;
-    this.checkpoints = checkpoints.checkpoints;
-    this.loadActivity();
+    if (!this.report) {
+      this.nodes["status-actions"].innerHTML = record;
+      this.syncRecord();
+      this.nodes.status.innerHTML = OverviewView.boardNote(`${run.name} loads but has no evaluation report. Evaluating 200 held-out scenarios with the five agents takes about 3 to 4 minutes.`, `<a class="btn btn--primary" href="${esc(Links.evaluate(run.name))}">Evaluate this run</a>`);
+      return;
+    }
 
-    const context = this.app.context;
-    const loadable = this.runs.filter((run) => run.loadable);
-    const remembered = this.runs.find((entry) => entry.name === context.run && entry.reports.length);
-    const preferred = this.selected || (remembered ? remembered.name : null);
-    const run = this.runs.find((entry) => entry.name === preferred && entry.has_checkpoint) || loadable.find((entry) => entry.reports.length) || loadable[0] || null;
-    this.selected = run ? run.name : null;
-    this.renderCheckpoints();
-    const options = this.runs.filter((entry) => entry.has_checkpoint);
-    this.nodes.run.innerHTML = options.length ? options.map((entry) => `<option value="${esc(entry.name)}"${entry.name === this.selected ? " selected" : ""}>${esc(entry.name)}${entry.loadable ? "" : " (not loadable)"}</option>`).join("") : `<option>none</option>`;
-    this.nodes.run.disabled = !options.length;
-    await this.loadRun();
+    const report = this.report;
+    FigureStates.write(this.figures.plans, FigureStates.plans(report));
+    this.nodes.dateline.textContent = OverviewView.dateline(run, seed, report);
+    this.nodes["status-actions"].innerHTML = `<a class="btn btn--primary" href="${esc(Links.diagnose(run.name, seed))}">Open in Diagnose</a>${record}`;
+    const model = report.agents.model;
+    const paired = model.paired;
+    const separable = AgentTable.separable(paired);
+    this.statusTiles = [
+      { key: "return", label: "Model return", value: fmtSigned(model.mean_return), unit: "pts", subs: [`${fmtFixed(model.mean_route_hours, 2)} h, ${fmtFixed(model.mean_unassigned, 2)} unassigned`], title: "Mean episode return on the report scenarios: minus the route hours, minus the penalty per unassigned job." },
+      { key: "paired", label: "Vs greedy insertion", value: fmtSigned(paired.mean), unit: "pts", tone: separable ? (paired.mean > 0 ? "gain" : "loss") : "", subs: [`${paired.wins} / ${paired.ties} / ${paired.losses} won, tied, lost`], title: `Model minus greedy insertion on the same scenarios, paired. 95% interval ${fmtSigned(paired.low)} to ${fmtSigned(paired.high)} points${separable ? "" : ", not separable at this n"}.` },
+      { key: "gap", label: "Gap to VROOM", value: fmtSigned(model.mean_gap_pct, 1), unit: "%", subs: [`joint plan ${fmtFixed(report.agents.vroom_joint.mean_route_hours, 2)} h`], title: "Model route hours over those of one joint VROOM solve with every job and vehicle, in percent, averaged over scenarios." },
+    ];
+    this.renderHead();
+    this.drawBoard();
+    this.syncRecord();
+  }
+
+  renderFindings(run, seed, findings) {
+    const counts = FindingsList.counts(findings);
+    this.findingCounts = counts;
+    this.findingTotal = findings.length;
+    this.renderHead();
+    const actions = { report: `<a class="btn btn--sm" href="${esc(Links.evaluate(run.name))}">Evaluate this run</a>`, curves: `<a class="btn btn--sm" href="${esc(Links.runs(run.name, "health"))}">Training health</a>` };
+    this.nodes.findings.innerHTML = FindingsList.list(findings, { actions, columns: true, emptyText: `No rule is flagged for ${run.name}.` });
   }
 
   async loadRun() {
@@ -203,76 +225,6 @@ export class OverviewView {
     this.renderFindings(run, seed, findings.findings);
   }
 
-  static dateline(run, seed, report) {
-    const parts = [`updated ${fmtAge(run.mtime)}`];
-    if (run.progress) parts.push(`update ${run.progress.update} of ${run.progress.updates}${run.progress.complete ? "" : ", training"}`);
-    if (seed !== null) parts.push(`report seed ${seed}`);
-    if (report) parts.push(`n = ${report.meta.episodes}`, report.meta.greedy ? "greedy" : "sampled");
-    return parts.join(", ");
-  }
-
-  static boardNote(sentence, actionHtml) {
-    return `<div class="over__note"><p>${esc(sentence)}</p>${actionHtml || ""}</div>`;
-  }
-
-  renderStatus(run, seed) {
-    const record = run.loadable ? `<a class="btn btn--sm btn--quiet" href="#/episode">Record episode</a>` : "";
-    if (!run.loadable) {
-      this.nodes["status-actions"].innerHTML = `<a class="btn" href="${esc(Links.runs(run.name))}">Open run</a>`;
-      this.nodes.status.innerHTML = errorBlock(`${run.name} does not load: ${run.reason || "no reason given"}.`);
-      return;
-    }
-    if (!this.report) {
-      this.nodes["status-actions"].innerHTML = record;
-      this.syncRecord();
-      this.nodes.status.innerHTML = OverviewView.boardNote(`${run.name} loads but has no evaluation report. Evaluating 200 held-out scenarios with the five agents takes about 3 to 4 minutes.`, `<a class="btn btn--primary" href="${esc(Links.evaluate(run.name))}">Evaluate this run</a>`);
-      return;
-    }
-
-    const report = this.report;
-    FigureStates.write(this.figures.plans, FigureStates.plans(report));
-    this.nodes.dateline.textContent = OverviewView.dateline(run, seed, report);
-    this.nodes["status-actions"].innerHTML = `<a class="btn btn--primary" href="${esc(Links.diagnose(run.name, seed))}">Open in Diagnose</a>${record}`;
-    const model = report.agents.model;
-    const paired = model.paired;
-    const separable = AgentTable.separable(paired);
-    this.statusTiles = [
-      { key: "return", label: "Model return", value: fmtSigned(model.mean_return), unit: "pts", subs: [`${fmtFixed(model.mean_route_hours, 2)} h, ${fmtFixed(model.mean_unassigned, 2)} unassigned`], title: "Mean episode return on the report scenarios: minus the route hours, minus the penalty per unassigned job." },
-      { key: "paired", label: "Vs greedy insertion", value: fmtSigned(paired.mean), unit: "pts", tone: separable ? (paired.mean > 0 ? "gain" : "loss") : "", subs: [`${paired.wins} / ${paired.ties} / ${paired.losses} won, tied, lost`], title: `Model minus greedy insertion on the same scenarios, paired. 95% interval ${fmtSigned(paired.low)} to ${fmtSigned(paired.high)} points${separable ? "" : ", not separable at this n"}.` },
-      { key: "gap", label: "Gap to VROOM", value: fmtSigned(model.mean_gap_pct, 1), unit: "%", subs: [`joint plan ${fmtFixed(report.agents.vroom_joint.mean_route_hours, 2)} h`], title: "Model route hours over those of one joint VROOM solve with every job and vehicle, in percent, averaged over scenarios." },
-    ];
-    this.renderHead();
-    this.drawBoard();
-    this.syncRecord();
-  }
-
-  renderHead() {
-    const tiles = [...(this.statusTiles || [])];
-    if (this.findingCounts) tiles.push({ key: "findings", label: "Findings", detail: "fail / warn", value: `${this.findingCounts.FAIL} / ${this.findingCounts.WARN}`, subs: [`of ${plural(this.findingTotal, "rule")}`], title: "Rules flagged FAIL and WARN for this run. Click to open the list." });
-    this.nodes.kpis.innerHTML = tiles.length ? kpiRow(tiles, { columns: 4 }) : "";
-    const link = this.nodes.kpis.querySelector(".kpi[data-kpi=findings]");
-    if (link) {
-      link.tabIndex = 0;
-      link.setAttribute("role", "link");
-      link.classList.add("kpi--link");
-    }
-  }
-
-  drawBoard() {
-    if (!this.report) return;
-    const info = Popover.infoButton("Agents", infoText(`Mean episode return of every agent in the report of the selected run, and its paired difference against greedy insertion, both with a 95% interval, in points, n = ${this.report.meta.episodes}.`, "Hover a row for its interval. Diagnose holds the full agent table and the scenarios."));
-    AgentTable.render(this.nodes.status, this.report, { set: "brief", tail: info });
-  }
-
-  renderFindings(run, seed, findings) {
-    const counts = FindingsList.counts(findings);
-    this.findingCounts = counts;
-    this.findingTotal = findings.length;
-    this.renderHead();
-    const actions = { report: `<a class="btn btn--sm" href="${esc(Links.evaluate(run.name))}">Evaluate this run</a>`, curves: `<a class="btn btn--sm" href="${esc(Links.runs(run.name, "health"))}">Training health</a>` };
-    this.nodes.findings.innerHTML = FindingsList.list(findings, { actions, columns: true, emptyText: `No rule is flagged for ${run.name}.` });
-  }
-
   renderCheckpoints() {
     const shelf = FigureStates.checkpoints(this.runs, this.selected);
     this.slotNames = shelf.names;
@@ -303,6 +255,20 @@ export class OverviewView {
       </table></div>` : `<p class="muted">No run holds a checkpoint yet. <a href="#/launch/train">Launch train</a></p>`;
   }
 
+  pickSlot(slot) {
+    const name = this.slotNames[slot];
+    const run = this.runs ? this.runs.find((entry) => entry.name === name) : null;
+    if (!run) return;
+    if (!run.has_checkpoint) {
+      this.app.router.go(Links.runs(run.name));
+      return;
+    }
+    this.selected = run.name;
+    this.nodes.run.value = run.name;
+    this.renderCheckpoints();
+    this.loadRun();
+  }
+
   async loadActivity() {
     let jobs;
     let episodes;
@@ -328,5 +294,39 @@ export class OverviewView {
       ${jobRows ? `<ul class="actlist">${jobRows}</ul>` : `<p class="muted">No job in this server session. <a href="#/launch">Open Launch</a></p>`}
       <div class="actlist__head over__sub"><h4 class="ctl__label">Recordings</h4><a class="actlist__all" href="#/episode">All recordings</a></div>
       ${episodeRows ? `<ul class="actlist">${episodeRows}</ul>` : `<p class="muted">No recording yet. <a href="#/episode">Open Episode</a></p>`}`;
+  }
+
+  async load() {
+    const token = (this.token += 1);
+    this.nodes.error.innerHTML = "";
+    let runs;
+    let checkpoints;
+    try {
+      [runs, checkpoints] = await Promise.all([api.get("/api/runs"), api.get("/api/checkpoints")]);
+    } catch (error) {
+      this.nodes.error.innerHTML = failView("The runs and checkpoints could not be loaded.", error.message, error);
+      return;
+    }
+    if (token !== this.token) return;
+    this.runs = runs.runs;
+    this.checkpoints = checkpoints.checkpoints;
+    this.loadActivity();
+
+    const context = this.app.context;
+    const loadable = this.runs.filter((run) => run.loadable);
+    const remembered = this.runs.find((entry) => entry.name === context.run && entry.reports.length);
+    const preferred = this.selected || (remembered ? remembered.name : null);
+    const run = this.runs.find((entry) => entry.name === preferred && entry.has_checkpoint) || loadable.find((entry) => entry.reports.length) || loadable[0] || null;
+    this.selected = run ? run.name : null;
+    this.renderCheckpoints();
+    const options = this.runs.filter((entry) => entry.has_checkpoint);
+    this.nodes.run.innerHTML = options.length ? options.map((entry) => `<option value="${esc(entry.name)}"${entry.name === this.selected ? " selected" : ""}>${esc(entry.name)}${entry.loadable ? "" : " (not loadable)"}</option>`).join("") : `<option>none</option>`;
+    this.nodes.run.disabled = !options.length;
+    await this.loadRun();
+  }
+
+  enter() {
+    this.load();
+    if (!this.timer) this.timer = setInterval(() => this.loadActivity(), OVERVIEW_TIMING.activityPollMs);
   }
 }

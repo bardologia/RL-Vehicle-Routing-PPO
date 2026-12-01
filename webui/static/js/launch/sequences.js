@@ -35,67 +35,12 @@ export class SequenceBoard {
     this.dragUsed = false;
   }
 
-  render(entry, live, selected, linking) {
-    this.entry = entry;
-    this.live = live;
-    this.selected = selected;
-    this.linking = linking;
-    this.host.innerHTML = "";
-
-    const surface = document.createElement("div");
-    surface.className = "seq-surface";
-    this.surface = surface;
-
-    const svg = document.createElementNS(SequenceBoard.SVG_NS, "svg");
-    svg.classList.add("seq-edges");
-    this.svg = svg;
-
-    surface.appendChild(svg);
-    surface.appendChild(this.startBlock());
-    entry.blocks.forEach((block) => surface.appendChild(this.block(block)));
-
-    surface.addEventListener("click", (event) => {
-      if (this.dragUsed) {
-        this.dragUsed = false;
-        return;
-      }
-      if (event.target === surface && this.callbacks.onBackground) this.callbacks.onBackground();
-    });
-
-    this.host.appendChild(surface);
-    this.redraw();
-  }
-
-  redraw() {
-    if (!this.surface || !this.surface.isConnected) return;
-    this.resize();
-    this.drawEdges();
-  }
-
   resize() {
     const blocks = [...this.surface.querySelectorAll(".seq-block")];
     const right = Math.max(...blocks.map((el) => el.offsetLeft + el.offsetWidth), 0);
     const bottom = Math.max(...blocks.map((el) => el.offsetTop + el.offsetHeight), 0);
     this.surface.style.width = `${Math.max(right + SequenceBoard.MARGIN, this.host.clientWidth)}px`;
     this.surface.style.height = `${Math.max(bottom + SequenceBoard.MARGIN, 360)}px`;
-  }
-
-  paintStates(live) {
-    this.live = live;
-    if (!this.surface) return;
-
-    this.surface.querySelectorAll(".seq-block[data-block]").forEach((el) => {
-      const state = this.state(el.dataset.block);
-      SequenceBoard.STATUSES.forEach((status) => el.classList.toggle(`is-${status}`, state.status === status));
-      el.querySelector(".seq-block__state").innerHTML = this.stateHtml(state.status);
-      el.querySelector("[data-action=release]").hidden = state.status !== "held";
-      el.querySelector("[data-action=job]").hidden = !state.job_id;
-      const error = el.querySelector(".seq-block__error");
-      error.hidden = !state.error;
-      error.textContent = state.error || "";
-      error.title = state.error || "";
-    });
-    this.paintEdgeStates();
   }
 
   stateHtml(status) {
@@ -119,6 +64,169 @@ export class SequenceBoard {
 
   static axes(count) {
     return `${count} ${count === 1 ? "axis" : "axes"}`;
+  }
+
+  anchor(el) {
+    return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+  }
+
+  flowingEdges() {
+    const byId = new Map(this.entry.blocks.map((block) => [block.block_id, block]));
+    const flowing = new Set();
+    const feed = (blockId) => {
+      const block = byId.get(blockId);
+      const preds = block && block.predecessors.length ? block.predecessors : ["__start__"];
+      preds.forEach((pred) => {
+        const key = `${pred}->${blockId}`;
+        if (flowing.has(key)) return;
+        flowing.add(key);
+        if (pred !== "__start__" && this.state(pred).status === "bypassed") feed(pred);
+      });
+    };
+    this.entry.blocks.forEach((block) => {
+      if (SequenceBoard.ACTIVE.includes(this.state(block.block_id).status)) feed(block.block_id);
+    });
+    return flowing;
+  }
+
+  paintEdgeStates() {
+    if (!this.svg) return;
+    const flowing = this.flowingEdges();
+    this.svg.querySelectorAll(".seq-edgegroup").forEach((group) => {
+      const status = this.state(group.dataset.target).status;
+      const flows = flowing.has(`${group.dataset.source}->${group.dataset.target}`);
+      group.classList.toggle("is-flowing", flows);
+      group.classList.toggle("is-done", !flows && SequenceBoard.SETTLED.includes(status));
+      group.classList.toggle("is-failed", SequenceBoard.BROKEN.includes(status));
+    });
+  }
+
+  paintStates(live) {
+    this.live = live;
+    if (!this.surface) return;
+
+    this.surface.querySelectorAll(".seq-block[data-block]").forEach((el) => {
+      const state = this.state(el.dataset.block);
+      SequenceBoard.STATUSES.forEach((status) => el.classList.toggle(`is-${status}`, state.status === status));
+      el.querySelector(".seq-block__state").innerHTML = this.stateHtml(state.status);
+      el.querySelector("[data-action=release]").hidden = state.status !== "held";
+      el.querySelector("[data-action=job]").hidden = !state.job_id;
+      const error = el.querySelector(".seq-block__error");
+      error.hidden = !state.error;
+      error.textContent = state.error || "";
+      error.title = state.error || "";
+    });
+    this.paintEdgeStates();
+  }
+
+  edgePath(from, to) {
+    const fromCx = from.x + from.w / 2;
+    const fromCy = from.y + from.h / 2;
+    const toCx = to.x + to.w / 2;
+    const toCy = to.y + to.h / 2;
+
+    if (Math.abs(toCx - fromCx) >= Math.abs(toCy - fromCy)) {
+      const fromPort = from.y + Math.min(SequenceBoard.PORT_Y, from.h / 2);
+      const toPort = to.y + Math.min(SequenceBoard.PORT_Y, to.h / 2);
+      const rightward = toCx >= fromCx;
+      const x1 = rightward ? from.x + from.w : from.x;
+      const x2 = rightward ? to.x : to.x + to.w;
+      const dx = Math.max(40, Math.abs(x2 - x1) / 2) * (rightward ? 1 : -1);
+      return `M ${x1} ${fromPort} C ${x1 + dx} ${fromPort}, ${x2 - dx} ${toPort}, ${x2} ${toPort}`;
+    }
+
+    const downward = toCy >= fromCy;
+    const y1 = downward ? from.y + from.h : from.y;
+    const y2 = downward ? to.y : to.y + to.h;
+    const dy = Math.max(40, Math.abs(y2 - y1) / 2) * (downward ? 1 : -1);
+    return `M ${fromCx} ${y1} C ${fromCx} ${y1 + dy}, ${toCx} ${y2 - dy}, ${toCx} ${y2}`;
+  }
+
+  drawEdges() {
+    if (!this.svg) return;
+    this.svg.innerHTML = "";
+
+    const byId = new Map([...this.surface.querySelectorAll(".seq-block[data-block]")].map((el) => [el.dataset.block, el]));
+    const start = this.surface.querySelector(".seq-block--start");
+    const paths = [];
+
+    this.entry.blocks.forEach((block) => {
+      const target = byId.get(block.block_id);
+      if (!target) return;
+      if (!block.predecessors.length && start) paths.push([this.anchor(start), this.anchor(target), true, "__start__", block.block_id]);
+      block.predecessors.forEach((pred) => {
+        const source = byId.get(pred);
+        if (source) paths.push([this.anchor(source), this.anchor(target), false, pred, block.block_id]);
+      });
+    });
+
+    paths.forEach(([from, to, dashed, sourceId, targetId], index) => {
+      const group = document.createElementNS(SequenceBoard.SVG_NS, "g");
+      group.classList.add("seq-edgegroup");
+      group.dataset.source = sourceId;
+      group.dataset.target = targetId;
+
+      const path = document.createElementNS(SequenceBoard.SVG_NS, "path");
+      path.setAttribute("d", this.edgePath(from, to));
+      path.setAttribute("id", `seq-edge-${index}`);
+      path.classList.add("seq-edge");
+      if (dashed) path.classList.add("seq-edge--start");
+      group.appendChild(path);
+
+      const dot = document.createElementNS(SequenceBoard.SVG_NS, "circle");
+      dot.setAttribute("r", "3");
+      dot.classList.add("seq-edge__dot");
+      const motion = document.createElementNS(SequenceBoard.SVG_NS, "animateMotion");
+      motion.setAttribute("dur", "1.6s");
+      motion.setAttribute("repeatCount", "indefinite");
+      const mpath = document.createElementNS(SequenceBoard.SVG_NS, "mpath");
+      mpath.setAttribute("href", `#seq-edge-${index}`);
+      motion.appendChild(mpath);
+      dot.appendChild(motion);
+      group.appendChild(dot);
+
+      this.svg.appendChild(group);
+    });
+
+    this.paintEdgeStates();
+  }
+
+  redraw() {
+    if (!this.surface || !this.surface.isConnected) return;
+    this.resize();
+    this.drawEdges();
+  }
+
+  dragStart(event, block, el) {
+    event.preventDefault();
+    this.dragUsed = false;
+    this.drag = { dx: event.clientX - block.x, dy: event.clientY - block.y, moved: false };
+
+    const move = (moveEvent) => {
+      const grid = SequenceBoard.GRID;
+      const rawX = Math.max(0, moveEvent.clientX - this.drag.dx);
+      const rawY = Math.max(0, moveEvent.clientY - this.drag.dy);
+      if (!this.drag.moved && Math.abs(rawX - block.x) + Math.abs(rawY - block.y) < 4) return;
+      block.x = Math.round(rawX / grid) * grid;
+      block.y = Math.round(rawY / grid) * grid;
+      this.drag.moved = true;
+      el.style.left = `${block.x}px`;
+      el.style.top = `${block.y}px`;
+      this.drawEdges();
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      const moved = this.drag && this.drag.moved;
+      this.drag = null;
+      this.dragUsed = Boolean(moved);
+      if (moved) {
+        this.redraw();
+        this.callbacks.onMoved();
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
   }
 
   block(block) {
@@ -174,143 +282,35 @@ export class SequenceBoard {
     return el;
   }
 
-  dragStart(event, block, el) {
-    event.preventDefault();
-    this.dragUsed = false;
-    this.drag = { dx: event.clientX - block.x, dy: event.clientY - block.y, moved: false };
+  render(entry, live, selected, linking) {
+    this.entry = entry;
+    this.live = live;
+    this.selected = selected;
+    this.linking = linking;
+    this.host.innerHTML = "";
 
-    const move = (moveEvent) => {
-      const grid = SequenceBoard.GRID;
-      const rawX = Math.max(0, moveEvent.clientX - this.drag.dx);
-      const rawY = Math.max(0, moveEvent.clientY - this.drag.dy);
-      if (!this.drag.moved && Math.abs(rawX - block.x) + Math.abs(rawY - block.y) < 4) return;
-      block.x = Math.round(rawX / grid) * grid;
-      block.y = Math.round(rawY / grid) * grid;
-      this.drag.moved = true;
-      el.style.left = `${block.x}px`;
-      el.style.top = `${block.y}px`;
-      this.drawEdges();
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      const moved = this.drag && this.drag.moved;
-      this.drag = null;
-      this.dragUsed = Boolean(moved);
-      if (moved) {
-        this.redraw();
-        this.callbacks.onMoved();
+    const surface = document.createElement("div");
+    surface.className = "seq-surface";
+    this.surface = surface;
+
+    const svg = document.createElementNS(SequenceBoard.SVG_NS, "svg");
+    svg.classList.add("seq-edges");
+    this.svg = svg;
+
+    surface.appendChild(svg);
+    surface.appendChild(this.startBlock());
+    entry.blocks.forEach((block) => surface.appendChild(this.block(block)));
+
+    surface.addEventListener("click", (event) => {
+      if (this.dragUsed) {
+        this.dragUsed = false;
+        return;
       }
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  }
-
-  anchor(el) {
-    return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
-  }
-
-  drawEdges() {
-    if (!this.svg) return;
-    this.svg.innerHTML = "";
-
-    const byId = new Map([...this.surface.querySelectorAll(".seq-block[data-block]")].map((el) => [el.dataset.block, el]));
-    const start = this.surface.querySelector(".seq-block--start");
-    const paths = [];
-
-    this.entry.blocks.forEach((block) => {
-      const target = byId.get(block.block_id);
-      if (!target) return;
-      if (!block.predecessors.length && start) paths.push([this.anchor(start), this.anchor(target), true, "__start__", block.block_id]);
-      block.predecessors.forEach((pred) => {
-        const source = byId.get(pred);
-        if (source) paths.push([this.anchor(source), this.anchor(target), false, pred, block.block_id]);
-      });
+      if (event.target === surface && this.callbacks.onBackground) this.callbacks.onBackground();
     });
 
-    paths.forEach(([from, to, dashed, sourceId, targetId], index) => {
-      const group = document.createElementNS(SequenceBoard.SVG_NS, "g");
-      group.classList.add("seq-edgegroup");
-      group.dataset.source = sourceId;
-      group.dataset.target = targetId;
-
-      const path = document.createElementNS(SequenceBoard.SVG_NS, "path");
-      path.setAttribute("d", this.edgePath(from, to));
-      path.setAttribute("id", `seq-edge-${index}`);
-      path.classList.add("seq-edge");
-      if (dashed) path.classList.add("seq-edge--start");
-      group.appendChild(path);
-
-      const dot = document.createElementNS(SequenceBoard.SVG_NS, "circle");
-      dot.setAttribute("r", "3");
-      dot.classList.add("seq-edge__dot");
-      const motion = document.createElementNS(SequenceBoard.SVG_NS, "animateMotion");
-      motion.setAttribute("dur", "1.6s");
-      motion.setAttribute("repeatCount", "indefinite");
-      const mpath = document.createElementNS(SequenceBoard.SVG_NS, "mpath");
-      mpath.setAttribute("href", `#seq-edge-${index}`);
-      motion.appendChild(mpath);
-      dot.appendChild(motion);
-      group.appendChild(dot);
-
-      this.svg.appendChild(group);
-    });
-
-    this.paintEdgeStates();
-  }
-
-  paintEdgeStates() {
-    if (!this.svg) return;
-    const flowing = this.flowingEdges();
-    this.svg.querySelectorAll(".seq-edgegroup").forEach((group) => {
-      const status = this.state(group.dataset.target).status;
-      const flows = flowing.has(`${group.dataset.source}->${group.dataset.target}`);
-      group.classList.toggle("is-flowing", flows);
-      group.classList.toggle("is-done", !flows && SequenceBoard.SETTLED.includes(status));
-      group.classList.toggle("is-failed", SequenceBoard.BROKEN.includes(status));
-    });
-  }
-
-  flowingEdges() {
-    const byId = new Map(this.entry.blocks.map((block) => [block.block_id, block]));
-    const flowing = new Set();
-    const feed = (blockId) => {
-      const block = byId.get(blockId);
-      const preds = block && block.predecessors.length ? block.predecessors : ["__start__"];
-      preds.forEach((pred) => {
-        const key = `${pred}->${blockId}`;
-        if (flowing.has(key)) return;
-        flowing.add(key);
-        if (pred !== "__start__" && this.state(pred).status === "bypassed") feed(pred);
-      });
-    };
-    this.entry.blocks.forEach((block) => {
-      if (SequenceBoard.ACTIVE.includes(this.state(block.block_id).status)) feed(block.block_id);
-    });
-    return flowing;
-  }
-
-  edgePath(from, to) {
-    const fromCx = from.x + from.w / 2;
-    const fromCy = from.y + from.h / 2;
-    const toCx = to.x + to.w / 2;
-    const toCy = to.y + to.h / 2;
-
-    if (Math.abs(toCx - fromCx) >= Math.abs(toCy - fromCy)) {
-      const fromPort = from.y + Math.min(SequenceBoard.PORT_Y, from.h / 2);
-      const toPort = to.y + Math.min(SequenceBoard.PORT_Y, to.h / 2);
-      const rightward = toCx >= fromCx;
-      const x1 = rightward ? from.x + from.w : from.x;
-      const x2 = rightward ? to.x : to.x + to.w;
-      const dx = Math.max(40, Math.abs(x2 - x1) / 2) * (rightward ? 1 : -1);
-      return `M ${x1} ${fromPort} C ${x1 + dx} ${fromPort}, ${x2 - dx} ${toPort}, ${x2} ${toPort}`;
-    }
-
-    const downward = toCy >= fromCy;
-    const y1 = downward ? from.y + from.h : from.y;
-    const y2 = downward ? to.y : to.y + to.h;
-    const dy = Math.max(40, Math.abs(y2 - y1) / 2) * (downward ? 1 : -1);
-    return `M ${fromCx} ${y1} C ${fromCx} ${y1 + dy}, ${toCx} ${y2 - dy}, ${toCx} ${y2}`;
+    this.host.appendChild(surface);
+    this.redraw();
   }
 }
 
@@ -366,30 +366,6 @@ export class SequencesPage extends ConfigForm {
     }
   }
 
-  async render() {
-    this.host.innerHTML = `
-      <div class="stores stores--sequences">
-        ${this.view.head({ title: "Sequences", lead: "Chains of launches that run block by block, each after its predecessors finish, in a workspace of their own.", figure: true, figureName: "elevator" })}
-        <div class="seq-layout" data-role="layout">${skeleton(4)}</div>
-      </div>`;
-    this.layoutHost = this.host.querySelector("[data-role=layout]");
-    this.headFigure = this.host.querySelector("hairline-figure");
-
-    await this.loadList();
-    const active = this.current ? this.current.sequence_id : Store.read("sequence.active", "");
-    const pick = this.sequences.find((entry) => entry.sequence_id === active) || this.sequences[0];
-    if (pick) await this.open(pick.sequence_id);
-    this.draw();
-    this.startPoll();
-    document.removeEventListener("keydown", this.escHandler);
-    document.addEventListener("keydown", this.escHandler);
-  }
-
-  leave() {
-    this.stopPoll();
-    document.removeEventListener("keydown", this.escHandler);
-  }
-
   async loadList() {
     try {
       this.sequences = (await api.get("/api/sequences")).sequences;
@@ -412,31 +388,6 @@ export class SequencesPage extends ConfigForm {
     }
   }
 
-  async create() {
-    const name = window.prompt("Name of the new sequence:", "");
-    if (name === null) return;
-    try {
-      const created = await api.post("/api/sequences", { name });
-      await this.loadList();
-      await this.open(created.entry.sequence_id);
-      this.draw();
-    } catch (error) {
-      this.app.toast.show(error.message || "Create failed", "error");
-    }
-  }
-
-  async deleteSequence(entry) {
-    if (!window.confirm(`Delete sequence "${entry.name}"?`)) return;
-    try {
-      await api.post(`/api/sequences/${entry.sequence_id}/delete`, {});
-      if (this.current && this.current.sequence_id === entry.sequence_id) this.current = null;
-      await this.loadList();
-      this.draw();
-    } catch (error) {
-      this.app.toast.show(error.message || "Delete failed", "error");
-    }
-  }
-
   async persist() {
     if (!this.current) return false;
     try {
@@ -451,33 +402,6 @@ export class SequencesPage extends ConfigForm {
       this.app.toast.show(error.message || "Save failed", "error");
       return false;
     }
-  }
-
-  async act(path, body, success, kind = "ok") {
-    if (this.busy) return null;
-    this.busy = true;
-    try {
-      const res = await api.post(`/api/sequences/${this.current.sequence_id}/${path}`, body || {});
-      if (res.state !== undefined) this.live = res.state;
-      if (success) this.app.toast.show(success, kind);
-      if (this.board) this.board.paintStates(this.live);
-      this.paintStatus();
-      return res;
-    } catch (error) {
-      this.app.toast.show(error.message || "The sequence did not answer", "error");
-      return null;
-    } finally {
-      this.busy = false;
-    }
-  }
-
-  async release(blockId) {
-    const pending = this.upstreamUndecided(blockId);
-    if (pending.length && !window.confirm(`These earlier blocks have no verdict recorded yet:\n\n${pending.map((item) => item.label).join("\n")}\n\nReleasing now runs this block on the pre-verdict values. Continue?`)) {
-      this.selectBlock(pending[0].block_id);
-      return;
-    }
-    await this.act("release", { block_id: blockId }, "Checkpoint released");
   }
 
   openDecisions(blockId) {
@@ -500,6 +424,115 @@ export class SequencesPage extends ConfigForm {
     }
 
     return pending;
+  }
+
+  stopPoll() {
+    clearInterval(this.pollTimer);
+    this.pollTimer = null;
+  }
+
+  leave() {
+    this.stopPoll();
+    document.removeEventListener("keydown", this.escHandler);
+  }
+
+  paintStatus() {
+    if (this.headFigure) {
+      const states = this.live ? Object.values(this.live.blocks) : [];
+      const fired = states.filter((state) => ["running", "done", "failed"].includes(state.status)).length;
+      const total = this.current ? this.current.blocks.length : 0;
+      const running = Boolean(this.live && ["running", "held"].includes(this.live.status));
+      const intensity = total ? (running ? 0.6 + 0.4 * Math.min(1, fired / total) : 0.35) : 0.15;
+      const value = String(Math.round(intensity * 100) / 100);
+      if (this.headFigure.getAttribute("intensity") !== value) this.headFigure.setAttribute("intensity", value);
+    }
+    if (!this.statusEl || !this.current) return;
+
+    const status = this.live ? this.live.status : "idle";
+    const active = ["running", "held"].includes(status);
+    this.statusEl.textContent = status;
+    this.statusEl.dataset.status = status;
+    this.runBtn.textContent = active ? "Stop sequence" : "Start sequence";
+    this.runBtn.classList.toggle("btn--primary", !active);
+    this.runBtn.classList.toggle("btn--danger", active);
+    this.resumeBtn.hidden = active || !this.current.isolate;
+
+    const runDir = this.live ? this.live.run_dir : "";
+    this.dirEl.hidden = !runDir;
+    this.dirEl.textContent = runDir ? `workspace ${runDir}` : "";
+  }
+
+  async act(path, body, success, kind = "ok") {
+    if (this.busy) return null;
+    this.busy = true;
+    try {
+      const res = await api.post(`/api/sequences/${this.current.sequence_id}/${path}`, body || {});
+      if (res.state !== undefined) this.live = res.state;
+      if (success) this.app.toast.show(success, kind);
+      if (this.board) this.board.paintStates(this.live);
+      this.paintStatus();
+      return res;
+    } catch (error) {
+      this.app.toast.show(error.message || "The sequence did not answer", "error");
+      return null;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  toggleLinking(blockId) {
+    this.linking = this.linking === blockId ? "" : blockId;
+    if (this.linking) this.app.toast.show("Now click the block that should run after this one; press Link again to cancel", "ok");
+    this.board.render(this.current, this.live, this.selected, this.linking);
+  }
+
+  steerDecisions(block) {
+    const steered = [];
+    block.decisions.forEach((decision) => {
+      const leaf = this.byPath.get(decision.path);
+      if (!leaf) return;
+      const edited = this.dirty[decision.path] !== undefined ? this.dirty[decision.path] : String(leaf.value);
+      if (edited === decision.waiting) return;
+      decision.waiting = edited;
+      steered.push(decision.path);
+    });
+    return steered;
+  }
+
+  revertedAxes(block, applied, steered) {
+    const notes = block.field_notes;
+    const paths = new Set([...Object.keys(applied), ...Object.keys(block.overrides)]);
+    const reverted = [];
+    paths.forEach((path) => {
+      if (!notes[path] || steered.includes(path)) return;
+      if (applied[path] === block.overrides[path]) return;
+      const decider = this.current.blocks.find((other) => other.block_id !== block.block_id && other.decisions.some((decision) => decision.path === path));
+      reverted.push({ path, decider: decider ? decider.name || decider.title : "an earlier block" });
+    });
+    return reverted;
+  }
+
+  paintProvenance(block) {
+    const titles = {
+      frozen: "frozen: this value is the verdict of an earlier block in the sequence",
+      waiting: "waiting: a later block decides this field; until then it holds the pre-experiment value",
+    };
+    this.states.forEach(({ leaf, row }) => {
+      row.classList.remove("cfg-row--frozen", "cfg-row--waiting");
+      const note = titles[block.field_notes[leaf.path]] ? block.field_notes[leaf.path] : null;
+      const name = row.querySelector(".cfg-row__name");
+      if (name.dataset.base === undefined) name.dataset.base = name.dataset.hint;
+      name.dataset.hint = note ? `${titles[note]}. ${name.dataset.base}` : name.dataset.base;
+      if (note) row.classList.add(`cfg-row--${note}`);
+    });
+  }
+
+  refresh() {
+    super.refresh();
+    if (this.countEl) {
+      const n = Object.keys(this.dirty).length;
+      this.countEl.textContent = n ? `${n} override${n > 1 ? "s" : ""}` : "all defaults";
+    }
   }
 
   async start(resumeDir = "", bypass = []) {
@@ -534,6 +567,40 @@ export class SequencesPage extends ConfigForm {
     await this.start(dir, scan.done);
   }
 
+  async create() {
+    const name = window.prompt("Name of the new sequence:", "");
+    if (name === null) return;
+    try {
+      const created = await api.post("/api/sequences", { name });
+      await this.loadList();
+      await this.open(created.entry.sequence_id);
+      this.draw();
+    } catch (error) {
+      this.app.toast.show(error.message || "Create failed", "error");
+    }
+  }
+
+  async deleteSequence(entry) {
+    if (!window.confirm(`Delete sequence "${entry.name}"?`)) return;
+    try {
+      await api.post(`/api/sequences/${entry.sequence_id}/delete`, {});
+      if (this.current && this.current.sequence_id === entry.sequence_id) this.current = null;
+      await this.loadList();
+      this.draw();
+    } catch (error) {
+      this.app.toast.show(error.message || "Delete failed", "error");
+    }
+  }
+
+  async release(blockId) {
+    const pending = this.upstreamUndecided(blockId);
+    if (pending.length && !window.confirm(`These earlier blocks have no verdict recorded yet:\n\n${pending.map((item) => item.label).join("\n")}\n\nReleasing now runs this block on the pre-verdict values. Continue?`)) {
+      this.selectBlock(pending[0].block_id);
+      return;
+    }
+    await this.act("release", { block_id: blockId }, "Checkpoint released");
+  }
+
   async refreshBoard() {
     let cleared = false;
     const active = this.live && ["running", "held"].includes(this.live.status);
@@ -551,47 +618,6 @@ export class SequencesPage extends ConfigForm {
   startPoll() {
     this.stopPoll();
     this.pollTimer = setInterval(() => this.poll(), SEQUENCE_TIMING.pollMs);
-  }
-
-  stopPoll() {
-    clearInterval(this.pollTimer);
-    this.pollTimer = null;
-  }
-
-  async poll() {
-    if (!this.current) return;
-    let res;
-    try {
-      res = await api.get(`/api/sequences/${this.current.sequence_id}`);
-      this.pollFailed = false;
-    } catch (error) {
-      if (!this.pollFailed) {
-        this.pollFailed = true;
-        this.app.toast.show(error.message || "Sequence status poll failed", "error");
-      }
-      return;
-    }
-
-    if (!this.selected && res.entry.updated_at !== this.current.updated_at) {
-      this.current = res.entry;
-      this.live = res.state;
-      this.draw();
-      return;
-    }
-
-    const changed = JSON.stringify(res.state) !== JSON.stringify(this.live);
-    this.live = res.state;
-    if (!changed) return;
-    if (this.board) this.board.paintStates(this.live);
-    this.paintStatus();
-  }
-
-  draw() {
-    this.layoutHost.innerHTML = "";
-    this.layoutHost.appendChild(this.buildRail());
-    this.layoutHost.appendChild(this.buildMain());
-    if (this.board) this.board.redraw();
-    this.paintStatus();
   }
 
   buildRail() {
@@ -626,42 +652,6 @@ export class SequencesPage extends ConfigForm {
       rail.appendChild(card);
     });
     return rail;
-  }
-
-  buildMain() {
-    const main = document.createElement("div");
-    main.className = "seq-main";
-    if (!this.current) {
-      main.innerHTML = `<p class="seq-empty">Select a sequence above or create a new one.</p>`;
-      this.board = null;
-      return main;
-    }
-
-    main.appendChild(this.buildBar());
-    main.insertAdjacentHTML("beforeend", `<p class="seq-bar__dir" data-role="dir" hidden></p>`);
-    this.dirEl = main.querySelector("[data-role=dir]");
-
-    const boardHost = document.createElement("div");
-    boardHost.className = "seq-board";
-    main.appendChild(boardHost);
-
-    this.drawerEl = document.createElement("div");
-    this.drawerEl.className = "seq-drawer";
-    this.drawerEl.hidden = true;
-    main.appendChild(this.drawerEl);
-
-    this.board = new SequenceBoard(boardHost, {
-      onSelect: (blockId) => this.selectBlock(blockId),
-      onLink: (blockId) => this.toggleLinking(blockId),
-      onToggleSkip: (blockId) => this.toggleSkip(blockId),
-      onMoved: () => this.persist(),
-      onRelease: (blockId) => this.release(blockId),
-      onOpenJob: (jobId) => this.app.router.go(`#/console/${jobId}`),
-      onBackground: () => this.closeDrawer(),
-    });
-    this.board.render(this.current, this.live, this.selected, this.linking);
-    if (this.selected) this.renderBlockEditor();
-    return main;
   }
 
   buildBar() {
@@ -721,53 +711,11 @@ export class SequencesPage extends ConfigForm {
     return bar;
   }
 
-  paintStatus() {
-    if (this.headFigure) {
-      const states = this.live ? Object.values(this.live.blocks) : [];
-      const fired = states.filter((state) => ["running", "done", "failed"].includes(state.status)).length;
-      const total = this.current ? this.current.blocks.length : 0;
-      const running = Boolean(this.live && ["running", "held"].includes(this.live.status));
-      const intensity = total ? (running ? 0.6 + 0.4 * Math.min(1, fired / total) : 0.35) : 0.15;
-      const value = String(Math.round(intensity * 100) / 100);
-      if (this.headFigure.getAttribute("intensity") !== value) this.headFigure.setAttribute("intensity", value);
-    }
-    if (!this.statusEl || !this.current) return;
-
-    const status = this.live ? this.live.status : "idle";
-    const active = ["running", "held"].includes(status);
-    this.statusEl.textContent = status;
-    this.statusEl.dataset.status = status;
-    this.runBtn.textContent = active ? "Stop sequence" : "Start sequence";
-    this.runBtn.classList.toggle("btn--primary", !active);
-    this.runBtn.classList.toggle("btn--danger", active);
-    this.resumeBtn.hidden = active || !this.current.isolate;
-
-    const runDir = this.live ? this.live.run_dir : "";
-    this.dirEl.hidden = !runDir;
-    this.dirEl.textContent = runDir ? `workspace ${runDir}` : "";
-  }
-
-  selectBlock(blockId) {
-    if (this.linking && this.linking !== blockId) {
-      this.toggleEdge(this.linking, blockId);
-      return;
-    }
-    this.linking = "";
-    this.selected = blockId;
-    this.draw();
-  }
-
   async toggleSkip(blockId) {
     const block = this.current.blocks.find((item) => item.block_id === blockId);
     block.skip = !block.skip;
     if (!(await this.persist())) block.skip = !block.skip;
     this.draw();
-  }
-
-  toggleLinking(blockId) {
-    this.linking = this.linking === blockId ? "" : blockId;
-    if (this.linking) this.app.toast.show("Now click the block that should run after this one; press Link again to cancel", "ok");
-    this.board.render(this.current, this.live, this.selected, this.linking);
   }
 
   async toggleEdge(sourceId, targetId) {
@@ -778,6 +726,16 @@ export class SequencesPage extends ConfigForm {
     else target.predecessors.push(sourceId);
     this.linking = "";
     if (!(await this.persist())) target.predecessors = before;
+    this.draw();
+  }
+
+  selectBlock(blockId) {
+    if (this.linking && this.linking !== blockId) {
+      this.toggleEdge(this.linking, blockId);
+      return;
+    }
+    this.linking = "";
+    this.selected = blockId;
     this.draw();
   }
 
@@ -795,6 +753,131 @@ export class SequencesPage extends ConfigForm {
     this.drawerEl.innerHTML = `<div class="seq-drawer__head"><h3 class="seq-drawer__title">${esc(title)}</h3><span class="seq-drawer__hint">${esc(hint)}</span><button type="button" class="tbtn tbtn--sm" data-action="close" title="Close" aria-label="Close">${icon("close")}</button></div><div class="seq-drawer__body"></div>`;
     this.drawerEl.querySelector("[data-action=close]").addEventListener("click", () => this.closeDrawer());
     return this.drawerEl.querySelector(".seq-drawer__body");
+  }
+
+  buildMain() {
+    const main = document.createElement("div");
+    main.className = "seq-main";
+    if (!this.current) {
+      main.innerHTML = `<p class="seq-empty">Select a sequence above or create a new one.</p>`;
+      this.board = null;
+      return main;
+    }
+
+    main.appendChild(this.buildBar());
+    main.insertAdjacentHTML("beforeend", `<p class="seq-bar__dir" data-role="dir" hidden></p>`);
+    this.dirEl = main.querySelector("[data-role=dir]");
+
+    const boardHost = document.createElement("div");
+    boardHost.className = "seq-board";
+    main.appendChild(boardHost);
+
+    this.drawerEl = document.createElement("div");
+    this.drawerEl.className = "seq-drawer";
+    this.drawerEl.hidden = true;
+    main.appendChild(this.drawerEl);
+
+    this.board = new SequenceBoard(boardHost, {
+      onSelect: (blockId) => this.selectBlock(blockId),
+      onLink: (blockId) => this.toggleLinking(blockId),
+      onToggleSkip: (blockId) => this.toggleSkip(blockId),
+      onMoved: () => this.persist(),
+      onRelease: (blockId) => this.release(blockId),
+      onOpenJob: (jobId) => this.app.router.go(`#/console/${jobId}`),
+      onBackground: () => this.closeDrawer(),
+    });
+    this.board.render(this.current, this.live, this.selected, this.linking);
+    if (this.selected) this.renderBlockEditor();
+    return main;
+  }
+
+  draw() {
+    this.layoutHost.innerHTML = "";
+    this.layoutHost.appendChild(this.buildRail());
+    this.layoutHost.appendChild(this.buildMain());
+    if (this.board) this.board.redraw();
+    this.paintStatus();
+  }
+
+  async addDecision(block, path, cfg) {
+    if (!path) return;
+    if (block.decisions.some((decision) => decision.path === path)) {
+      this.app.toast.show(`This block already decides ${path}`, "warn");
+      return;
+    }
+    const leaf = cfg.leaves.find((item) => item.path === path) || null;
+    block.decisions.push({
+      path,
+      options: leaf && Array.isArray(leaf.choices) && leaf.choices.length ? leaf.choices.slice() : leaf && leaf.type === "bool" ? ["False", "True"] : [],
+      waiting: block.overrides[path] !== undefined ? block.overrides[path] : leaf ? String(leaf.value) : "",
+      choice: "",
+    });
+    if (await this.persist()) this.draw();
+  }
+
+  async recordVerdict(block, path, choice) {
+    let res;
+    try {
+      res = await api.post(`/api/sequences/${this.current.sequence_id}/decide`, { block_id: block.block_id, path, choice });
+    } catch (error) {
+      this.app.toast.show(error.message || "Could not record the verdict", "error");
+      this.draw();
+      return;
+    }
+    this.current = res.entry;
+    this.app.toast.show(choice ? `${path} frozen to ${choice} in every block after this one` : `${path} reopened; the blocks after this one went back to the pre-verdict value`, "ok");
+    this.draw();
+  }
+
+  decisionRow(block, decision, cfg) {
+    const leaf = cfg.leaves.find((item) => item.path === decision.path) || null;
+    const values = decision.options.slice();
+    if (decision.choice && !values.includes(decision.choice)) values.unshift(decision.choice);
+    const row = document.createElement("div");
+    row.className = `seq-decide__item${decision.choice ? " is-decided" : ""}`;
+    row.innerHTML = `
+      <code class="seq-decide__path${leaf ? "" : " is-foreign"}" title="${esc(leaf ? `${leaf.type} · default ${leaf.value}` : "this block's entry point does not expose the path; the axis is still frozen into the blocks that do")}">${esc(decision.path)}</code>
+      <label class="ctl seq-decide__field"><span class="ctl__label">Before</span><input class="input" type="text" spellcheck="false" data-role="waiting" title="Value every block that is not yet after this one runs with while the question is open"></label>
+      <label class="ctl seq-decide__field seq-decide__field--wide"><span class="ctl__label">Candidates</span><input class="input" type="text" spellcheck="false" data-role="options" title="Comma-separated values the experiment compares; they become the verdict choices. A comma inside brackets, braces or quotes belongs to the value"></label>
+      <label class="ctl seq-decide__field"><span class="ctl__label">Verdict</span><select class="select" data-role="verdict" title="Winner of this experiment; picking it freezes the value into every block after this one"><option value="">undecided</option>${values.map((value) => `<option value="${esc(value)}"${value === decision.choice ? " selected" : ""}>${esc(value)}</option>`).join("")}</select></label>
+      <button type="button" class="tbtn tbtn--sm seq-decide__remove" data-role="remove" title="Stop deciding this axis here; the blocks it stamped keep their current values as plain overrides" aria-label="Stop deciding ${esc(decision.path)}">${icon("close")}</button>`;
+    const waiting = row.querySelector("[data-role=waiting]");
+    waiting.value = decision.waiting;
+    waiting.addEventListener("change", async () => {
+      decision.waiting = waiting.value;
+      if (await this.persist()) this.draw();
+    });
+    const options = row.querySelector("[data-role=options]");
+    options.value = decision.options.join(", ");
+    options.addEventListener("change", async () => {
+      decision.options = PythonLiteral.split(options.value);
+      if (await this.persist()) this.draw();
+    });
+    row.querySelector("[data-role=verdict]").addEventListener("change", (event) => this.recordVerdict(block, decision.path, event.target.value));
+    row.querySelector("[data-role=remove]").addEventListener("click", async () => {
+      block.decisions = block.decisions.filter((item) => item.path !== decision.path);
+      if (await this.persist()) this.draw();
+    });
+    return row;
+  }
+
+  buildDecisions(host, block, cfg) {
+    const info = Popover.infoButton("Decided here", infoText("Config axes this block puts under test. Blocks after this one run the verdict, blocks before it run the pre-verdict value; both are written on save, so a verdict is recorded once instead of edited into every later block.", "Editing a decided axis in the form below rewrites its pre-verdict value on apply. A candidate with commas of its own, a tuple or a list, is typed in brackets."));
+    host.innerHTML = `
+      <div class="seq-decide__head"><span class="seq-decide__title">Decided here</span><span class="seq-decide__count">${block.decisions.length ? SequenceBoard.axes(block.decisions.length) : "none"}</span>${info}</div>
+      <div class="seq-decide__list"></div>
+      <div class="seq-decide__add">
+        <input class="input seq-decide__picker" type="text" spellcheck="false" placeholder="config path under test" aria-label="Config path under test" list="seq-decide-paths">
+        <datalist id="seq-decide-paths">${cfg.leaves.filter((leaf) => leaf.editable).map((leaf) => `<option value="${esc(leaf.path)}"></option>`).join("")}</datalist>
+        <button type="button" class="btn btn--sm" data-role="add-axis">Add axis</button>
+      </div>`;
+    const list = host.querySelector(".seq-decide__list");
+    block.decisions.forEach((decision) => list.appendChild(this.decisionRow(block, decision, cfg)));
+    const picker = host.querySelector(".seq-decide__picker");
+    host.querySelector("[data-role=add-axis]").addEventListener("click", () => this.addDecision(block, picker.value.trim(), cfg));
+    picker.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") this.addDecision(block, picker.value.trim(), cfg);
+    });
   }
 
   async renderBlockEditor() {
@@ -906,134 +989,51 @@ export class SequencesPage extends ConfigForm {
     });
   }
 
-  steerDecisions(block) {
-    const steered = [];
-    block.decisions.forEach((decision) => {
-      const leaf = this.byPath.get(decision.path);
-      if (!leaf) return;
-      const edited = this.dirty[decision.path] !== undefined ? this.dirty[decision.path] : String(leaf.value);
-      if (edited === decision.waiting) return;
-      decision.waiting = edited;
-      steered.push(decision.path);
-    });
-    return steered;
-  }
-
-  revertedAxes(block, applied, steered) {
-    const notes = block.field_notes;
-    const paths = new Set([...Object.keys(applied), ...Object.keys(block.overrides)]);
-    const reverted = [];
-    paths.forEach((path) => {
-      if (!notes[path] || steered.includes(path)) return;
-      if (applied[path] === block.overrides[path]) return;
-      const decider = this.current.blocks.find((other) => other.block_id !== block.block_id && other.decisions.some((decision) => decision.path === path));
-      reverted.push({ path, decider: decider ? decider.name || decider.title : "an earlier block" });
-    });
-    return reverted;
-  }
-
-  paintProvenance(block) {
-    const titles = {
-      frozen: "frozen: this value is the verdict of an earlier block in the sequence",
-      waiting: "waiting: a later block decides this field; until then it holds the pre-experiment value",
-    };
-    this.states.forEach(({ leaf, row }) => {
-      row.classList.remove("cfg-row--frozen", "cfg-row--waiting");
-      const note = titles[block.field_notes[leaf.path]] ? block.field_notes[leaf.path] : null;
-      const name = row.querySelector(".cfg-row__name");
-      if (name.dataset.base === undefined) name.dataset.base = name.dataset.hint;
-      name.dataset.hint = note ? `${titles[note]}. ${name.dataset.base}` : name.dataset.base;
-      if (note) row.classList.add(`cfg-row--${note}`);
-    });
-  }
-
-  buildDecisions(host, block, cfg) {
-    const info = Popover.infoButton("Decided here", infoText("Config axes this block puts under test. Blocks after this one run the verdict, blocks before it run the pre-verdict value; both are written on save, so a verdict is recorded once instead of edited into every later block.", "Editing a decided axis in the form below rewrites its pre-verdict value on apply. A candidate with commas of its own, a tuple or a list, is typed in brackets."));
-    host.innerHTML = `
-      <div class="seq-decide__head"><span class="seq-decide__title">Decided here</span><span class="seq-decide__count">${block.decisions.length ? SequenceBoard.axes(block.decisions.length) : "none"}</span>${info}</div>
-      <div class="seq-decide__list"></div>
-      <div class="seq-decide__add">
-        <input class="input seq-decide__picker" type="text" spellcheck="false" placeholder="config path under test" aria-label="Config path under test" list="seq-decide-paths">
-        <datalist id="seq-decide-paths">${cfg.leaves.filter((leaf) => leaf.editable).map((leaf) => `<option value="${esc(leaf.path)}"></option>`).join("")}</datalist>
-        <button type="button" class="btn btn--sm" data-role="add-axis">Add axis</button>
+  async render() {
+    this.host.innerHTML = `
+      <div class="stores stores--sequences">
+        ${this.view.head({ title: "Sequences", lead: "Chains of launches that run block by block, each after its predecessors finish, in a workspace of their own.", figure: true, figureName: "elevator" })}
+        <div class="seq-layout" data-role="layout">${skeleton(4)}</div>
       </div>`;
-    const list = host.querySelector(".seq-decide__list");
-    block.decisions.forEach((decision) => list.appendChild(this.decisionRow(block, decision, cfg)));
-    const picker = host.querySelector(".seq-decide__picker");
-    host.querySelector("[data-role=add-axis]").addEventListener("click", () => this.addDecision(block, picker.value.trim(), cfg));
-    picker.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") this.addDecision(block, picker.value.trim(), cfg);
-    });
+    this.layoutHost = this.host.querySelector("[data-role=layout]");
+    this.headFigure = this.host.querySelector("hairline-figure");
+
+    await this.loadList();
+    const active = this.current ? this.current.sequence_id : Store.read("sequence.active", "");
+    const pick = this.sequences.find((entry) => entry.sequence_id === active) || this.sequences[0];
+    if (pick) await this.open(pick.sequence_id);
+    this.draw();
+    this.startPoll();
+    document.removeEventListener("keydown", this.escHandler);
+    document.addEventListener("keydown", this.escHandler);
   }
 
-  decisionRow(block, decision, cfg) {
-    const leaf = cfg.leaves.find((item) => item.path === decision.path) || null;
-    const values = decision.options.slice();
-    if (decision.choice && !values.includes(decision.choice)) values.unshift(decision.choice);
-    const row = document.createElement("div");
-    row.className = `seq-decide__item${decision.choice ? " is-decided" : ""}`;
-    row.innerHTML = `
-      <code class="seq-decide__path${leaf ? "" : " is-foreign"}" title="${esc(leaf ? `${leaf.type} · default ${leaf.value}` : "this block's entry point does not expose the path; the axis is still frozen into the blocks that do")}">${esc(decision.path)}</code>
-      <label class="ctl seq-decide__field"><span class="ctl__label">Before</span><input class="input" type="text" spellcheck="false" data-role="waiting" title="Value every block that is not yet after this one runs with while the question is open"></label>
-      <label class="ctl seq-decide__field seq-decide__field--wide"><span class="ctl__label">Candidates</span><input class="input" type="text" spellcheck="false" data-role="options" title="Comma-separated values the experiment compares; they become the verdict choices. A comma inside brackets, braces or quotes belongs to the value"></label>
-      <label class="ctl seq-decide__field"><span class="ctl__label">Verdict</span><select class="select" data-role="verdict" title="Winner of this experiment; picking it freezes the value into every block after this one"><option value="">undecided</option>${values.map((value) => `<option value="${esc(value)}"${value === decision.choice ? " selected" : ""}>${esc(value)}</option>`).join("")}</select></label>
-      <button type="button" class="tbtn tbtn--sm seq-decide__remove" data-role="remove" title="Stop deciding this axis here; the blocks it stamped keep their current values as plain overrides" aria-label="Stop deciding ${esc(decision.path)}">${icon("close")}</button>`;
-    const waiting = row.querySelector("[data-role=waiting]");
-    waiting.value = decision.waiting;
-    waiting.addEventListener("change", async () => {
-      decision.waiting = waiting.value;
-      if (await this.persist()) this.draw();
-    });
-    const options = row.querySelector("[data-role=options]");
-    options.value = decision.options.join(", ");
-    options.addEventListener("change", async () => {
-      decision.options = PythonLiteral.split(options.value);
-      if (await this.persist()) this.draw();
-    });
-    row.querySelector("[data-role=verdict]").addEventListener("change", (event) => this.recordVerdict(block, decision.path, event.target.value));
-    row.querySelector("[data-role=remove]").addEventListener("click", async () => {
-      block.decisions = block.decisions.filter((item) => item.path !== decision.path);
-      if (await this.persist()) this.draw();
-    });
-    return row;
-  }
-
-  async addDecision(block, path, cfg) {
-    if (!path) return;
-    if (block.decisions.some((decision) => decision.path === path)) {
-      this.app.toast.show(`This block already decides ${path}`, "warn");
-      return;
-    }
-    const leaf = cfg.leaves.find((item) => item.path === path) || null;
-    block.decisions.push({
-      path,
-      options: leaf && Array.isArray(leaf.choices) && leaf.choices.length ? leaf.choices.slice() : leaf && leaf.type === "bool" ? ["False", "True"] : [],
-      waiting: block.overrides[path] !== undefined ? block.overrides[path] : leaf ? String(leaf.value) : "",
-      choice: "",
-    });
-    if (await this.persist()) this.draw();
-  }
-
-  async recordVerdict(block, path, choice) {
+  async poll() {
+    if (!this.current) return;
     let res;
     try {
-      res = await api.post(`/api/sequences/${this.current.sequence_id}/decide`, { block_id: block.block_id, path, choice });
+      res = await api.get(`/api/sequences/${this.current.sequence_id}`);
+      this.pollFailed = false;
     } catch (error) {
-      this.app.toast.show(error.message || "Could not record the verdict", "error");
+      if (!this.pollFailed) {
+        this.pollFailed = true;
+        this.app.toast.show(error.message || "Sequence status poll failed", "error");
+      }
+      return;
+    }
+
+    if (!this.selected && res.entry.updated_at !== this.current.updated_at) {
+      this.current = res.entry;
+      this.live = res.state;
       this.draw();
       return;
     }
-    this.current = res.entry;
-    this.app.toast.show(choice ? `${path} frozen to ${choice} in every block after this one` : `${path} reopened; the blocks after this one went back to the pre-verdict value`, "ok");
-    this.draw();
-  }
 
-  refresh() {
-    super.refresh();
-    if (this.countEl) {
-      const n = Object.keys(this.dirty).length;
-      this.countEl.textContent = n ? `${n} override${n > 1 ? "s" : ""}` : "all defaults";
-    }
+    const changed = JSON.stringify(res.state) !== JSON.stringify(this.live);
+    this.live = res.state;
+    if (!changed) return;
+    if (this.board) this.board.paintStates(this.live);
+    this.paintStatus();
   }
 }
 

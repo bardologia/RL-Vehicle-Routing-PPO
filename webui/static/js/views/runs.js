@@ -151,6 +151,10 @@ export class RunsView {
     });
   }
 
+  get pins() {
+    return Store.read("runs.pins", []);
+  }
+
   focusSearch() {
     const inner = this.main.querySelector("input[type=search]");
     (inner || this.search).focus();
@@ -159,68 +163,6 @@ export class RunsView {
   leave() {
     clearInterval(this.followTimer);
     this.followTimer = null;
-  }
-
-  async enter(parts) {
-    const token = (this.token += 1);
-    try {
-      this.runs = (await api.get("/api/runs")).runs;
-    } catch (error) {
-      this.shell = null;
-      this.main.innerHTML = `<div class="view__pad">${failView("The run list could not be loaded.", error.message, error)}</div>`;
-      return;
-    }
-    if (token !== this.token) return;
-
-    const context = this.app.context;
-    const name = parts[0] || (this.runs.some((run) => run.name === context.run) ? context.run : null) || (this.runs[0] ? this.runs[0].name : null);
-    const section = SECTIONS.some((entry) => entry.value === parts[1]) ? parts[1] : "summary";
-    if (!name) {
-      this.renderRail();
-      this.shell = null;
-      this.main.innerHTML = `<div class="view__pad">${emptyBlock("The runs directory is empty. A training run of the default 80 updates takes about 20 minutes.", `<a class="btn btn--primary" href="#/launch/train">Launch train</a>`, EMPTY_FIGURES.checkpoints)}</div>`;
-      return;
-    }
-    if (parts[0] !== name || parts[1] !== section) {
-      this.app.router.replace(Links.runs(name, section));
-      return;
-    }
-
-    const changed = name !== this.run;
-    this.run = name;
-    this.section = section;
-    this.renderRail();
-    if (changed) {
-      this.detail = null;
-      this.cache = {};
-      this.curveState.page = 0;
-      this.logState.file = null;
-      this.openFolders = [];
-      this.ensureShell();
-      this.shell.title.textContent = name;
-      this.shell.date.innerHTML = "";
-      this.shell.controls.innerHTML = "";
-      this.shell.kpis.innerHTML = "";
-      this.shell.tabs.innerHTML = "";
-      this.shell.section.innerHTML = skeleton(5);
-      this.writeShelf();
-    }
-    try {
-      if (!this.runs.some((run) => run.name === name)) throw new ApiError(404, `unknown run '${name}'`);
-      this.detail = await api.get(`/api/runs/${encodeURIComponent(name)}`);
-    } catch (error) {
-      if (token !== this.token) return;
-      this.detail = null;
-      this.shell = null;
-      this.main.innerHTML = `<div class="view__pad">${failView(error.status === 404 ? `There is no run named "${name}".` : `Run "${name}" could not be loaded.`, error.message, error)}<p class="runs__back"><a class="btn" href="#/runs">Open the newest run</a></p></div>`;
-      return;
-    }
-    if (token !== this.token) return;
-    const info = this.runs.find((run) => run.name === name);
-    if (info && info.reports.length) this.app.setContext(name, info.reports[0].seed);
-    else this.app.setContext(name, null);
-    this.renderShell(info);
-    await this.renderSection(token);
   }
 
   renderRail() {
@@ -253,37 +195,6 @@ export class RunsView {
     }
     if (intensity === undefined) figure.removeAttribute("intensity");
     else figure.setAttribute("intensity", intensity.toFixed(2));
-  }
-
-  writeShelf() {
-    const name = SECTION_FIGURES[this.section] || "checkpoint";
-    const detail = this.detail;
-    const count = name === "cabinet" && detail ? Math.min(1, detail.files.length / 60) : undefined;
-    this.headFigure(name, count);
-    if (name === "training") this.writeTraining();
-    if (name !== "checkpoint") return;
-    const shelf = FigureStates.checkpoints(this.runs, this.run);
-    this.slotNames = shelf.names;
-    FigureStates.write(this.shell.figure, shelf.state);
-  }
-
-  renderShell(info) {
-    const detail = this.detail;
-    const seed = detail.reports[0];
-    this.ensureShell();
-    this.shell.title.textContent = detail.name;
-    this.shell.date.innerHTML = `<span data-role="dateline">${esc(RunsView.dateline(detail, info))}</span>${RunStatus.chip(detail)}`;
-    this.shell.kpis.innerHTML = RunsView.progressKpis(detail);
-    this.shell.controls.innerHTML = `${seed !== undefined ? `<a class="btn btn--primary" href="${esc(Links.diagnose(detail.name, seed))}">Open in Diagnose</a>` : ""}${detail.loadable ? `<button type="button" class="btn btn--sm btn--quiet" data-action="actions" aria-haspopup="dialog" aria-expanded="false">Actions</button>` : ""}<span class="runs__findings" data-role="findings"></span>`;
-    this.writeHeadFindings(detail);
-    this.writeShelf();
-    new Tabs(this.shell.tabs, SECTIONS.map((entry) => ({ ...entry, count: entry.value === "logs" ? detail.logs.length : entry.value === "files" ? detail.files.length : undefined })), this.section, (value) => this.app.router.go(Links.runs(this.run, value)));
-    this.body = this.shell.section;
-    this.actionItems = detail.loadable ? [
-      { label: "Record episode", href: "#/episode" },
-      { label: "Evaluate", href: Links.evaluate(detail.name) },
-      { label: "Infer one scenario", href: Links.infer(detail.name) },
-    ] : [];
   }
 
   static dateline(detail, info) {
@@ -329,24 +240,6 @@ export class RunsView {
     host.innerHTML = FindingsList.strip(findings.findings, { inline: false, scope, actions: { report: detail.loadable ? `<a class="btn btn--sm" href="${esc(Links.evaluate(detail.name))}">Evaluate this run</a>` : "" } });
   }
 
-  async renderSection(token) {
-    clearInterval(this.followTimer);
-    this.followTimer = null;
-    this.charts = [];
-    const body = this.body;
-    body.innerHTML = skeleton(4);
-    try {
-      if (this.section === "summary") await this.renderSummary(token);
-      else if (this.section === "health") await this.renderHealth(token);
-      else if (this.section === "curves") await this.renderCurves(token);
-      else if (this.section === "logs") this.renderLogs();
-      else this.renderFiles();
-    } catch (error) {
-      if (token !== this.token) return;
-      body.innerHTML = errorBlock(`The ${this.section} section of "${this.run}" could not be loaded.`, error.message);
-    }
-  }
-
   trainingValues() {
     const health = this.cache.health;
     if (health) {
@@ -366,8 +259,47 @@ export class RunsView {
     FigureStates.write(figure, FigureStates.training(this.trainingValues(), live));
   }
 
+  writeShelf() {
+    const name = SECTION_FIGURES[this.section] || "checkpoint";
+    const detail = this.detail;
+    const count = name === "cabinet" && detail ? Math.min(1, detail.files.length / 60) : undefined;
+    this.headFigure(name, count);
+    if (name === "training") this.writeTraining();
+    if (name !== "checkpoint") return;
+    const shelf = FigureStates.checkpoints(this.runs, this.run);
+    this.slotNames = shelf.names;
+    FigureStates.write(this.shell.figure, shelf.state);
+  }
+
+  renderShell(info) {
+    const detail = this.detail;
+    const seed = detail.reports[0];
+    this.ensureShell();
+    this.shell.title.textContent = detail.name;
+    this.shell.date.innerHTML = `<span data-role="dateline">${esc(RunsView.dateline(detail, info))}</span>${RunStatus.chip(detail)}`;
+    this.shell.kpis.innerHTML = RunsView.progressKpis(detail);
+    this.shell.controls.innerHTML = `${seed !== undefined ? `<a class="btn btn--primary" href="${esc(Links.diagnose(detail.name, seed))}">Open in Diagnose</a>` : ""}${detail.loadable ? `<button type="button" class="btn btn--sm btn--quiet" data-action="actions" aria-haspopup="dialog" aria-expanded="false">Actions</button>` : ""}<span class="runs__findings" data-role="findings"></span>`;
+    this.writeHeadFindings(detail);
+    this.writeShelf();
+    new Tabs(this.shell.tabs, SECTIONS.map((entry) => ({ ...entry, count: entry.value === "logs" ? detail.logs.length : entry.value === "files" ? detail.files.length : undefined })), this.section, (value) => this.app.router.go(Links.runs(this.run, value)));
+    this.body = this.shell.section;
+    this.actionItems = detail.loadable ? [
+      { label: "Record episode", href: "#/episode" },
+      { label: "Evaluate", href: Links.evaluate(detail.name) },
+      { label: "Infer one scenario", href: Links.infer(detail.name) },
+    ] : [];
+  }
+
   panel(title, help, bodyHtml, extra, note) {
     return panelHtml(title, bodyHtml, { info: infoText(help), note, attrs: extra });
+  }
+
+  drawAgentTables() {
+    if (this.section !== "summary" || !this.reports) return;
+    this.reports.forEach((report, index) => {
+      const node = this.body.querySelector(`[data-role=agents][data-report="${index}"]`);
+      if (node) AgentTable.render(node, report);
+    });
   }
 
   async renderSummary(token) {
@@ -397,14 +329,6 @@ export class RunsView {
     this.body.innerHTML = parts.join("");
     this.reports = reports;
     this.drawAgentTables();
-  }
-
-  drawAgentTables() {
-    if (this.section !== "summary" || !this.reports) return;
-    this.reports.forEach((report, index) => {
-      const node = this.body.querySelector(`[data-role=agents][data-report="${index}"]`);
-      if (node) AgentTable.render(node, report);
-    });
   }
 
   smoothingControl() {
@@ -481,41 +405,6 @@ export class RunsView {
         this.mountChart(this.body.querySelector(`[data-chart="${index}"]`), series.map((entry, s) => ({ ...entry, style: STYLES[s] })), { xLabel, yLabel: chart.unit, domain, caption: series.filter((entry) => entry.merged.length > 1).map((entry) => `${entry.merged.join(", ")} are identical`).join("; ") });
       }
     });
-  }
-
-  async renderCurves(token) {
-    if (!this.detail.has_events) {
-      this.body.innerHTML = this.panel("Curves", "", emptyBlock("No TensorBoard events in this run."));
-      return;
-    }
-    const curves = await this.cached("curves", `/api/runs/${encodeURIComponent(this.run)}/curves`);
-    if (token !== this.token) return;
-    this.curveEntries = CurveSet.build(curves.tags);
-    const others = this.runs.filter((run) => run.has_events && run.name !== this.run);
-    this.body.innerHTML = `
-      <div class="runs__controls">
-        <label class="runs__search">${icon("search")}<input class="input" type="search" placeholder="Search tags" aria-label="Search tags" data-role="curve-search" value="${esc(this.curveState.search)}"></label>
-        <span class="runs__count" data-role="page-count"></span>
-        <span class="ctl"><span class="ctl__label">Scale</span><span data-role="curve-scale"></span></span>
-        ${this.smoothingControl()}
-        <label class="ctl"><span class="ctl__label">Overlay</span><select class="select" data-role="curve-overlay" aria-label="Overlay run"><option value="">none</option>${others.map((run) => `<option value="${esc(run.name)}"${run.name === this.curveState.overlay ? " selected" : ""}>${esc(run.name)}</option>`).join("")}</select></label>
-        <span class="diag__spacer"></span>
-        <span class="runs__pager" data-role="pager"><button type="button" class="btn btn--sm" data-action="page-prev">Previous</button><span data-role="page-label" class="muted"></span><button type="button" class="btn btn--sm" data-action="page-next">Next</button></span>
-        ${this.controlsInfo()}
-      </div>
-      <div data-role="curve-error"></div>
-      <div data-role="curve-reads"></div>
-      <div data-role="curve-grid"></div>`;
-    new Segmented(this.body.querySelector("[data-role=curve-scale]"), [{ value: "linear", label: "linear" }, { value: "log", label: "log" }], this.curveState.log ? "log" : "linear", (value) => {
-      this.curveState.log = value === "log";
-      for (const chart of this.charts) chart.setOptions({ log: this.curveState.log });
-    }, "Scale");
-    this.writeTraining();
-    await this.drawCurves();
-  }
-
-  get pins() {
-    return Store.read("runs.pins", []);
   }
 
   static leaf(key) {
@@ -600,25 +489,35 @@ export class RunsView {
     });
   }
 
-  renderLogs() {
-    const logs = this.detail.logs;
-    if (!logs.length) {
-      this.body.innerHTML = this.panel("Logs", "", emptyBlock("This run has no log file."));
+  async renderCurves(token) {
+    if (!this.detail.has_events) {
+      this.body.innerHTML = this.panel("Curves", "", emptyBlock("No TensorBoard events in this run."));
       return;
     }
-    const state = this.logState;
-    if (!logs.some((log) => log.name === state.file)) state.file = logs[0].name;
+    const curves = await this.cached("curves", `/api/runs/${encodeURIComponent(this.run)}/curves`);
+    if (token !== this.token) return;
+    this.curveEntries = CurveSet.build(curves.tags);
+    const others = this.runs.filter((run) => run.has_events && run.name !== this.run);
     this.body.innerHTML = `
       <div class="runs__controls">
-        <label class="ctl"><span class="ctl__label">File</span><select class="select" data-role="log-file" aria-label="Log file">${logs.map((log) => `<option${log.name === state.file ? " selected" : ""}>${esc(log.name)}</option>`).join("")}</select></label>
-        <label class="runs__search">${icon("search")}<input class="input" type="search" placeholder="Search in log" aria-label="Search in log" data-role="log-search" value="${esc(state.search)}"></label>
-        <span class="runs__count" data-role="log-count"></span>
+        <label class="runs__search">${icon("search")}<input class="input" type="search" placeholder="Search tags" aria-label="Search tags" data-role="curve-search" value="${esc(this.curveState.search)}"></label>
+        <span class="runs__count" data-role="page-count"></span>
+        <span class="ctl"><span class="ctl__label">Scale</span><span data-role="curve-scale"></span></span>
+        ${this.smoothingControl()}
+        <label class="ctl"><span class="ctl__label">Overlay</span><select class="select" data-role="curve-overlay" aria-label="Overlay run"><option value="">none</option>${others.map((run) => `<option value="${esc(run.name)}"${run.name === this.curveState.overlay ? " selected" : ""}>${esc(run.name)}</option>`).join("")}</select></label>
         <span class="diag__spacer"></span>
-        <button type="button" class="btn btn--sm" data-action="log-follow" aria-pressed="${state.follow}" data-hint="Reload the file every 3 s and keep the end in view">Follow</button>
+        <span class="runs__pager" data-role="pager"><button type="button" class="btn btn--sm" data-action="page-prev">Previous</button><span data-role="page-label" class="muted"></span><button type="button" class="btn btn--sm" data-action="page-next">Next</button></span>
+        ${this.controlsInfo()}
       </div>
-      <pre class="job__log runs__log" data-role="log" tabindex="0" aria-label="Log text"></pre>`;
-    this.fillLog(true);
-    this.syncFollow();
+      <div data-role="curve-error"></div>
+      <div data-role="curve-reads"></div>
+      <div data-role="curve-grid"></div>`;
+    new Segmented(this.body.querySelector("[data-role=curve-scale]"), [{ value: "linear", label: "linear" }, { value: "log", label: "log" }], this.curveState.log ? "log" : "linear", (value) => {
+      this.curveState.log = value === "log";
+      for (const chart of this.charts) chart.setOptions({ log: this.curveState.log });
+    }, "Scale");
+    this.writeTraining();
+    await this.drawCurves();
   }
 
   fillLog(jump) {
@@ -657,6 +556,27 @@ export class RunsView {
     }, RUNS_TIMING.followPollMs);
   }
 
+  renderLogs() {
+    const logs = this.detail.logs;
+    if (!logs.length) {
+      this.body.innerHTML = this.panel("Logs", "", emptyBlock("This run has no log file."));
+      return;
+    }
+    const state = this.logState;
+    if (!logs.some((log) => log.name === state.file)) state.file = logs[0].name;
+    this.body.innerHTML = `
+      <div class="runs__controls">
+        <label class="ctl"><span class="ctl__label">File</span><select class="select" data-role="log-file" aria-label="Log file">${logs.map((log) => `<option${log.name === state.file ? " selected" : ""}>${esc(log.name)}</option>`).join("")}</select></label>
+        <label class="runs__search">${icon("search")}<input class="input" type="search" placeholder="Search in log" aria-label="Search in log" data-role="log-search" value="${esc(state.search)}"></label>
+        <span class="runs__count" data-role="log-count"></span>
+        <span class="diag__spacer"></span>
+        <button type="button" class="btn btn--sm" data-action="log-follow" aria-pressed="${state.follow}" data-hint="Reload the file every 3 s and keep the end in view">Follow</button>
+      </div>
+      <pre class="job__log runs__log" data-role="log" tabindex="0" aria-label="Log text"></pre>`;
+    this.fillLog(true);
+    this.syncFollow();
+  }
+
   renderFiles() {
     const files = this.detail.files;
     const total = files.reduce((sum, file) => sum + file.size, 0);
@@ -680,6 +600,24 @@ export class RunsView {
       return `<tbody class="files__group${shown ? " is-open" : ""}" data-folder="${esc(folder)}"><tr class="files__head"><td class="mono"><button type="button" class="files__toggle" data-action="folder" aria-expanded="${shown}">${icon("chevron-right")}<span>${esc(folder)}</span></button></td><td class="num">${plural(entries.length, "file")}, ${esc(fmtBytes(size))}</td></tr>${rows}</tbody>`;
     }).join("");
     this.body.innerHTML = panelHtml("Files", `<div class="dtable dtable--dense dtable--static files"><table><thead><tr><th>Path</th><th class="num">Size</th></tr></thead>${bodies}</table></div>`, { note: `${plural(files.length, "file")}, ${fmtBytes(total)}`, info: infoText(`Every file under runs/${this.run}. A folder row opens its files.`), flush: true, className: "files__panel" });
+  }
+
+  async renderSection(token) {
+    clearInterval(this.followTimer);
+    this.followTimer = null;
+    this.charts = [];
+    const body = this.body;
+    body.innerHTML = skeleton(4);
+    try {
+      if (this.section === "summary") await this.renderSummary(token);
+      else if (this.section === "health") await this.renderHealth(token);
+      else if (this.section === "curves") await this.renderCurves(token);
+      else if (this.section === "logs") this.renderLogs();
+      else this.renderFiles();
+    } catch (error) {
+      if (token !== this.token) return;
+      body.innerHTML = errorBlock(`The ${this.section} section of "${this.run}" could not be loaded.`, error.message);
+    }
   }
 
   onClick(event) {
@@ -744,5 +682,67 @@ export class RunsView {
       this.logState.search = input.value.trim();
       this.fillLog(true);
     }
+  }
+
+  async enter(parts) {
+    const token = (this.token += 1);
+    try {
+      this.runs = (await api.get("/api/runs")).runs;
+    } catch (error) {
+      this.shell = null;
+      this.main.innerHTML = `<div class="view__pad">${failView("The run list could not be loaded.", error.message, error)}</div>`;
+      return;
+    }
+    if (token !== this.token) return;
+
+    const context = this.app.context;
+    const name = parts[0] || (this.runs.some((run) => run.name === context.run) ? context.run : null) || (this.runs[0] ? this.runs[0].name : null);
+    const section = SECTIONS.some((entry) => entry.value === parts[1]) ? parts[1] : "summary";
+    if (!name) {
+      this.renderRail();
+      this.shell = null;
+      this.main.innerHTML = `<div class="view__pad">${emptyBlock("The runs directory is empty. A training run of the default 80 updates takes about 20 minutes.", `<a class="btn btn--primary" href="#/launch/train">Launch train</a>`, EMPTY_FIGURES.checkpoints)}</div>`;
+      return;
+    }
+    if (parts[0] !== name || parts[1] !== section) {
+      this.app.router.replace(Links.runs(name, section));
+      return;
+    }
+
+    const changed = name !== this.run;
+    this.run = name;
+    this.section = section;
+    this.renderRail();
+    if (changed) {
+      this.detail = null;
+      this.cache = {};
+      this.curveState.page = 0;
+      this.logState.file = null;
+      this.openFolders = [];
+      this.ensureShell();
+      this.shell.title.textContent = name;
+      this.shell.date.innerHTML = "";
+      this.shell.controls.innerHTML = "";
+      this.shell.kpis.innerHTML = "";
+      this.shell.tabs.innerHTML = "";
+      this.shell.section.innerHTML = skeleton(5);
+      this.writeShelf();
+    }
+    try {
+      if (!this.runs.some((run) => run.name === name)) throw new ApiError(404, `unknown run '${name}'`);
+      this.detail = await api.get(`/api/runs/${encodeURIComponent(name)}`);
+    } catch (error) {
+      if (token !== this.token) return;
+      this.detail = null;
+      this.shell = null;
+      this.main.innerHTML = `<div class="view__pad">${failView(error.status === 404 ? `There is no run named "${name}".` : `Run "${name}" could not be loaded.`, error.message, error)}<p class="runs__back"><a class="btn" href="#/runs">Open the newest run</a></p></div>`;
+      return;
+    }
+    if (token !== this.token) return;
+    const info = this.runs.find((run) => run.name === name);
+    if (info && info.reports.length) this.app.setContext(name, info.reports[0].seed);
+    else this.app.setContext(name, null);
+    this.renderShell(info);
+    await this.renderSection(token);
   }
 }

@@ -8,17 +8,17 @@ export class Motion {
     return Motion.media.matches;
   }
 
-  static subscribe(listener) {
-    Motion.listeners.add(listener);
-    return () => Motion.listeners.delete(listener);
-  }
-
   static now() {
     return performance.now() / 1000;
   }
 
   static pixelRatio() {
     return Math.min(2, window.devicePixelRatio || 1);
+  }
+
+  static subscribe(listener) {
+    Motion.listeners.add(listener);
+    return () => Motion.listeners.delete(listener);
   }
 }
 
@@ -30,10 +30,6 @@ class ThinkingOrbElement extends HTMLElement {
   static STATES = ["working", "searching", "solving", "listening", "connecting", "weaving", "composing", "breathing", "shaping"];
   static SIZES = [20, 64];
 
-  static get observedAttributes() {
-    return ["state", "size", "speed", "paused"];
-  }
-
   constructor() {
     super();
     this.canvas = document.createElement("canvas");
@@ -43,6 +39,10 @@ class ThinkingOrbElement extends HTMLElement {
     this.observer = null;
     this.loop = this.loop.bind(this);
     this.sync = this.sync.bind(this);
+  }
+
+  static get observedAttributes() {
+    return ["state", "size", "speed", "paused"];
   }
 
   get state() {
@@ -57,18 +57,20 @@ class ThinkingOrbElement extends HTMLElement {
     return size;
   }
 
-  connectedCallback() {
-    if (!this.canvas.isConnected) this.appendChild(this.canvas);
-    if (this.hasAttribute("aria-label")) this.setAttribute("role", "img");
-    else this.setAttribute("aria-hidden", "true");
-    this.configure();
-    this.observer = new IntersectionObserver(([entry]) => {
-      this.visible = entry.isIntersecting;
-      this.sync();
-    });
-    this.observer.observe(this);
-    document.addEventListener("visibilitychange", this.sync);
-    this.unmotion = Motion.subscribe(() => this.configure());
+  frame(time) {
+    this.ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+    this.ctx.clearRect(0, 0, this.px, this.px);
+    this.draw(this.ctx, this.px, time, this.dark, this.opts);
+  }
+
+  loop() {
+    this.frame(Motion.now() * this.speed);
+    this.raf = requestAnimationFrame(this.loop);
+  }
+
+  stop() {
+    if (this.raf !== null) cancelAnimationFrame(this.raf);
+    this.raf = null;
   }
 
   disconnectedCallback() {
@@ -80,8 +82,10 @@ class ThinkingOrbElement extends HTMLElement {
     document.removeEventListener("visibilitychange", this.sync);
   }
 
-  attributeChangedCallback() {
-    if (this.isConnected) this.configure();
+  sync() {
+    const run = this.isConnected && this.visible && document.visibilityState !== "hidden" && !this.hasAttribute("paused") && !Motion.reduced;
+    if (run && this.raf === null) this.raf = requestAnimationFrame(this.loop);
+    if (!run) this.stop();
   }
 
   configure() {
@@ -105,26 +109,22 @@ class ThinkingOrbElement extends HTMLElement {
     this.sync();
   }
 
-  frame(time) {
-    this.ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
-    this.ctx.clearRect(0, 0, this.px, this.px);
-    this.draw(this.ctx, this.px, time, this.dark, this.opts);
+  connectedCallback() {
+    if (!this.canvas.isConnected) this.appendChild(this.canvas);
+    if (this.hasAttribute("aria-label")) this.setAttribute("role", "img");
+    else this.setAttribute("aria-hidden", "true");
+    this.configure();
+    this.observer = new IntersectionObserver(([entry]) => {
+      this.visible = entry.isIntersecting;
+      this.sync();
+    });
+    this.observer.observe(this);
+    document.addEventListener("visibilitychange", this.sync);
+    this.unmotion = Motion.subscribe(() => this.configure());
   }
 
-  loop() {
-    this.frame(Motion.now() * this.speed);
-    this.raf = requestAnimationFrame(this.loop);
-  }
-
-  stop() {
-    if (this.raf !== null) cancelAnimationFrame(this.raf);
-    this.raf = null;
-  }
-
-  sync() {
-    const run = this.isConnected && this.visible && document.visibilityState !== "hidden" && !this.hasAttribute("paused") && !Motion.reduced;
-    if (run && this.raf === null) this.raf = requestAnimationFrame(this.loop);
-    if (!run) this.stop();
+  attributeChangedCallback() {
+    if (this.isConnected) this.configure();
   }
 }
 
@@ -164,32 +164,8 @@ export class BackdropOrb {
     return { draw: engine.MODE_DRAWS[base.mode], speed: base.speed * BackdropOrb.SPEED, opts };
   }
 
-  measure() {
-    this.ratio = Motion.pixelRatio();
-    this.px = this.canvas.clientWidth;
-    if (!this.px) return;
-    this.canvas.width = Math.round(this.px * this.ratio);
-    this.canvas.height = Math.round(this.px * this.ratio);
-    this.draw(Motion.now());
-  }
-
   running() {
     return !this.stopped && !Motion.reduced && document.visibilityState !== "hidden";
-  }
-
-  sync() {
-    const run = this.running();
-    if (run && !this.raf) this.raf = requestAnimationFrame(this.loop);
-    if (run) return;
-    if (this.raf) cancelAnimationFrame(this.raf);
-    this.raf = 0;
-    if (!this.stopped) this.draw(Motion.now());
-  }
-
-  setStopped(stopped) {
-    this.stopped = stopped;
-    if (!stopped) this.measure();
-    this.sync();
   }
 
   advance(now) {
@@ -217,6 +193,15 @@ export class BackdropOrb {
     this.ctx.globalAlpha = 1;
   }
 
+  measure() {
+    this.ratio = Motion.pixelRatio();
+    this.px = this.canvas.clientWidth;
+    if (!this.px) return;
+    this.canvas.width = Math.round(this.px * this.ratio);
+    this.canvas.height = Math.round(this.px * this.ratio);
+    this.draw(Motion.now());
+  }
+
   loop() {
     this.raf = 0;
     if (!this.running()) return;
@@ -227,6 +212,21 @@ export class BackdropOrb {
       this.draw(now);
     }
     this.raf = requestAnimationFrame(this.loop);
+  }
+
+  sync() {
+    const run = this.running();
+    if (run && !this.raf) this.raf = requestAnimationFrame(this.loop);
+    if (run) return;
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    if (!this.stopped) this.draw(Motion.now());
+  }
+
+  setStopped(stopped) {
+    this.stopped = stopped;
+    if (!stopped) this.measure();
+    this.sync();
   }
 }
 
@@ -247,25 +247,6 @@ export class Orb {
 export class Busy {
   static FADE_MS = 240;
 
-  static cover(host, text, state = "searching") {
-    const node = document.createElement("div");
-    node.className = "fx-busy";
-    node.innerHTML = Orb.panel(text, state);
-    host.classList.add("fx-busy-host");
-    host.appendChild(node);
-    return Busy.handle(node, () => {
-      if (!host.querySelector(":scope > .fx-busy")) host.classList.remove("fx-busy-host");
-    });
-  }
-
-  static inline(host, text, state = "connecting") {
-    const node = document.createElement("span");
-    node.className = "fx-inline";
-    node.innerHTML = Orb.inline(text, state);
-    host.appendChild(node);
-    return Busy.handle(node, () => {});
-  }
-
   static handle(node, after) {
     let finished = false;
     const remove = () => {
@@ -284,6 +265,25 @@ export class Busy {
         setTimeout(remove, Busy.FADE_MS);
       },
     };
+  }
+
+  static cover(host, text, state = "searching") {
+    const node = document.createElement("div");
+    node.className = "fx-busy";
+    node.innerHTML = Orb.panel(text, state);
+    host.classList.add("fx-busy-host");
+    host.appendChild(node);
+    return Busy.handle(node, () => {
+      if (!host.querySelector(":scope > .fx-busy")) host.classList.remove("fx-busy-host");
+    });
+  }
+
+  static inline(host, text, state = "connecting") {
+    const node = document.createElement("span");
+    node.className = "fx-inline";
+    node.innerHTML = Orb.inline(text, state);
+    host.appendChild(node);
+    return Busy.handle(node, () => {});
   }
 }
 

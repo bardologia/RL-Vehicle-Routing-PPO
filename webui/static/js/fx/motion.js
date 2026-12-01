@@ -5,13 +5,6 @@ class FxMotion {
   static listeners = new Set();
   static media     = null;
 
-  static start() {
-    if (FxMotion.media) throw new Error("FxMotion: already started");
-    FxMotion.media        = window.matchMedia(FxMotion.QUERY);
-    window.REDUCED_MOTION = FxMotion.media.matches;
-    FxMotion.media.addEventListener("change", (event) => FxMotion._change(event.matches));
-  }
-
   static _change(reduced) {
     window.REDUCED_MOTION = reduced;
     for (const fn of [...FxMotion.listeners]) fn(reduced);
@@ -19,6 +12,13 @@ class FxMotion {
 
   static calm() {
     return window.REDUCED_MOTION || document.documentElement.dataset.governor === "2";
+  }
+
+  static start() {
+    if (FxMotion.media) throw new Error("FxMotion: already started");
+    FxMotion.media        = window.matchMedia(FxMotion.QUERY);
+    window.REDUCED_MOTION = FxMotion.media.matches;
+    FxMotion.media.addEventListener("change", (event) => FxMotion._change(event.matches));
   }
 
   static subscribe(fn) {

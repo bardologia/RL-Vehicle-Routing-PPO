@@ -27,85 +27,6 @@ export class LaunchPage extends ConfigForm {
     this.templateControl = new ConfigTemplates(this);
   }
 
-  async show(key, section, query) {
-    const queried = Object.keys(query || {}).length > 0;
-    if (queried) this.pendingQuery = { ...query };
-
-    if (key === this.key && this.config) {
-      if (section) this.setActiveSection(section);
-      this.applyPending();
-      return;
-    }
-
-    const seq = ++this.loadSeq;
-    this.key = key;
-    this.detail = null;
-    this.resetForm();
-    this.detach = true;
-    this.activeSection = section || null;
-    RunPicker.forget();
-    this.renderSkeleton();
-
-    let detail;
-    try {
-      detail = await api.get(`/api/scripts/${encodeURIComponent(key)}`);
-    } catch (error) {
-      if (seq !== this.loadSeq) return;
-      this.host.innerHTML = failView(`The entry point "${key}" could not be loaded.`, error.message, error);
-      return;
-    }
-    if (seq !== this.loadSeq) return;
-    this.detail = detail;
-    this.renderShell(detail);
-
-    let cfg;
-    try {
-      cfg = await api.get(`/api/scripts/${encodeURIComponent(key)}/config`);
-    } catch (error) {
-      if (seq !== this.loadSeq) return;
-      this.renderConfigError(error.message);
-      return;
-    }
-    if (seq !== this.loadSeq) return;
-
-    this.config = cfg;
-    this.renderConfig(cfg);
-    this.refresh();
-    this.applyPending();
-  }
-
-  renderSkeleton() {
-    this.host.innerHTML = `<div class="launch-page">${this.view.head({ title: "Loading", lead: "", dateline: "", figure: true })}<div class="launch-page__wait">${skeleton(4)}</div></div>`;
-    this.headFigure = this.host.querySelector("hairline-figure");
-    this.writeDispatch();
-  }
-
-  renderShell(detail) {
-    this.host.innerHTML = `
-      <div class="launch-page">
-        ${this.view.head({ title: detail.title, lead: detail.purpose, dateline: this.facts(), figure: true })}
-        <div class="launch-work">
-          <aside class="launch-rail" aria-label="Launch settings" data-role="rail"></aside>
-          <div class="launch-main">
-            <div class="tabs launch-main__tabs" role="tablist" aria-label="Entry point">
-              <button type="button" role="tab" aria-selected="true" data-pane="config">Configuration</button>
-              <button type="button" role="tab" aria-selected="false" data-pane="source">Source</button>
-            </div>
-            <div class="launch-main__pane" data-role="config">${skeleton(4)}</div>
-            <div class="launch-main__pane" data-role="source" hidden><pre class="launch-source" data-role="code"></pre></div>
-          </div>
-        </div>
-      </div>`;
-
-    this.headFigure = this.host.querySelector("hairline-figure");
-    this.configHost = this.host.querySelector("[data-role=config]");
-    this.factsEl = this.host.querySelector("[data-role=dateline]");
-    this.host.querySelectorAll(".launch-main__tabs button").forEach((tab) => tab.addEventListener("click", () => this.setPane(tab.dataset.pane)));
-    this.renderSource(detail);
-    this.renderRail();
-    this.writeDispatch();
-  }
-
   facts() {
     const bits = [this.detail.category, this.detail.file];
     if (this.config) {
@@ -124,21 +45,6 @@ export class LaunchPage extends ConfigForm {
     this.host.querySelectorAll(".launch-main__tabs button").forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.pane === pane)));
     this.host.querySelector("[data-role=config]").hidden = pane !== "config";
     this.host.querySelector("[data-role=source]").hidden = pane !== "source";
-  }
-
-  renderRail() {
-    const rail = this.host.querySelector("[data-role=rail]");
-    rail.innerHTML = "";
-
-    rail.appendChild(this.interpreterBlock());
-    const follow = this.followBlock();
-    if (follow) rail.appendChild(follow);
-    rail.appendChild(this.detachBlock());
-    rail.appendChild(this.copyControl.build());
-    rail.appendChild(this.templateControl.build());
-    rail.appendChild(this.commandBlock());
-    rail.appendChild(this.manifestBlock());
-    rail.appendChild(this.actionsBlock());
   }
 
   interpreterBlock() {
@@ -163,65 +69,12 @@ export class LaunchPage extends ConfigForm {
     return block;
   }
 
-  detachBlock() {
-    const block = document.createElement("div");
-    block.className = "rail-block";
-    block.innerHTML = `
-      <span class="rail-block__label">Execution</span>
-      <div class="rail-detach"><button type="button" class="switch" role="switch" aria-label="Detach from server" data-role="detach"><span class="switch__knob"></span></button><span class="rail-detach__label">Detach from server</span></div>
-      <p class="rail-note rail-detach__hint" data-role="detach-hint"></p>`;
-    this.detachEl = block.querySelector("[data-role=detach]");
-    this.detachHint = block.querySelector("[data-role=detach-hint]");
-    this.detachEl.addEventListener("click", () => {
-      this.detach = !this.detach;
-      this.refresh();
-    });
-    return block;
-  }
-
-  commandBlock() {
-    const block = document.createElement("div");
-    block.className = "rail-block";
-    block.innerHTML = `<div class="rail-row rail-row--head"><span class="rail-block__label">Command</span><button type="button" class="btn btn--sm" data-role="copy">Copy</button></div><code class="rail-command" data-role="command"></code>`;
-    this.cmdEl = block.querySelector("[data-role=command]");
-    block.querySelector("[data-role=copy]").addEventListener("click", () => {
-      navigator.clipboard.writeText(this.commandText()).then(() => this.app.toast.show("Command copied", "ok"), () => this.app.toast.show("The clipboard refused the command", "error"));
-    });
-    return block;
-  }
-
   manifestBlock() {
     const block = document.createElement("div");
     block.className = "rail-block";
     block.innerHTML = `<span class="rail-block__label">Overrides</span><div class="rail-manifest" data-role="manifest"></div>`;
     this.manifestEl = block.querySelector("[data-role=manifest]");
     return block;
-  }
-
-  actionsBlock() {
-    const block = document.createElement("div");
-    block.className = "rail-block rail-block--actions";
-    block.innerHTML = `
-      <button type="button" class="btn btn--primary rail-action" data-role="launch">${icon("play")}<span>Launch run</span><small data-role="count"></small></button>
-      <button type="button" class="btn rail-action" data-role="schedule" title="Queue this exact configuration to launch when the running job and any earlier queued runs end">${icon("then")}<span>Schedule after current</span><small data-role="count"></small></button>
-      <button type="button" class="btn rail-action" data-role="save" title="Store this exact configuration under Saved, to launch or schedule any time later">${icon("save")}<span>Save for later</span><small data-role="count"></small></button>
-      <p class="rail-note rail-note--warn" data-role="required-note" hidden></p>`;
-    this.launchBtn = block.querySelector("[data-role=launch]");
-    this.scheduleBtn = block.querySelector("[data-role=schedule]");
-    this.saveBtn = block.querySelector("[data-role=save]");
-    this.requiredNote = block.querySelector("[data-role=required-note]");
-    this.launchBtn.addEventListener("click", () => this.launch(false));
-    this.scheduleBtn.addEventListener("click", () => this.launch(true));
-    this.saveBtn.addEventListener("click", () => this.save());
-    return block;
-  }
-
-  renderConfigError(message) {
-    this.configHost.innerHTML = `<div class="launch-error">${failView(`The configuration of ${this.detail.title} could not be resolved.`, message)}<button type="button" class="btn btn--sm" data-role="retry">Retry resolution</button></div>`;
-    this.configHost.querySelector("[data-role=retry]").addEventListener("click", () => {
-      this.key = null;
-      this.show(this.detail.key, null, {});
-    });
   }
 
   renderConfig(cfg) {
@@ -237,72 +90,24 @@ export class LaunchPage extends ConfigForm {
     this.setActiveSection(key);
   }
 
-  applyPending() {
-    if (!this.config) return;
-    const query = this.pendingQuery;
-    this.pendingQuery = null;
-    if (query) {
-      const outcome = this.applyRunConfig(query);
-      const parts = [`Prefilled ${outcome.applied} field${outcome.applied === 1 ? "" : "s"}`, ...ConfigForm.outcomeParts(outcome)];
-      this.app.toast.show(parts.join(" · "), ConfigForm.outcomeKind(outcome));
-    }
-
-    const entry = this.pendingImport;
-    this.pendingImport = null;
-    if (!entry || entry.script !== this.key) return;
-
-    const outcome = this.applyRunConfig(entry.overrides);
-    const parts = [`${entry.launch ? "Retrying" : "Imported"} "${entry.name}": ${outcome.applied} override${outcome.applied === 1 ? "" : "s"} set`, ...ConfigForm.outcomeParts(outcome)];
-    if (entry.launch) parts.push(...this.restoreLaunch(entry.launch));
-    this.app.toast.show(parts.join(" · "), ConfigForm.outcomeKind(outcome));
-  }
-
-  restoreLaunch(launch) {
-    const notes = [];
-    this.detach = Boolean(launch.detach);
-    if ([...this.interpreterEl.options].some((option) => option.value === launch.interpreter)) this.interpreterEl.value = launch.interpreter;
-    else notes.push(`interpreter ${launch.interpreter} is no longer listed, using the preferred one`);
-    if (this.followEl) this.followEl.value = launch.follow_up && [...this.followEl.options].some((option) => option.value === launch.follow_up) ? launch.follow_up : "";
-    this.refresh();
-    return notes;
-  }
-
   commandText() {
     if (!this.detail) return "";
     return this.commandLine(`python -u ${this.detail.file}`, " ", this.detach);
   }
 
-  countText(n) {
-    return n ? `${n} override${n > 1 ? "s" : ""}` : "all defaults";
+  commandBlock() {
+    const block = document.createElement("div");
+    block.className = "rail-block";
+    block.innerHTML = `<div class="rail-row rail-row--head"><span class="rail-block__label">Command</span><button type="button" class="btn btn--sm" data-role="copy">Copy</button></div><code class="rail-command" data-role="command"></code>`;
+    this.cmdEl = block.querySelector("[data-role=command]");
+    block.querySelector("[data-role=copy]").addEventListener("click", () => {
+      navigator.clipboard.writeText(this.commandText()).then(() => this.app.toast.show("Command copied", "ok"), () => this.app.toast.show("The clipboard refused the command", "error"));
+    });
+    return block;
   }
 
-  refresh() {
-    super.refresh();
-    if (!this.detail || !this.cmdEl) return;
-
-    const n = Object.keys(this.dirty).length;
-    const count = this.countText(n);
-
-    this.cmdEl.textContent = this.commandText();
-    if (this.countEl) this.countEl.textContent = count;
-    [this.launchBtn, this.scheduleBtn, this.saveBtn].forEach((button) => {
-      button.querySelector("[data-role=count]").textContent = count;
-      button.classList.toggle("is-armed", n > 0);
-    });
-
-    this.detachEl.classList.toggle("is-on", this.detach);
-    this.detachEl.setAttribute("aria-checked", String(this.detach));
-    this.detachHint.textContent = this.detach
-      ? `The run survives a lost connection or a console restart. Output goes to logs/${this.detail.key}_<stamp>.out.`
-      : "Output streams to this console. The run dies if the console server goes down.";
-    if (this.followEl) {
-      this.followEl.disabled = this.detach;
-      this.followNote.textContent = this.detach ? "a detached run cannot chain a follow-up" : "";
-    }
-
-    this.renderGate();
-    this.renderManifest();
-    this.writeDispatch();
+  countText(n) {
+    return n ? `${n} override${n > 1 ? "s" : ""}` : "all defaults";
   }
 
   missingRequired() {
@@ -339,6 +144,87 @@ export class LaunchPage extends ConfigForm {
     if (!this.headFigure) return;
     const jobs = this.app.jobs || [];
     FigureStates.write(this.headFigure, { armed: Boolean(this.config), loads: Math.min(6, Object.keys(this.dirty).length), queued: jobs.some((job) => ["queued", "pending", "scheduled"].includes(job.status)), fired: this.fired });
+  }
+
+  renderSkeleton() {
+    this.host.innerHTML = `<div class="launch-page">${this.view.head({ title: "Loading", lead: "", dateline: "", figure: true })}<div class="launch-page__wait">${skeleton(4)}</div></div>`;
+    this.headFigure = this.host.querySelector("hairline-figure");
+    this.writeDispatch();
+  }
+
+  refresh() {
+    super.refresh();
+    if (!this.detail || !this.cmdEl) return;
+
+    const n = Object.keys(this.dirty).length;
+    const count = this.countText(n);
+
+    this.cmdEl.textContent = this.commandText();
+    if (this.countEl) this.countEl.textContent = count;
+    [this.launchBtn, this.scheduleBtn, this.saveBtn].forEach((button) => {
+      button.querySelector("[data-role=count]").textContent = count;
+      button.classList.toggle("is-armed", n > 0);
+    });
+
+    this.detachEl.classList.toggle("is-on", this.detach);
+    this.detachEl.setAttribute("aria-checked", String(this.detach));
+    this.detachHint.textContent = this.detach
+      ? `The run survives a lost connection or a console restart. Output goes to logs/${this.detail.key}_<stamp>.out.`
+      : "Output streams to this console. The run dies if the console server goes down.";
+    if (this.followEl) {
+      this.followEl.disabled = this.detach;
+      this.followNote.textContent = this.detach ? "a detached run cannot chain a follow-up" : "";
+    }
+
+    this.renderGate();
+    this.renderManifest();
+    this.writeDispatch();
+  }
+
+  detachBlock() {
+    const block = document.createElement("div");
+    block.className = "rail-block";
+    block.innerHTML = `
+      <span class="rail-block__label">Execution</span>
+      <div class="rail-detach"><button type="button" class="switch" role="switch" aria-label="Detach from server" data-role="detach"><span class="switch__knob"></span></button><span class="rail-detach__label">Detach from server</span></div>
+      <p class="rail-note rail-detach__hint" data-role="detach-hint"></p>`;
+    this.detachEl = block.querySelector("[data-role=detach]");
+    this.detachHint = block.querySelector("[data-role=detach-hint]");
+    this.detachEl.addEventListener("click", () => {
+      this.detach = !this.detach;
+      this.refresh();
+    });
+    return block;
+  }
+
+  restoreLaunch(launch) {
+    const notes = [];
+    this.detach = Boolean(launch.detach);
+    if ([...this.interpreterEl.options].some((option) => option.value === launch.interpreter)) this.interpreterEl.value = launch.interpreter;
+    else notes.push(`interpreter ${launch.interpreter} is no longer listed, using the preferred one`);
+    if (this.followEl) this.followEl.value = launch.follow_up && [...this.followEl.options].some((option) => option.value === launch.follow_up) ? launch.follow_up : "";
+    this.refresh();
+    return notes;
+  }
+
+  applyPending() {
+    if (!this.config) return;
+    const query = this.pendingQuery;
+    this.pendingQuery = null;
+    if (query) {
+      const outcome = this.applyRunConfig(query);
+      const parts = [`Prefilled ${outcome.applied} field${outcome.applied === 1 ? "" : "s"}`, ...ConfigForm.outcomeParts(outcome)];
+      this.app.toast.show(parts.join(" · "), ConfigForm.outcomeKind(outcome));
+    }
+
+    const entry = this.pendingImport;
+    this.pendingImport = null;
+    if (!entry || entry.script !== this.key) return;
+
+    const outcome = this.applyRunConfig(entry.overrides);
+    const parts = [`${entry.launch ? "Retrying" : "Imported"} "${entry.name}": ${outcome.applied} override${outcome.applied === 1 ? "" : "s"} set`, ...ConfigForm.outcomeParts(outcome)];
+    if (entry.launch) parts.push(...this.restoreLaunch(entry.launch));
+    this.app.toast.show(parts.join(" · "), ConfigForm.outcomeKind(outcome));
   }
 
   launchBody(queue) {
@@ -387,5 +273,119 @@ export class LaunchPage extends ConfigForm {
     } finally {
       this.saveBtn.disabled = false;
     }
+  }
+
+  actionsBlock() {
+    const block = document.createElement("div");
+    block.className = "rail-block rail-block--actions";
+    block.innerHTML = `
+      <button type="button" class="btn btn--primary rail-action" data-role="launch">${icon("play")}<span>Launch run</span><small data-role="count"></small></button>
+      <button type="button" class="btn rail-action" data-role="schedule" title="Queue this exact configuration to launch when the running job and any earlier queued runs end">${icon("then")}<span>Schedule after current</span><small data-role="count"></small></button>
+      <button type="button" class="btn rail-action" data-role="save" title="Store this exact configuration under Saved, to launch or schedule any time later">${icon("save")}<span>Save for later</span><small data-role="count"></small></button>
+      <p class="rail-note rail-note--warn" data-role="required-note" hidden></p>`;
+    this.launchBtn = block.querySelector("[data-role=launch]");
+    this.scheduleBtn = block.querySelector("[data-role=schedule]");
+    this.saveBtn = block.querySelector("[data-role=save]");
+    this.requiredNote = block.querySelector("[data-role=required-note]");
+    this.launchBtn.addEventListener("click", () => this.launch(false));
+    this.scheduleBtn.addEventListener("click", () => this.launch(true));
+    this.saveBtn.addEventListener("click", () => this.save());
+    return block;
+  }
+
+  renderRail() {
+    const rail = this.host.querySelector("[data-role=rail]");
+    rail.innerHTML = "";
+
+    rail.appendChild(this.interpreterBlock());
+    const follow = this.followBlock();
+    if (follow) rail.appendChild(follow);
+    rail.appendChild(this.detachBlock());
+    rail.appendChild(this.copyControl.build());
+    rail.appendChild(this.templateControl.build());
+    rail.appendChild(this.commandBlock());
+    rail.appendChild(this.manifestBlock());
+    rail.appendChild(this.actionsBlock());
+  }
+
+  renderShell(detail) {
+    this.host.innerHTML = `
+      <div class="launch-page">
+        ${this.view.head({ title: detail.title, lead: detail.purpose, dateline: this.facts(), figure: true })}
+        <div class="launch-work">
+          <aside class="launch-rail" aria-label="Launch settings" data-role="rail"></aside>
+          <div class="launch-main">
+            <div class="tabs launch-main__tabs" role="tablist" aria-label="Entry point">
+              <button type="button" role="tab" aria-selected="true" data-pane="config">Configuration</button>
+              <button type="button" role="tab" aria-selected="false" data-pane="source">Source</button>
+            </div>
+            <div class="launch-main__pane" data-role="config">${skeleton(4)}</div>
+            <div class="launch-main__pane" data-role="source" hidden><pre class="launch-source" data-role="code"></pre></div>
+          </div>
+        </div>
+      </div>`;
+
+    this.headFigure = this.host.querySelector("hairline-figure");
+    this.configHost = this.host.querySelector("[data-role=config]");
+    this.factsEl = this.host.querySelector("[data-role=dateline]");
+    this.host.querySelectorAll(".launch-main__tabs button").forEach((tab) => tab.addEventListener("click", () => this.setPane(tab.dataset.pane)));
+    this.renderSource(detail);
+    this.renderRail();
+    this.writeDispatch();
+  }
+
+  renderConfigError(message) {
+    this.configHost.innerHTML = `<div class="launch-error">${failView(`The configuration of ${this.detail.title} could not be resolved.`, message)}<button type="button" class="btn btn--sm" data-role="retry">Retry resolution</button></div>`;
+    this.configHost.querySelector("[data-role=retry]").addEventListener("click", () => {
+      this.key = null;
+      this.show(this.detail.key, null, {});
+    });
+  }
+
+  async show(key, section, query) {
+    const queried = Object.keys(query || {}).length > 0;
+    if (queried) this.pendingQuery = { ...query };
+
+    if (key === this.key && this.config) {
+      if (section) this.setActiveSection(section);
+      this.applyPending();
+      return;
+    }
+
+    const seq = ++this.loadSeq;
+    this.key = key;
+    this.detail = null;
+    this.resetForm();
+    this.detach = true;
+    this.activeSection = section || null;
+    RunPicker.forget();
+    this.renderSkeleton();
+
+    let detail;
+    try {
+      detail = await api.get(`/api/scripts/${encodeURIComponent(key)}`);
+    } catch (error) {
+      if (seq !== this.loadSeq) return;
+      this.host.innerHTML = failView(`The entry point "${key}" could not be loaded.`, error.message, error);
+      return;
+    }
+    if (seq !== this.loadSeq) return;
+    this.detail = detail;
+    this.renderShell(detail);
+
+    let cfg;
+    try {
+      cfg = await api.get(`/api/scripts/${encodeURIComponent(key)}/config`);
+    } catch (error) {
+      if (seq !== this.loadSeq) return;
+      this.renderConfigError(error.message);
+      return;
+    }
+    if (seq !== this.loadSeq) return;
+
+    this.config = cfg;
+    this.renderConfig(cfg);
+    this.refresh();
+    this.applyPending();
   }
 }

@@ -39,14 +39,14 @@ export class ConsoleView {
     if (input) input.focus();
   }
 
+  leave() {
+    this.console.hide();
+  }
+
   async enter(parts) {
     this.console.show();
     await this.console.refresh();
     if (parts[0]) this.console.open(parts[0]);
     this.console.queueFit();
-  }
-
-  leave() {
-    this.console.hide();
   }
 }

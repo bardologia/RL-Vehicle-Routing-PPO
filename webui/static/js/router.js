@@ -6,12 +6,6 @@ export class Router {
     window.addEventListener("hashchange", () => this.sync());
   }
 
-  static build(parts, query) {
-    const path = parts.filter((part) => part !== null && part !== undefined && part !== "").map((part) => encodeURIComponent(part)).join("/");
-    const pairs = Object.entries(query || {}).map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`);
-    return `#/${path}${pairs.length ? "?" + pairs.join("&") : ""}`;
-  }
-
   parse() {
     const raw = (window.location.hash || "").replace(/^#\/?/, "");
     const [path, search] = raw.split("?");
@@ -22,19 +16,15 @@ export class Router {
     return { known, tab: known ? parts[0] : this.tabs[0], parts: known ? parts.slice(1) : [], query: known ? query : {} };
   }
 
-  go(hash) {
-    if (window.location.hash === hash) this.sync(true);
-    else window.location.hash = hash;
-  }
-
-  replace(hash) {
-    history.replaceState(null, "", hash);
-    this.sync();
-  }
-
   silent(hash) {
     history.replaceState(null, "", hash);
     this.current = hash;
+  }
+
+  static build(parts, query) {
+    const path = parts.filter((part) => part !== null && part !== undefined && part !== "").map((part) => encodeURIComponent(part)).join("/");
+    const pairs = Object.entries(query || {}).map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`);
+    return `#/${path}${pairs.length ? "?" + pairs.join("&") : ""}`;
   }
 
   sync(force) {
@@ -44,5 +34,15 @@ export class Router {
     if (!force && hash === this.current) return;
     this.current = hash;
     this.onRoute(route);
+  }
+
+  go(hash) {
+    if (window.location.hash === hash) this.sync(true);
+    else window.location.hash = hash;
+  }
+
+  replace(hash) {
+    history.replaceState(null, "", hash);
+    this.sync();
   }
 }

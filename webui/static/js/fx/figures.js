@@ -88,6 +88,18 @@ class FxPrism {
     this.crease          = inner ? HL.run(inner, front).map((q) => P(q.u, q.v, 0)) : [];
   }
 
+  static walk(flat, from, to) {
+    const out = [];
+    for (let i = from; ; i = (i + 1) % flat.length) {
+      out.push(flat[i]);
+      if (i === to) return out;
+    }
+  }
+
+  static meanY(points) {
+    return points.reduce((sum, p) => sum + p[1], 0) / points.length;
+  }
+
   static chains(flat) {
     const n   = flat.length;
     let left  = 0;
@@ -100,18 +112,6 @@ class FxPrism {
     const a = FxPrism.walk(flat, left, right);
     const b = FxPrism.walk(flat, right, left);
     return FxPrism.meanY(a) >= FxPrism.meanY(b) ? [a, b] : [b.reverse(), a.reverse()];
-  }
-
-  static walk(flat, from, to) {
-    const out = [];
-    for (let i = from; ; i = (i + 1) % flat.length) {
-      out.push(flat[i]);
-      if (i === to) return out;
-    }
-  }
-
-  static meanY(points) {
-    return points.reduce((sum, p) => sum + p[1], 0) / points.length;
   }
 
   static r(v) {
@@ -361,19 +361,6 @@ class FxVan {
     return { g, body: HL.solid(g), cab: HL.solid(g), wheels: HL.mk("path", {}, g), heading: "", grow: -1, at: "", dashed: false };
   }
 
-  pose(van, heading, x, y, z, grow) {
-    const size = grow === undefined ? 1 : grow;
-    if (heading !== van.heading || size !== van.grow) {
-      van.heading = heading;
-      van.grow    = size;
-      this._shape(van, heading, size);
-    }
-    const at = this.shift.of(x, y, z);
-    if (at === van.at) return;
-    van.at = at;
-    van.g.setAttribute("transform", at);
-  }
-
   _shape(van, heading, size) {
     if (!heading || size < 0.05) {
       HL.put(van.body, FxPrism.EMPTY);
@@ -389,6 +376,19 @@ class FxVan {
     van.wheels.setAttribute("d", size < 0.6 ? "" : kind.wheels);
     if (kind.sign > 0) van.g.insertBefore(van.body.g, van.cab.g);
     else van.g.insertBefore(van.cab.g, van.body.g);
+  }
+
+  pose(van, heading, x, y, z, grow) {
+    const size = grow === undefined ? 1 : grow;
+    if (heading !== van.heading || size !== van.grow) {
+      van.heading = heading;
+      van.grow    = size;
+      this._shape(van, heading, size);
+    }
+    const at = this.shift.of(x, y, z);
+    if (at === van.at) return;
+    van.at = at;
+    van.g.setAttribute("transform", at);
   }
 
   dash(van, on) {
@@ -513,14 +513,19 @@ class FxPlansFigure extends HairlineFigureBase {
     return { k, sign, cx, cy, road, line, spur, posts, van, vanItem, count: -1, arcs: [], lap: FxPlansFigure.LAP_S, lift: HL.tween(0), phase: k * 0.37, at: this.P(cx, cy, 0) };
   }
 
-  setState(state) {
-    const name = FxPlansFigure.NAME;
-    FxCheck.object(name, "state", state, ["mine", "others", "alarm"]);
-    const next = { mine: FxCheck.number(name, "mine", state.mine), others: FxCheck.number(name, "others", state.others), alarm: FxCheck.boolean(name, "alarm", state.alarm) };
-    const now  = performance.now();
-    this._apply(next);
-    this._retarget(now);
-    this._tick(0, now);
+  _placePosts(side) {
+    const total = side.line.total;
+    side.arcs   = FxPlansFigure.SLOTS.slice(0, side.count).map((share) => share * total);
+    side.lap    = FxPlansFigure.LAP_S + side.count * FxPlansFigure.HOLD_S;
+    side.posts.forEach((post, i) => {
+      const served = i < side.count;
+      if (served === post.served) return;
+      post.served = served;
+      post.solid.sil.classList.toggle("dash", !served);
+      post.solid.cr.setAttribute("display", served ? "inline" : "none");
+      FxParts.show(post.led, served);
+    });
+    FxParts.set(side.road, side.count ? "nf" : "nf dash");
   }
 
   _apply(state) {
@@ -537,31 +542,6 @@ class FxPlansFigure extends HairlineFigureBase {
       side.count = this.counts[side.k];
       this._placePosts(side);
     }
-  }
-
-  _placePosts(side) {
-    const total = side.line.total;
-    side.arcs   = FxPlansFigure.SLOTS.slice(0, side.count).map((share) => share * total);
-    side.lap    = FxPlansFigure.LAP_S + side.count * FxPlansFigure.HOLD_S;
-    side.posts.forEach((post, i) => {
-      const served = i < side.count;
-      if (served === post.served) return;
-      post.served = served;
-      post.solid.sil.classList.toggle("dash", !served);
-      post.solid.cr.setAttribute("display", served ? "inline" : "none");
-      FxParts.show(post.led, served);
-    });
-    FxParts.set(side.road, side.count ? "nf" : "nf dash");
-  }
-
-  _tick(dt, now) {
-    const still = HL.reducedMotion();
-    if (!still) this.clock += dt;
-    let moving  = false;
-    for (const side of this.sides) moving = this._drawSide(side, now, still) || moving;
-    this.light.set(this.sides[this.chosen === null ? this.leader : this.chosen].van.body.sil);
-    this.depth.sort();
-    return still ? moving : true;
   }
 
   _drawSide(side, now, still) {
@@ -591,6 +571,16 @@ class FxPlansFigure extends HairlineFigureBase {
     return busy;
   }
 
+  _tick(dt, now) {
+    const still = HL.reducedMotion();
+    if (!still) this.clock += dt;
+    let moving  = false;
+    for (const side of this.sides) moving = this._drawSide(side, now, still) || moving;
+    this.light.set(this.sides[this.chosen === null ? this.leader : this.chosen].van.body.sil);
+    this.depth.sort();
+    return still ? moving : true;
+  }
+
   _move(p) {
     const centre = this.P(0, 0, 0)[0];
     this._choose(p[0] < centre ? 0 : 1);
@@ -601,6 +591,16 @@ class FxPlansFigure extends HairlineFigureBase {
     for (const side of this.sides) HL.tset(side.lift, side.k !== lit ? 0 : this.chosen === null ? this.amount * FxPlansFigure.REST : this.amount, now, 0);
     this.light.set(this.sides[lit].van.body.sil);
     this.loop.wake();
+  }
+
+  setState(state) {
+    const name = FxPlansFigure.NAME;
+    FxCheck.object(name, "state", state, ["mine", "others", "alarm"]);
+    const next = { mine: FxCheck.number(name, "mine", state.mine), others: FxCheck.number(name, "others", state.others), alarm: FxCheck.boolean(name, "alarm", state.alarm) };
+    const now  = performance.now();
+    this._apply(next);
+    this._retarget(now);
+    this._tick(0, now);
   }
 }
 
@@ -726,19 +726,31 @@ class FxFleetFigure extends HairlineFigureBase {
     });
   }
 
-  setState(state) {
-    const name   = FxFleetFigure.NAME;
-    FxCheck.object(name, "state", state, ["routes", "unassigned", "idle", "solving"]);
-    if (!Array.isArray(state.routes) || state.routes.length > 4) throw new Error(`${name}: routes must be an array of at most 4 routes, got ${state.routes}`);
-    const routes = state.routes.map((route, k) => {
-      FxCheck.object(name, `routes[${k}]`, route, ["stops", "drive"]);
-      return { stops: FxCheck.integer(name, `routes[${k}].stops`, route.stops, 0, Infinity), drive: FxCheck.number(name, `routes[${k}].drive`, route.drive, 0, 1) };
+  _placePosts(loop) {
+    const n     = loop.active ? Math.min(FxFleetFigure.POSTS, loop.stops) : 0;
+    const total = loop.line.total;
+    const h     = FxFleetFigure.BLOCK[4];
+    const inset = FxFleetFigure.LANE + 1.1;
+    loop.arcs   = Array.from({ length: n }, (_, k) => ((k + 0.5) / n) * total);
+    loop.lap    = FxFleetFigure.LAP_S / (0.6 + 0.8 * loop.drive) + n * FxFleetFigure.HOLD_S;
+    loop.posts.forEach((post, k) => {
+      if (k >= n) {
+        if (post.shown) HL.put(post.solid, FxPrism.EMPTY);
+        FxParts.show(post.led, false);
+        post.shown = false;
+        return;
+      }
+      const [px, py] = loop.line.at(loop.arcs[k] / total);
+      const [cx, cy] = loop.centre;
+      const [x0, y0, x1, y1] = this._rect(loop.sx, loop.sy, 0);
+      post.x         = HL.clamp(px + Math.sign(cx - px) * inset, x0 + 1.1, x1 - 1.1);
+      post.y         = HL.clamp(py + Math.sign(cy - py) * inset, y0 + 1.1, y1 - 1.1);
+      this.post.put(post.solid, post.x, post.y, h, h + 3.4);
+      HL.place(post.led, this.P(post.x, post.y, h + 3.4));
+      FxParts.show(post.led, true);
+      this.depth.move(post.item, Math.max(post.x + post.y, loop.centre[0] + loop.centre[1] + 0.1));
+      post.shown     = true;
     });
-    const next   = { routes, unassigned: FxCheck.integer(name, "unassigned", state.unassigned, 0, Infinity), idle: FxCheck.integer(name, "idle", state.idle, 0, 4), solving: FxCheck.boolean(name, "solving", state.solving) };
-    this._apply(next);
-    const now    = performance.now();
-    this._retarget(now);
-    this._tick(0, now);
   }
 
   _apply(state) {
@@ -771,45 +783,6 @@ class FxFleetFigure extends HairlineFigureBase {
       if (loop.active && (best < 0 || loop.stops > this.loops[best].stops)) best = loop.q;
     });
     this.rest   = best < 0 ? 0 : best;
-  }
-
-  _placePosts(loop) {
-    const n     = loop.active ? Math.min(FxFleetFigure.POSTS, loop.stops) : 0;
-    const total = loop.line.total;
-    const h     = FxFleetFigure.BLOCK[4];
-    const inset = FxFleetFigure.LANE + 1.1;
-    loop.arcs   = Array.from({ length: n }, (_, k) => ((k + 0.5) / n) * total);
-    loop.lap    = FxFleetFigure.LAP_S / (0.6 + 0.8 * loop.drive) + n * FxFleetFigure.HOLD_S;
-    loop.posts.forEach((post, k) => {
-      if (k >= n) {
-        if (post.shown) HL.put(post.solid, FxPrism.EMPTY);
-        FxParts.show(post.led, false);
-        post.shown = false;
-        return;
-      }
-      const [px, py] = loop.line.at(loop.arcs[k] / total);
-      const [cx, cy] = loop.centre;
-      const [x0, y0, x1, y1] = this._rect(loop.sx, loop.sy, 0);
-      post.x         = HL.clamp(px + Math.sign(cx - px) * inset, x0 + 1.1, x1 - 1.1);
-      post.y         = HL.clamp(py + Math.sign(cy - py) * inset, y0 + 1.1, y1 - 1.1);
-      this.post.put(post.solid, post.x, post.y, h, h + 3.4);
-      HL.place(post.led, this.P(post.x, post.y, h + 3.4));
-      FxParts.show(post.led, true);
-      this.depth.move(post.item, Math.max(post.x + post.y, loop.centre[0] + loop.centre[1] + 0.1));
-      post.shown     = true;
-    });
-  }
-
-  _tick(dt, now) {
-    const still = HL.reducedMotion();
-    if (!still && !this.data.solving) this.clock += dt;
-    let moving  = false;
-    for (const loop of this.loops) moving = this._drawLoop(loop, now, still) || moving;
-    this._drawDoor(still);
-    this._drawScan(still);
-    this.light.set(this._hiTarget());
-    this.depth.sort();
-    return still ? moving : true;
   }
 
   _drawLoop(loop, now, still) {
@@ -856,6 +829,18 @@ class FxFleetFigure extends HairlineFigureBase {
     return loop.active ? loop.van.body.sil : loop.block.sil;
   }
 
+  _tick(dt, now) {
+    const still = HL.reducedMotion();
+    if (!still && !this.data.solving) this.clock += dt;
+    let moving  = false;
+    for (const loop of this.loops) moving = this._drawLoop(loop, now, still) || moving;
+    this._drawDoor(still);
+    this._drawScan(still);
+    this.light.set(this._hiTarget());
+    this.depth.sort();
+    return still ? moving : true;
+  }
+
   _move(p) {
     let best = 0;
     let gap  = Infinity;
@@ -873,6 +858,21 @@ class FxFleetFigure extends HairlineFigureBase {
     for (const loop of this.loops) HL.tset(loop.lift, loop.q !== lit ? 0 : this.chosen === null ? this.amount * FxFleetFigure.REST : this.amount, now, 0);
     this.light.set(this._hiTarget());
     this.loop.wake();
+  }
+
+  setState(state) {
+    const name   = FxFleetFigure.NAME;
+    FxCheck.object(name, "state", state, ["routes", "unassigned", "idle", "solving"]);
+    if (!Array.isArray(state.routes) || state.routes.length > 4) throw new Error(`${name}: routes must be an array of at most 4 routes, got ${state.routes}`);
+    const routes = state.routes.map((route, k) => {
+      FxCheck.object(name, `routes[${k}]`, route, ["stops", "drive"]);
+      return { stops: FxCheck.integer(name, `routes[${k}].stops`, route.stops, 0, Infinity), drive: FxCheck.number(name, `routes[${k}].drive`, route.drive, 0, 1) };
+    });
+    const next   = { routes, unassigned: FxCheck.integer(name, "unassigned", state.unassigned, 0, Infinity), idle: FxCheck.integer(name, "idle", state.idle, 0, 4), solving: FxCheck.boolean(name, "solving", state.solving) };
+    this._apply(next);
+    const now    = performance.now();
+    this._retarget(now);
+    this._tick(0, now);
   }
 }
 
@@ -948,22 +948,6 @@ class FxRecordingFigure extends HairlineFigureBase {
     this.gantryAt = "";
   }
 
-  setState(state) {
-    const name  = FxRecordingFigure.NAME;
-    FxCheck.object(name, "state", state, ["lanes"]);
-    if (!Array.isArray(state.lanes) || state.lanes.length > 4) throw new Error(`${name}: lanes must be an array of at most 4 lanes, got ${state.lanes}`);
-    const lanes = state.lanes.map((lane, k) => {
-      FxCheck.object(name, `lanes[${k}]`, lane, ["frames", "total", "status"]);
-      if (!FxRecordingFigure.STATUS.includes(lane.status)) throw new Error(`${name}: lanes[${k}].status must be one of ${FxRecordingFigure.STATUS.join(", ")}, got ${lane.status}`);
-      return { frames: FxCheck.integer(name, `lanes[${k}].frames`, lane.frames, 0, Infinity), total: lane.total === null ? null : FxCheck.integer(name, `lanes[${k}].total`, lane.total, 1, Infinity), status: lane.status };
-    });
-    const next  = { lanes };
-    this._apply(next);
-    const now   = performance.now();
-    this._retarget(now);
-    this._tick(0, now);
-  }
-
   _apply(state) {
     this.data    = state;
     const n      = FxRecordingFigure.TILES;
@@ -994,25 +978,6 @@ class FxRecordingFigure extends HairlineFigureBase {
     this.rest    = this.running >= 0 ? this.running : rest;
   }
 
-  _tick(dt, now) {
-    const still  = HL.reducedMotion();
-    if (!still) this.clock += dt;
-    const blink  = still || (this.clock / FxRecordingFigure.BLINK_S) % 1 < 0.55;
-    const period = FxRecordingFigure.SWEEP_S + FxRecordingFigure.REST_S;
-    const sweep  = this.running < 0 && !still ? HL.clamp((this.clock % period) / FxRecordingFigure.SWEEP_S, 0, 1) : -1;
-    const head   = this.running >= 0 ? this._x(Math.min(FxRecordingFigure.TILES - 1, this.lanes[this.running].count)) - FxRecordingFigure.PITCH / 2 : sweep >= 0 ? HL.lerp(this._x(0) - 4, this._x(FxRecordingFigure.TILES - 1) + 4, FxRank.smooth(sweep)) : this._x(0) - 4;
-    this.gantryX.t = head;
-    let moving   = HL.stepS(this.gantryX, dt);
-    const gx     = this.gantryX.x;
-    const at     = this.shift.of(gx, 0, 0);
-    if (at !== this.gantryAt) {
-      this.gantryAt = at;
-      this.gantry.setAttribute("transform", at);
-    }
-    for (const lane of this.lanes) moving = this._drawLane(lane, now, blink, gx, sweep >= 0) || moving;
-    return still ? moving : true;
-  }
-
   _drawLane(lane, now, blink, gx, sweeping) {
     const lift    = HL.tval(lane.lift, now);
     const running = lane.status === "running";
@@ -1033,6 +998,25 @@ class FxRecordingFigure extends HairlineFigureBase {
     return !HL.tdone(lane.lift, now);
   }
 
+  _tick(dt, now) {
+    const still  = HL.reducedMotion();
+    if (!still) this.clock += dt;
+    const blink  = still || (this.clock / FxRecordingFigure.BLINK_S) % 1 < 0.55;
+    const period = FxRecordingFigure.SWEEP_S + FxRecordingFigure.REST_S;
+    const sweep  = this.running < 0 && !still ? HL.clamp((this.clock % period) / FxRecordingFigure.SWEEP_S, 0, 1) : -1;
+    const head   = this.running >= 0 ? this._x(Math.min(FxRecordingFigure.TILES - 1, this.lanes[this.running].count)) - FxRecordingFigure.PITCH / 2 : sweep >= 0 ? HL.lerp(this._x(0) - 4, this._x(FxRecordingFigure.TILES - 1) + 4, FxRank.smooth(sweep)) : this._x(0) - 4;
+    this.gantryX.t = head;
+    let moving   = HL.stepS(this.gantryX, dt);
+    const gx     = this.gantryX.x;
+    const at     = this.shift.of(gx, 0, 0);
+    if (at !== this.gantryAt) {
+      this.gantryAt = at;
+      this.gantry.setAttribute("transform", at);
+    }
+    for (const lane of this.lanes) moving = this._drawLane(lane, now, blink, gx, sweep >= 0) || moving;
+    return still ? moving : true;
+  }
+
   _hiTarget(lane) {
     if (lane.count > 0) return lane.tiles[lane.count - 1].solid.sil;
     return lane.rail;
@@ -1048,6 +1032,22 @@ class FxRecordingFigure extends HairlineFigureBase {
     for (const lane of this.lanes) HL.tset(lane.lift, lane.l !== lit ? 0 : this.chosen === null ? this.amount * 0.5 : this.amount, now, 0);
     this.light.set(this._hiTarget(this.lanes[lit]));
     this.loop.wake();
+  }
+
+  setState(state) {
+    const name  = FxRecordingFigure.NAME;
+    FxCheck.object(name, "state", state, ["lanes"]);
+    if (!Array.isArray(state.lanes) || state.lanes.length > 4) throw new Error(`${name}: lanes must be an array of at most 4 lanes, got ${state.lanes}`);
+    const lanes = state.lanes.map((lane, k) => {
+      FxCheck.object(name, `lanes[${k}]`, lane, ["frames", "total", "status"]);
+      if (!FxRecordingFigure.STATUS.includes(lane.status)) throw new Error(`${name}: lanes[${k}].status must be one of ${FxRecordingFigure.STATUS.join(", ")}, got ${lane.status}`);
+      return { frames: FxCheck.integer(name, `lanes[${k}].frames`, lane.frames, 0, Infinity), total: lane.total === null ? null : FxCheck.integer(name, `lanes[${k}].total`, lane.total, 1, Infinity), status: lane.status };
+    });
+    const next  = { lanes };
+    this._apply(next);
+    const now   = performance.now();
+    this._retarget(now);
+    this._tick(0, now);
   }
 }
 
@@ -1134,16 +1134,6 @@ class FxInsertFigure extends HairlineFigureBase {
     this.moverKey  = "";
   }
 
-  setState(state) {
-    const name = FxInsertFigure.NAME;
-    FxCheck.object(name, "state", state, ["stops", "unassigned", "wasted"]);
-    const next = { stops: FxCheck.integer(name, "stops", state.stops, 0, 40), unassigned: FxCheck.integer(name, "unassigned", state.unassigned, 0, Infinity), wasted: FxCheck.boolean(name, "wasted", state.wasted) };
-    const now  = performance.now();
-    this._apply(next);
-    this._retarget(now);
-    this._tick(0, now);
-  }
-
   _apply(state) {
     this.data    = state;
     const n      = Math.min(6, state.stops);
@@ -1175,51 +1165,6 @@ class FxInsertFigure extends HairlineFigureBase {
     if (t < 1.4) return { kind: "cross", s: (t - 0.6) / 0.8 };
     if (t < 4.5) return { kind: "land", s: (t - 1.4) / 3.1 };
     return { kind: "back", s: (t - 4.5) / (P - 4.5) };
-  }
-
-  _tick(dt, now) {
-    const still = HL.reducedMotion();
-    if (!still) this.clock += dt;
-    const t     = still ? 3 : this.clock % FxInsertFigure.PERIOD;
-    const phase = this._phase(t);
-    this._drawWork(phase, dt, still);
-    this._drawVan(still);
-    this.light.set(this._hiTarget());
-    this.depth.sort();
-    return still ? false : true;
-  }
-
-  _drawWork(phase, dt, still) {
-    const from   = [this.slots[0].x, FxInsertFigure.TRAY[2], 0.8];
-    const to     = [this.gap, FxInsertFigure.POST_Y, 0];
-    const R      = FxInsertFigure.RISE;
-    let hidden   = 0;
-    let jog      = false;
-    let pose     = null;
-    let asPost   = false;
-    if (phase.kind === "rise") pose = [from[0], from[1], from[2] + R * FxRank.smooth(phase.s)];
-    if (phase.kind === "cross") pose = [HL.lerp(from[0], to[0], FxRank.smooth(phase.s)), HL.lerp(from[1], to[1], FxRank.smooth(phase.s)), from[2] + R + 2 * Math.sin(Math.PI * phase.s)];
-    if (phase.kind === "land") {
-      if (this.phaseOf !== 2) {
-        this.drop.x = to[2] + R;
-        this.drop.v = 0;
-        this.drop.t = to[2];
-      }
-      HL.stepS(this.drop, dt);
-      pose        = [to[0], to[1], still ? to[2] : this.drop.x];
-      asPost      = true;
-      jog         = true;
-    }
-    if (phase.kind === "back") {
-      pose        = [to[0], to[1], to[2], 1 - phase.s];
-      asPost      = true;
-      jog         = phase.s < 0.5;
-      hidden      = phase.s > 0.5 ? -1 : 0;
-    }
-    this.phaseOf = phase.kind === "land" ? 2 : phase.kind === "back" ? 3 : 1;
-    this._drawTray(hidden);
-    this._drawMover(pose, asPost);
-    this._drawRoute(jog);
   }
 
   _drawTray(hidden) {
@@ -1263,6 +1208,39 @@ class FxInsertFigure extends HairlineFigureBase {
     if (d !== this.route.getAttribute("d")) this.route.setAttribute("d", d);
   }
 
+  _drawWork(phase, dt, still) {
+    const from   = [this.slots[0].x, FxInsertFigure.TRAY[2], 0.8];
+    const to     = [this.gap, FxInsertFigure.POST_Y, 0];
+    const R      = FxInsertFigure.RISE;
+    let hidden   = 0;
+    let jog      = false;
+    let pose     = null;
+    let asPost   = false;
+    if (phase.kind === "rise") pose = [from[0], from[1], from[2] + R * FxRank.smooth(phase.s)];
+    if (phase.kind === "cross") pose = [HL.lerp(from[0], to[0], FxRank.smooth(phase.s)), HL.lerp(from[1], to[1], FxRank.smooth(phase.s)), from[2] + R + 2 * Math.sin(Math.PI * phase.s)];
+    if (phase.kind === "land") {
+      if (this.phaseOf !== 2) {
+        this.drop.x = to[2] + R;
+        this.drop.v = 0;
+        this.drop.t = to[2];
+      }
+      HL.stepS(this.drop, dt);
+      pose        = [to[0], to[1], still ? to[2] : this.drop.x];
+      asPost      = true;
+      jog         = true;
+    }
+    if (phase.kind === "back") {
+      pose        = [to[0], to[1], to[2], 1 - phase.s];
+      asPost      = true;
+      jog         = phase.s < 0.5;
+      hidden      = phase.s > 0.5 ? -1 : 0;
+    }
+    this.phaseOf = phase.kind === "land" ? 2 : phase.kind === "back" ? 3 : 1;
+    this._drawTray(hidden);
+    this._drawMover(pose, asPost);
+    this._drawRoute(jog);
+  }
+
   _drawVan(still) {
     const [a, b, y] = FxInsertFigure.ROAD;
     const t         = still ? 0.2 : (this.clock % (2 * FxInsertFigure.PASS_S)) / FxInsertFigure.PASS_S;
@@ -1285,6 +1263,18 @@ class FxInsertFigure extends HairlineFigureBase {
     return this.van.body.sil;
   }
 
+  _tick(dt, now) {
+    const still = HL.reducedMotion();
+    if (!still) this.clock += dt;
+    const t     = still ? 3 : this.clock % FxInsertFigure.PERIOD;
+    const phase = this._phase(t);
+    this._drawWork(phase, dt, still);
+    this._drawVan(still);
+    this.light.set(this._hiTarget());
+    this.depth.sort();
+    return still ? false : true;
+  }
+
   _move(p) {
     let best = null;
     let gap  = Infinity;
@@ -1300,6 +1290,16 @@ class FxInsertFigure extends HairlineFigureBase {
   _retarget() {
     this.light.set(this._hiTarget());
     this.loop.wake();
+  }
+
+  setState(state) {
+    const name = FxInsertFigure.NAME;
+    FxCheck.object(name, "state", state, ["stops", "unassigned", "wasted"]);
+    const next = { stops: FxCheck.integer(name, "stops", state.stops, 0, 40), unassigned: FxCheck.integer(name, "unassigned", state.unassigned, 0, Infinity), wasted: FxCheck.boolean(name, "wasted", state.wasted) };
+    const now  = performance.now();
+    this._apply(next);
+    this._retarget(now);
+    this._tick(0, now);
   }
 }
 
@@ -1359,16 +1359,6 @@ class FxDivergeFigure extends HairlineFigureBase {
     HL.put(solid, HL.prism(this.P, this.front, HairlineGeometry.samples(points), null, 0, 0.5));
     if (cls) solid.sil.classList.add(cls);
     return solid;
-  }
-
-  setState(state) {
-    const name = FxDivergeFigure.NAME;
-    FxCheck.object(name, "state", state, ["gap", "wins", "baseline"]);
-    const next = { gap: FxCheck.number(name, "gap", state.gap, -1, 1), wins: state.wins === null ? null : FxCheck.number(name, "wins", state.wins, 0, 1), baseline: FxCheck.boolean(name, "baseline", state.baseline) };
-    const now  = performance.now();
-    this._apply(next);
-    this._retarget(now);
-    this._tick(0, now);
   }
 
   _apply(state) {
@@ -1453,6 +1443,16 @@ class FxDivergeFigure extends HairlineFigureBase {
     this.light.set(lane.van.body.sil);
     this.loop.wake();
   }
+
+  setState(state) {
+    const name = FxDivergeFigure.NAME;
+    FxCheck.object(name, "state", state, ["gap", "wins", "baseline"]);
+    const next = { gap: FxCheck.number(name, "gap", state.gap, -1, 1), wins: state.wins === null ? null : FxCheck.number(name, "wins", state.wins, 0, 1), baseline: FxCheck.boolean(name, "baseline", state.baseline) };
+    const now  = performance.now();
+    this._apply(next);
+    this._retarget(now);
+    this._tick(0, now);
+  }
 }
 
 class FxCheckpointFigure extends HairlineFigureBase {
@@ -1523,22 +1523,6 @@ class FxCheckpointFigure extends HairlineFigureBase {
     }
     FxParts.box(this.P, this.front, this.g, half, -d, half + 1.6, d, 0, hi + s + 9, 0.6, 0.4);
     this.scanner = HL.mk("path", { class: "nf dash", d: "" }, this.g);
-  }
-
-  setState(state) {
-    const name  = FxCheckpointFigure.NAME;
-    FxCheck.object(name, "state", state, ["slots", "selected"]);
-    if (!Array.isArray(state.slots) || state.slots.length > 8) throw new Error(`${name}: slots must be an array of at most 8 slots, got ${state.slots}`);
-    const slots = state.slots.map((slot, k) => {
-      FxCheck.object(name, `slots[${k}]`, slot, ["state", "report", "progress"]);
-      if (!FxCheckpointFigure.STATES.includes(slot.state)) throw new Error(`${name}: slots[${k}].state must be one of ${FxCheckpointFigure.STATES.join(", ")}, got ${slot.state}`);
-      return { state: slot.state, report: FxCheck.boolean(name, `slots[${k}].report`, slot.report), progress: FxCheck.number(name, `slots[${k}].progress`, slot.progress, 0, 1) };
-    });
-    const next  = { slots, selected: state.selected === null ? null : FxCheck.integer(name, "selected", state.selected, 0, Math.max(0, slots.length - 1)) };
-    const now   = performance.now();
-    this._apply(next);
-    this._retarget(now);
-    this._tick(0, now);
   }
 
   _apply(state) {
@@ -1616,6 +1600,22 @@ class FxCheckpointFigure extends HairlineFigureBase {
     this.light.set(slot.state === "none" ? slot.socket : slot.solid.sil);
     this.loop.wake();
   }
+
+  setState(state) {
+    const name  = FxCheckpointFigure.NAME;
+    FxCheck.object(name, "state", state, ["slots", "selected"]);
+    if (!Array.isArray(state.slots) || state.slots.length > 8) throw new Error(`${name}: slots must be an array of at most 8 slots, got ${state.slots}`);
+    const slots = state.slots.map((slot, k) => {
+      FxCheck.object(name, `slots[${k}]`, slot, ["state", "report", "progress"]);
+      if (!FxCheckpointFigure.STATES.includes(slot.state)) throw new Error(`${name}: slots[${k}].state must be one of ${FxCheckpointFigure.STATES.join(", ")}, got ${slot.state}`);
+      return { state: slot.state, report: FxCheck.boolean(name, `slots[${k}].report`, slot.report), progress: FxCheck.number(name, `slots[${k}].progress`, slot.progress, 0, 1) };
+    });
+    const next  = { slots, selected: state.selected === null ? null : FxCheck.integer(name, "selected", state.selected, 0, Math.max(0, slots.length - 1)) };
+    const now   = performance.now();
+    this._apply(next);
+    this._retarget(now);
+    this._tick(0, now);
+  }
 }
 
 class FxTrainingFigure extends HairlineFigureBase {
@@ -1662,17 +1662,6 @@ class FxTrainingFigure extends HairlineFigureBase {
     return [[x0, y0, -3], [x1, y0, -3], [x0, y1, -3], [x1, y1, -3], [x0 + 3, 0, top], [x1 - 3, 0, top]];
   }
 
-  setState(state) {
-    const name   = FxTrainingFigure.NAME;
-    FxCheck.object(name, "state", state, ["values", "best", "live"]);
-    FxCheck.list(name, "values", state.values, FxTrainingFigure.N);
-    const values = Array.from(state.values, (v, k) => (v === null ? null : FxCheck.number(name, `values[${k}]`, v, 0, 1)));
-    const now    = performance.now();
-    this._apply({ values, best: state.best === null ? null : FxCheck.integer(name, "best", state.best, 0, FxTrainingFigure.N - 1), live: FxCheck.boolean(name, "live", state.live) }, now);
-    this._retarget(now);
-    this._tick(0, now);
-  }
-
   _apply(state, now) {
     this.data = state;
     const [h0, h1] = FxTrainingFigure.H;
@@ -1692,23 +1681,6 @@ class FxTrainingFigure extends HairlineFigureBase {
 
   _top(slat, now, breath) {
     return HL.tval(slat.hw, now) * (slat.i === this.last ? breath : 1) + HL.tval(slat.lw, now);
-  }
-
-  _tick(dt, now) {
-    const still  = HL.reducedMotion();
-    if (!still) this.clock += dt;
-    const breath = this.data.live && !still ? 1 + 0.08 * (0.5 - 0.5 * Math.cos((2 * Math.PI * this.clock) / FxTrainingFigure.LIVE_S)) : 1;
-    let moving   = false;
-    for (const slat of this.slats) {
-      if (!HL.tdone(slat.hw, now) || !HL.tdone(slat.lw, now)) moving = true;
-      const top  = this._top(slat, now, breath);
-      if (Math.abs(top - slat.drawn) < 0.004) continue;
-      slat.drawn = top;
-      this.shape.put(slat.solid, slat.x, 0, 0, top);
-      if (slat.i === this.best) HL.place(this.dot, this.P(slat.x, 0, top));
-    }
-    this._drawPuck(now, still, breath);
-    return still ? moving : true;
   }
 
   _drawPuck(now, still, breath) {
@@ -1732,6 +1704,23 @@ class FxTrainingFigure extends HairlineFigureBase {
     if (this.chosen === null) this.light.set(this.under.solid.sil);
   }
 
+  _tick(dt, now) {
+    const still  = HL.reducedMotion();
+    if (!still) this.clock += dt;
+    const breath = this.data.live && !still ? 1 + 0.08 * (0.5 - 0.5 * Math.cos((2 * Math.PI * this.clock) / FxTrainingFigure.LIVE_S)) : 1;
+    let moving   = false;
+    for (const slat of this.slats) {
+      if (!HL.tdone(slat.hw, now) || !HL.tdone(slat.lw, now)) moving = true;
+      const top  = this._top(slat, now, breath);
+      if (Math.abs(top - slat.drawn) < 0.004) continue;
+      slat.drawn = top;
+      this.shape.put(slat.solid, slat.x, 0, 0, top);
+      if (slat.i === this.best) HL.place(this.dot, this.P(slat.x, 0, top));
+    }
+    this._drawPuck(now, still, breath);
+    return still ? moving : true;
+  }
+
   _move(p) {
     this._choose(HairlineFigureBase.nearest(this.slats.map((slat) => slat.rest), p[0]));
   }
@@ -1741,6 +1730,17 @@ class FxTrainingFigure extends HairlineFigureBase {
     for (const slat of this.slats) HL.tset(slat.lw, slat.i === lit ? this.amount : 0, now, 0);
     this.light.set(lit === null ? (this.under || this.slats[0]).solid.sil : this.slats[lit].solid.sil);
     this.loop.wake();
+  }
+
+  setState(state) {
+    const name   = FxTrainingFigure.NAME;
+    FxCheck.object(name, "state", state, ["values", "best", "live"]);
+    FxCheck.list(name, "values", state.values, FxTrainingFigure.N);
+    const values = Array.from(state.values, (v, k) => (v === null ? null : FxCheck.number(name, `values[${k}]`, v, 0, 1)));
+    const now    = performance.now();
+    this._apply({ values, best: state.best === null ? null : FxCheck.integer(name, "best", state.best, 0, FxTrainingFigure.N - 1), live: FxCheck.boolean(name, "live", state.live) }, now);
+    this._retarget(now);
+    this._tick(0, now);
   }
 }
 
@@ -1814,17 +1814,6 @@ class FxQueueFigure extends HairlineFigureBase {
     FxParts.box(this.P, this.front, near.group, x - 0.9, 5.6, x + 0.9, 7.4, 0, 10.5, 0.5, 0.3);
     this.beam  = FxParts.box(this.P, this.front, near.group, x - 0.9, -7.4, x + 0.9, 7.4, 10.5, 12, 0.5, 0.3);
     this.lamp  = FxParts.led(near.group, this.P, x, 0, 12, "dot off");
-  }
-
-  setState(state) {
-    const name = FxQueueFigure.NAME;
-    FxCheck.object(name, "state", state, ["running", "queued", "finished", "failed"]);
-    const next = {};
-    for (const key of ["running", "queued", "finished", "failed"]) next[key] = FxCheck.integer(name, key, state[key], 0, Infinity);
-    const now  = performance.now();
-    this._apply(next);
-    this._retarget(now);
-    this._tick(0, now);
   }
 
   _apply(state) {
@@ -1901,6 +1890,17 @@ class FxQueueFigure extends HairlineFigureBase {
     this.light.set(this.chosen === null ? this.rest : this.chosen);
     this.loop.wake();
   }
+
+  setState(state) {
+    const name = FxQueueFigure.NAME;
+    FxCheck.object(name, "state", state, ["running", "queued", "finished", "failed"]);
+    const next = {};
+    for (const key of ["running", "queued", "finished", "failed"]) next[key] = FxCheck.integer(name, key, state[key], 0, Infinity);
+    const now  = performance.now();
+    this._apply(next);
+    this._retarget(now);
+    this._tick(0, now);
+  }
 }
 
 class FxServicesFigure extends HairlineFigureBase {
@@ -1966,14 +1966,16 @@ class FxServicesFigure extends HairlineFigureBase {
     return { ...spec, k, g, parts, led, path, line: short, cable, plug, cut, up: true, lw: HL.tween(0), at: "", rest: this.P(spec.x, spec.y, 10) };
   }
 
-  setState(state) {
-    const name = FxServicesFigure.NAME;
-    FxCheck.object(name, "state", state, ["osrm", "vroom", "reachable"]);
-    const next = { osrm: FxCheck.boolean(name, "osrm", state.osrm), vroom: FxCheck.boolean(name, "vroom", state.vroom), reachable: FxCheck.boolean(name, "reachable", state.reachable) };
-    const now  = performance.now();
-    this._apply(next);
-    this._retarget(now);
-    this._tick(0, now);
+  _prefix(line, length) {
+    const out = [line.points[0]];
+    for (let k = 1; k < line.points.length; k++) {
+      if (line.lengths[k] >= length) {
+        out.push(line.at(length / line.total));
+        return out;
+      }
+      out.push(line.points[k]);
+    }
+    return out;
   }
 
   _apply(state) {
@@ -1991,18 +1993,6 @@ class FxServicesFigure extends HairlineFigureBase {
     this.console.sil.classList.toggle("dash", !state.reachable);
     const down = this.towers.find((tower) => !tower.up);
     this.rest  = down ? down.k : 0;
-  }
-
-  _prefix(line, length) {
-    const out = [line.points[0]];
-    for (let k = 1; k < line.points.length; k++) {
-      if (line.lengths[k] >= length) {
-        out.push(line.at(length / line.total));
-        return out;
-      }
-      out.push(line.points[k]);
-    }
-    return out;
   }
 
   _tick(dt, now) {
@@ -2044,6 +2034,16 @@ class FxServicesFigure extends HairlineFigureBase {
     const tower = this.towers[lit];
     this.light.set(tower.parts[tower.parts.length - 1].sil);
     this.loop.wake();
+  }
+
+  setState(state) {
+    const name = FxServicesFigure.NAME;
+    FxCheck.object(name, "state", state, ["osrm", "vroom", "reachable"]);
+    const next = { osrm: FxCheck.boolean(name, "osrm", state.osrm), vroom: FxCheck.boolean(name, "vroom", state.vroom), reachable: FxCheck.boolean(name, "reachable", state.reachable) };
+    const now  = performance.now();
+    this._apply(next);
+    this._retarget(now);
+    this._tick(0, now);
   }
 }
 
@@ -2116,22 +2116,43 @@ class FxDispatchFigure extends HairlineFigureBase {
     this.lamps   = [5.5, 8.8, 12.1].map((z) => FxParts.led(item.group, this.P, x + 0.8, y + 0.8, z, "dot off"));
   }
 
-  setState(state) {
-    const name = FxDispatchFigure.NAME;
-    FxCheck.object(name, "state", state, ["armed", "loads", "queued", "fired"]);
-    const next = { armed: FxCheck.boolean(name, "armed", state.armed), loads: FxCheck.integer(name, "loads", state.loads, 0, 6), queued: FxCheck.boolean(name, "queued", state.queued), fired: FxCheck.integer(name, "fired", state.fired, 0, Infinity) };
-    const now  = performance.now();
-    if (this.fired !== null && next.fired > this.fired && !HL.reducedMotion()) this.shot = { t0: now };
-    this.fired = next.fired;
-    this._apply(next);
-    this._retarget(now);
-    this._tick(0, now);
-  }
-
   _apply(state) {
     this.data = state;
     this.crates.forEach((crate) => HL.put(crate.solid, crate.i < state.loads ? this.crate.path(crate.x, FxDispatchFigure.STACK[1], crate.z, crate.z + 2.6) : FxPrism.EMPTY));
     this.vanKit.pose(this.waiting, state.queued ? "y-" : "", FxDispatchFigure.DOOR[0], FxDispatchFigure.VAN_Y + 11, 0);
+  }
+
+  _shuttle() {
+    const [dock, out, wait, back] = FxDispatchFigure.SHUTTLE;
+    const reach = FxDispatchFigure.REACH[this.data.queued ? 1 : 0];
+    let t       = this.clock % (dock + out + wait + back);
+    if (t < dock) return 0;
+    t          -= dock;
+    if (t < out) return reach * FxRank.smooth(t / out);
+    t          -= out;
+    if (t < wait) return reach;
+    return reach * (1 - FxRank.smooth((t - wait) / back));
+  }
+
+  _puff(x, y) {
+    if (this.clock >= this.puffNext) {
+      this.puffNext += FxDispatchFigure.PUFF_S;
+      const puff     = this.puffs[0].born <= this.puffs[1].born ? this.puffs[0] : this.puffs[1];
+      puff.born      = this.clock;
+      puff.at        = [x + 1.6, y + 4.6 * FxDispatchFigure.VAN, 1.2];
+    }
+    for (const puff of this.puffs) {
+      const a = (this.clock - puff.born) / FxDispatchFigure.PUFF_L;
+      if (a < 0 || a >= 1) {
+        FxParts.show(puff.el, false);
+        continue;
+      }
+      FxParts.show(puff.el, true);
+      const [px, py, pz] = puff.at;
+      HL.place(puff.el, this.P(px + 0.8 * a, py + 2.4 * a, pz + 4 * a));
+      puff.el.setAttribute("r", String(HL.r2((0.4 + 0.55 * a) * this.C.S)));
+      puff.el.setAttribute("class", a < 0.33 ? "dot" : a < 0.66 ? "dot m" : "dot off");
+    }
   }
 
   _tick(dt, now) {
@@ -2171,39 +2192,6 @@ class FxDispatchFigure extends HairlineFigureBase {
     return still ? busy : true;
   }
 
-  _shuttle() {
-    const [dock, out, wait, back] = FxDispatchFigure.SHUTTLE;
-    const reach = FxDispatchFigure.REACH[this.data.queued ? 1 : 0];
-    let t       = this.clock % (dock + out + wait + back);
-    if (t < dock) return 0;
-    t          -= dock;
-    if (t < out) return reach * FxRank.smooth(t / out);
-    t          -= out;
-    if (t < wait) return reach;
-    return reach * (1 - FxRank.smooth((t - wait) / back));
-  }
-
-  _puff(x, y) {
-    if (this.clock >= this.puffNext) {
-      this.puffNext += FxDispatchFigure.PUFF_S;
-      const puff     = this.puffs[0].born <= this.puffs[1].born ? this.puffs[0] : this.puffs[1];
-      puff.born      = this.clock;
-      puff.at        = [x + 1.6, y + 4.6 * FxDispatchFigure.VAN, 1.2];
-    }
-    for (const puff of this.puffs) {
-      const a = (this.clock - puff.born) / FxDispatchFigure.PUFF_L;
-      if (a < 0 || a >= 1) {
-        FxParts.show(puff.el, false);
-        continue;
-      }
-      FxParts.show(puff.el, true);
-      const [px, py, pz] = puff.at;
-      HL.place(puff.el, this.P(px + 0.8 * a, py + 2.4 * a, pz + 4 * a));
-      puff.el.setAttribute("r", String(HL.r2((0.4 + 0.55 * a) * this.C.S)));
-      puff.el.setAttribute("class", a < 0.33 ? "dot" : a < 0.66 ? "dot m" : "dot off");
-    }
-  }
-
   _move(p) {
     const items = [{ el: this.van.body.sil, at: this.P(FxDispatchFigure.DOOR[0], FxDispatchFigure.VAN_Y, 3) }];
     this.crates.forEach((crate) => {
@@ -2223,6 +2211,18 @@ class FxDispatchFigure extends HairlineFigureBase {
   _retarget() {
     this.light.set(this.chosen === null ? this.van.body.sil : this.chosen);
     this.loop.wake();
+  }
+
+  setState(state) {
+    const name = FxDispatchFigure.NAME;
+    FxCheck.object(name, "state", state, ["armed", "loads", "queued", "fired"]);
+    const next = { armed: FxCheck.boolean(name, "armed", state.armed), loads: FxCheck.integer(name, "loads", state.loads, 0, 6), queued: FxCheck.boolean(name, "queued", state.queued), fired: FxCheck.integer(name, "fired", state.fired, 0, Infinity) };
+    const now  = performance.now();
+    if (this.fired !== null && next.fired > this.fired && !HL.reducedMotion()) this.shot = { t0: now };
+    this.fired = next.fired;
+    this._apply(next);
+    this._retarget(now);
+    this._tick(0, now);
   }
 }
 
@@ -2284,16 +2284,6 @@ class FxBreakdownFigure extends HairlineFigureBase {
     HL.put(this.bonnet, { sil: HL.poly(quad), crease: "" });
   }
 
-  setState(state) {
-    const name = FxBreakdownFigure.NAME;
-    FxCheck.object(name, "state", state, ["kind"]);
-    if (!FxBreakdownFigure.KINDS.includes(state.kind)) throw new Error(`${name}: kind must be one of ${FxBreakdownFigure.KINDS.join(", ")}, got ${state.kind}`);
-    const now = performance.now();
-    this._apply({ kind: state.kind });
-    this._retarget(now);
-    this._tick(0, now);
-  }
-
   _apply(state) {
     this.data = state;
     this.ground.replaceChildren();
@@ -2343,6 +2333,16 @@ class FxBreakdownFigure extends HairlineFigureBase {
   _retarget() {
     this.light.set(this.chosen === null ? this.van.body.sil : this.chosen);
     this.loop.wake();
+  }
+
+  setState(state) {
+    const name = FxBreakdownFigure.NAME;
+    FxCheck.object(name, "state", state, ["kind"]);
+    if (!FxBreakdownFigure.KINDS.includes(state.kind)) throw new Error(`${name}: kind must be one of ${FxBreakdownFigure.KINDS.join(", ")}, got ${state.kind}`);
+    const now = performance.now();
+    this._apply({ kind: state.kind });
+    this._retarget(now);
+    this._tick(0, now);
   }
 }
 

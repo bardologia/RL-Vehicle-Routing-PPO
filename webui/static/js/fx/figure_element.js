@@ -69,6 +69,18 @@ class HairlineAutopilot {
     return this.hop ? HairlineAutopilot.HOP_MS : HairlineAutopilot.STEP_MS;
   }
 
+  _speed(clock) {
+    if (this.scrub) return 1;
+    const share = (clock / HairlineAutopilot.CYCLE) % 1;
+    if (share < HairlineAutopilot.HOVER) return HairlineAutopilot.DRIFT;
+    const swell = Math.sin((Math.PI * (share - HairlineAutopilot.HOVER)) / (1 - HairlineAutopilot.HOVER)) ** 2;
+    return HairlineAutopilot.DRIFT + (HairlineAutopilot.GLIDE - HairlineAutopilot.DRIFT) * swell;
+  }
+
+  _sweep(cycles) {
+    return (2 / Math.PI) * Math.asin(Math.sin(2 * Math.PI * cycles));
+  }
+
   _target() {
     if (this.hop) {
       const [u, v] = HairlineAutopilot.HOPS[this.hops % HairlineAutopilot.HOPS.length];
@@ -95,16 +107,13 @@ class HairlineAutopilot {
     this.stage.dispatchEvent(new PointerEvent("pointermove", { clientX: box.left + u * box.width, clientY: box.top + v * box.height, pointerType: "mouse" }));
   }
 
-  _speed(clock) {
-    if (this.scrub) return 1;
-    const share = (clock / HairlineAutopilot.CYCLE) % 1;
-    if (share < HairlineAutopilot.HOVER) return HairlineAutopilot.DRIFT;
-    const swell = Math.sin((Math.PI * (share - HairlineAutopilot.HOVER)) / (1 - HairlineAutopilot.HOVER)) ** 2;
-    return HairlineAutopilot.DRIFT + (HairlineAutopilot.GLIDE - HairlineAutopilot.DRIFT) * swell;
-  }
-
-  _sweep(cycles) {
-    return (2 / Math.PI) * Math.asin(Math.sin(2 * Math.PI * cycles));
+  _sync() {
+    const run = this.visible && !this.held && document.visibilityState !== "hidden" && !window.REDUCED_MOTION && !HairlineFigureBase.held;
+    if (run && !this.timer) this.timer = setTimeout(this.frame, this.step);
+    if (!run && this.timer) {
+      clearTimeout(this.timer);
+      this.timer = 0;
+    }
   }
 
   _hold() {
@@ -119,15 +128,6 @@ class HairlineAutopilot {
       this.held = false;
       this._sync();
     }, HairlineAutopilot.RESUME_MS);
-  }
-
-  _sync() {
-    const run = this.visible && !this.held && document.visibilityState !== "hidden" && !window.REDUCED_MOTION && !HairlineFigureBase.held;
-    if (run && !this.timer) this.timer = setTimeout(this.frame, this.step);
-    if (!run && this.timer) {
-      clearTimeout(this.timer);
-      this.timer = 0;
-    }
   }
 
   destroy() {
@@ -145,10 +145,6 @@ class HairlineAutopilot {
 class HairlineFigureElement extends HTMLElement {
   static NS = "http://www.w3.org/2000/svg";
 
-  static get observedAttributes() {
-    return ["name", "intensity"];
-  }
-
   constructor() {
     super();
     this.figure    = null;
@@ -157,6 +153,10 @@ class HairlineFigureElement extends HTMLElement {
     this.value     = null;
     this.ownLabel  = false;
     this.data      = undefined;
+  }
+
+  static get observedAttributes() {
+    return ["name", "intensity"];
   }
 
   get state() {
@@ -168,26 +168,14 @@ class HairlineFigureElement extends HTMLElement {
     if (this.figure) this._applyState();
   }
 
-  connectedCallback() {
-    if (!this.figure) this._mount();
+  _label() {
+    this.setAttribute("aria-label", RoutingFigures.LABELS[this.getAttribute("name")]);
   }
 
-  attributeChangedCallback(attribute, before, after) {
-    if (!this.figure || before === after) return;
-    if (attribute === "name") {
-      this.data = undefined;
-      this._unmount();
-      this._mount();
-      return;
-    }
-    const value = HairlineCatalog.value(HairlineCatalog.spec(this.getAttribute("name")), after);
-    if (value === this.value) return;
-    this.value = value;
-    this.figure.set(value);
-  }
-
-  disconnectedCallback() {
-    if (this.figure) this._unmount();
+  _applyState() {
+    if (this.data === undefined) return;
+    if (typeof this.figure.setState !== "function") throw new Error(`hairline-figure: figure "${this.getAttribute("name")}" takes no state`);
+    this.figure.setState(this.data);
   }
 
   _mount() {
@@ -214,14 +202,8 @@ class HairlineFigureElement extends HTMLElement {
     if (mode !== "off") this.autopilot = new HairlineAutopilot(this, mode !== "scrub" && HairlineCatalog.stock(name), mode === "scrub");
   }
 
-  _label() {
-    this.setAttribute("aria-label", RoutingFigures.LABELS[this.getAttribute("name")]);
-  }
-
-  _applyState() {
-    if (this.data === undefined) return;
-    if (typeof this.figure.setState !== "function") throw new Error(`hairline-figure: figure "${this.getAttribute("name")}" takes no state`);
-    this.figure.setState(this.data);
+  connectedCallback() {
+    if (!this.figure) this._mount();
   }
 
   _unmount() {
@@ -233,6 +215,24 @@ class HairlineFigureElement extends HTMLElement {
     this.svg       = null;
     this.autopilot = null;
     this.ownLabel  = false;
+  }
+
+  attributeChangedCallback(attribute, before, after) {
+    if (!this.figure || before === after) return;
+    if (attribute === "name") {
+      this.data = undefined;
+      this._unmount();
+      this._mount();
+      return;
+    }
+    const value = HairlineCatalog.value(HairlineCatalog.spec(this.getAttribute("name")), after);
+    if (value === this.value) return;
+    this.value = value;
+    this.figure.set(value);
+  }
+
+  disconnectedCallback() {
+    if (this.figure) this._unmount();
   }
 }
 

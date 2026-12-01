@@ -22,14 +22,16 @@ export class SavedRunsPage {
     this.entries = [];
   }
 
-  async render() {
-    this.host.innerHTML = `
-      <div class="stores">
-        ${this.view.head({ title: "Saved runs", lead: "Launch definitions kept for later, each with its entry point, interpreter, overrides and run mode.", figure: true, figureName: "drawer" })}
-        <div class="saved-grid" data-role="grid">${skeleton(4)}</div>
-      </div>`;
-    this.grid = this.host.querySelector("[data-role=grid]");
-    await this.load();
+  async run(entry, queue) {
+    const label = entry.name || entry.title;
+    try {
+      const res = await api.post(`/api/saved-runs/${entry.saved_id}/run`, { queue: Boolean(queue) });
+      this.app.toast.show(res.queued ? `Scheduled ${label} to run after the current job` : `Launched ${label}`, "ok");
+      this.app.pollJobs();
+      this.app.router.go(`#/console/${res.job_id}`);
+    } catch (error) {
+      this.app.toast.show(error.message || (queue ? "Schedule failed" : "Launch failed"), "error");
+    }
   }
 
   async load() {
@@ -40,6 +42,18 @@ export class SavedRunsPage {
       return;
     }
     this.paint();
+  }
+
+  async remove(entry) {
+    const label = entry.name || entry.title;
+    if (!window.confirm(`Delete saved run "${label}"?`)) return;
+    try {
+      await api.post(`/api/saved-runs/${entry.saved_id}/delete`, {});
+      this.app.toast.show(`Deleted ${label}`, "ok");
+      await this.load();
+    } catch (error) {
+      this.app.toast.show(error.message || "Delete failed", "error");
+    }
   }
 
   paint() {
@@ -73,28 +87,14 @@ export class SavedRunsPage {
     });
   }
 
-  async run(entry, queue) {
-    const label = entry.name || entry.title;
-    try {
-      const res = await api.post(`/api/saved-runs/${entry.saved_id}/run`, { queue: Boolean(queue) });
-      this.app.toast.show(res.queued ? `Scheduled ${label} to run after the current job` : `Launched ${label}`, "ok");
-      this.app.pollJobs();
-      this.app.router.go(`#/console/${res.job_id}`);
-    } catch (error) {
-      this.app.toast.show(error.message || (queue ? "Schedule failed" : "Launch failed"), "error");
-    }
-  }
-
-  async remove(entry) {
-    const label = entry.name || entry.title;
-    if (!window.confirm(`Delete saved run "${label}"?`)) return;
-    try {
-      await api.post(`/api/saved-runs/${entry.saved_id}/delete`, {});
-      this.app.toast.show(`Deleted ${label}`, "ok");
-      await this.load();
-    } catch (error) {
-      this.app.toast.show(error.message || "Delete failed", "error");
-    }
+  async render() {
+    this.host.innerHTML = `
+      <div class="stores">
+        ${this.view.head({ title: "Saved runs", lead: "Launch definitions kept for later, each with its entry point, interpreter, overrides and run mode.", figure: true, figureName: "drawer" })}
+        <div class="saved-grid" data-role="grid">${skeleton(4)}</div>
+      </div>`;
+    this.grid = this.host.querySelector("[data-role=grid]");
+    await this.load();
   }
 }
 
@@ -106,14 +106,9 @@ export class TemplatesPage {
     this.entries = [];
   }
 
-  async render() {
-    this.host.innerHTML = `
-      <div class="stores">
-        ${this.view.head({ title: "Config templates", lead: "Named override sets that seed a launch form; the interpreter and run mode stay with the page that imports them.", figure: true, figureName: "riffle" })}
-        <div class="saved-grid" data-role="grid">${skeleton(4)}</div>
-      </div>`;
-    this.grid = this.host.querySelector("[data-role=grid]");
-    await this.load();
+  open(entry) {
+    this.view.page.pendingImport = { name: entry.name, script: entry.script, overrides: entry.overrides, launch: null };
+    this.app.router.go(`#/launch/${entry.script}`);
   }
 
   async load() {
@@ -124,6 +119,29 @@ export class TemplatesPage {
       return;
     }
     this.paint();
+  }
+
+  async rename(entry) {
+    const raw = window.prompt(`Rename template "${entry.name}":`, entry.name);
+    if (raw === null) return;
+    try {
+      await api.post(`/api/config-templates/${entry.template_id}/rename`, { name: raw });
+      this.app.toast.show(`Renamed to "${raw.trim()}"`, "ok");
+      await this.load();
+    } catch (error) {
+      this.app.toast.show(error.message || "Rename failed", "error");
+    }
+  }
+
+  async remove(entry) {
+    if (!window.confirm(`Delete template "${entry.name}"?`)) return;
+    try {
+      await api.post(`/api/config-templates/${entry.template_id}/delete`, {});
+      this.app.toast.show(`Deleted template "${entry.name}"`, "ok");
+      await this.load();
+    } catch (error) {
+      this.app.toast.show(error.message || "Delete failed", "error");
+    }
   }
 
   paint() {
@@ -155,31 +173,13 @@ export class TemplatesPage {
     });
   }
 
-  open(entry) {
-    this.view.page.pendingImport = { name: entry.name, script: entry.script, overrides: entry.overrides, launch: null };
-    this.app.router.go(`#/launch/${entry.script}`);
-  }
-
-  async rename(entry) {
-    const raw = window.prompt(`Rename template "${entry.name}":`, entry.name);
-    if (raw === null) return;
-    try {
-      await api.post(`/api/config-templates/${entry.template_id}/rename`, { name: raw });
-      this.app.toast.show(`Renamed to "${raw.trim()}"`, "ok");
-      await this.load();
-    } catch (error) {
-      this.app.toast.show(error.message || "Rename failed", "error");
-    }
-  }
-
-  async remove(entry) {
-    if (!window.confirm(`Delete template "${entry.name}"?`)) return;
-    try {
-      await api.post(`/api/config-templates/${entry.template_id}/delete`, {});
-      this.app.toast.show(`Deleted template "${entry.name}"`, "ok");
-      await this.load();
-    } catch (error) {
-      this.app.toast.show(error.message || "Delete failed", "error");
-    }
+  async render() {
+    this.host.innerHTML = `
+      <div class="stores">
+        ${this.view.head({ title: "Config templates", lead: "Named override sets that seed a launch form; the interpreter and run mode stay with the page that imports them.", figure: true, figureName: "riffle" })}
+        <div class="saved-grid" data-role="grid">${skeleton(4)}</div>
+      </div>`;
+    this.grid = this.host.querySelector("[data-role=grid]");
+    await this.load();
   }
 }

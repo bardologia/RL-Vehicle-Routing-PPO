@@ -32,37 +32,6 @@ export class RunConfigCopy extends EntryFormControl {
     this.timer = null;
   }
 
-  build() {
-    const block = document.createElement("div");
-    block.className = "rail-block";
-    block.innerHTML = `
-      <span class="rail-block__label">Copy from run</span>
-      <input class="input rail-input" type="text" spellcheck="false" placeholder="runs directory" aria-label="Runs directory" data-role="base">
-      <select class="select rail-input" aria-label="Run to copy from" data-role="run"></select>
-      <span class="rail-note" data-role="note"></span>
-      <button type="button" class="btn btn--sm rail-wide" data-role="apply" disabled title="Replace every field with the selected run's recorded settings, so you only change what should differ; the run's own name is kept as it is">Copy settings</button>`;
-
-    const base = block.querySelector("[data-role=base]");
-    const select = block.querySelector("[data-role=run]");
-    const note = block.querySelector("[data-role=note]");
-    const apply = block.querySelector("[data-role=apply]");
-    base.value = this.base !== null ? this.base : this.runsRoot;
-
-    base.addEventListener("input", () => {
-      this.base = base.value;
-      clearTimeout(this.timer);
-      this.timer = setTimeout(() => this.load(select, note, apply), 350);
-    });
-    select.addEventListener("change", () => {
-      this.run = select.value;
-      apply.disabled = !select.value;
-    });
-    apply.addEventListener("click", () => this.apply(select.value, apply));
-
-    this.load(select, note, apply);
-    return block;
-  }
-
   async load(select, note, apply) {
     const base = this.base !== null ? this.base : this.runsRoot;
     const seq = ++this.loadSeq;
@@ -108,6 +77,37 @@ export class RunConfigCopy extends EntryFormControl {
       button.disabled = false;
     }
   }
+
+  build() {
+    const block = document.createElement("div");
+    block.className = "rail-block";
+    block.innerHTML = `
+      <span class="rail-block__label">Copy from run</span>
+      <input class="input rail-input" type="text" spellcheck="false" placeholder="runs directory" aria-label="Runs directory" data-role="base">
+      <select class="select rail-input" aria-label="Run to copy from" data-role="run"></select>
+      <span class="rail-note" data-role="note"></span>
+      <button type="button" class="btn btn--sm rail-wide" data-role="apply" disabled title="Replace every field with the selected run's recorded settings, so you only change what should differ; the run's own name is kept as it is">Copy settings</button>`;
+
+    const base = block.querySelector("[data-role=base]");
+    const select = block.querySelector("[data-role=run]");
+    const note = block.querySelector("[data-role=note]");
+    const apply = block.querySelector("[data-role=apply]");
+    base.value = this.base !== null ? this.base : this.runsRoot;
+
+    base.addEventListener("input", () => {
+      this.base = base.value;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.load(select, note, apply), 350);
+    });
+    select.addEventListener("change", () => {
+      this.run = select.value;
+      apply.disabled = !select.value;
+    });
+    apply.addEventListener("click", () => this.apply(select.value, apply));
+
+    this.load(select, note, apply);
+    return block;
+  }
 }
 
 export class ConfigTemplates extends EntryFormControl {
@@ -118,50 +118,14 @@ export class ConfigTemplates extends EntryFormControl {
     this.loadSeq = 0;
   }
 
-  build() {
-    const block = document.createElement("div");
-    block.className = "rail-block";
-    block.innerHTML = `
-      <span class="rail-block__label">Config templates</span>
-      <select class="select rail-input" aria-label="Config template" data-role="select"></select>
-      <span class="rail-note" data-role="note"></span>
-      <div class="rail-row">
-        <button type="button" class="btn btn--sm" data-role="import" title="Set the form to this template's overrides; every field the template does not carry goes back to its default">Import</button>
-        <button type="button" class="btn btn--sm" data-role="save" title="Store the overrides currently set on this form under a name, to import on any launch page later">Save as template</button>
-        <button type="button" class="tbtn tbtn--sm" data-role="delete" title="Delete the selected template" aria-label="Delete the selected template">${icon("trash")}</button>
-      </div>`;
-
-    this.selectEl = block.querySelector("[data-role=select]");
-    this.noteEl = block.querySelector("[data-role=note]");
-    this.importBtn = block.querySelector("[data-role=import]");
-    this.saveBtn = block.querySelector("[data-role=save]");
-    this.deleteBtn = block.querySelector("[data-role=delete]");
-
-    this.selectEl.addEventListener("change", () => {
-      this.selected = this.selectEl.value;
-      this.paintActions();
-    });
-    this.importBtn.addEventListener("click", () => this.importSelected());
-    this.saveBtn.addEventListener("click", () => this.save());
-    this.deleteBtn.addEventListener("click", () => this.remove());
-
-    this.load();
-    return block;
+  current() {
+    return this.entries.find((entry) => entry.template_id === this.selected) || null;
   }
 
-  async load() {
-    const seq = ++this.loadSeq;
-    this.noteEl.innerHTML = `${Orb.html("searching", 20)}<span>loading</span>`;
-    try {
-      const res = await api.get("/api/config-templates");
-      if (seq !== this.loadSeq) return;
-      this.entries = res.templates;
-    } catch (error) {
-      if (seq !== this.loadSeq) return;
-      this.entries = [];
-      this.noteEl.textContent = error.message;
-    }
-    this.paintOptions();
+  paintActions() {
+    const entry = this.current();
+    this.importBtn.disabled = !entry;
+    this.deleteBtn.disabled = !entry;
   }
 
   paintOptions() {
@@ -183,14 +147,19 @@ export class ConfigTemplates extends EntryFormControl {
     this.paintActions();
   }
 
-  paintActions() {
-    const entry = this.current();
-    this.importBtn.disabled = !entry;
-    this.deleteBtn.disabled = !entry;
-  }
-
-  current() {
-    return this.entries.find((entry) => entry.template_id === this.selected) || null;
+  async load() {
+    const seq = ++this.loadSeq;
+    this.noteEl.innerHTML = `${Orb.html("searching", 20)}<span>loading</span>`;
+    try {
+      const res = await api.get("/api/config-templates");
+      if (seq !== this.loadSeq) return;
+      this.entries = res.templates;
+    } catch (error) {
+      if (seq !== this.loadSeq) return;
+      this.entries = [];
+      this.noteEl.textContent = error.message;
+    }
+    this.paintOptions();
   }
 
   importSelected() {
@@ -253,5 +222,36 @@ export class ConfigTemplates extends EntryFormControl {
     } catch (error) {
       this.view.app.toast.show(error.message || "Delete failed", "error");
     }
+  }
+
+  build() {
+    const block = document.createElement("div");
+    block.className = "rail-block";
+    block.innerHTML = `
+      <span class="rail-block__label">Config templates</span>
+      <select class="select rail-input" aria-label="Config template" data-role="select"></select>
+      <span class="rail-note" data-role="note"></span>
+      <div class="rail-row">
+        <button type="button" class="btn btn--sm" data-role="import" title="Set the form to this template's overrides; every field the template does not carry goes back to its default">Import</button>
+        <button type="button" class="btn btn--sm" data-role="save" title="Store the overrides currently set on this form under a name, to import on any launch page later">Save as template</button>
+        <button type="button" class="tbtn tbtn--sm" data-role="delete" title="Delete the selected template" aria-label="Delete the selected template">${icon("trash")}</button>
+      </div>`;
+
+    this.selectEl = block.querySelector("[data-role=select]");
+    this.noteEl = block.querySelector("[data-role=note]");
+    this.importBtn = block.querySelector("[data-role=import]");
+    this.saveBtn = block.querySelector("[data-role=save]");
+    this.deleteBtn = block.querySelector("[data-role=delete]");
+
+    this.selectEl.addEventListener("change", () => {
+      this.selected = this.selectEl.value;
+      this.paintActions();
+    });
+    this.importBtn.addEventListener("click", () => this.importSelected());
+    this.saveBtn.addEventListener("click", () => this.save());
+    this.deleteBtn.addEventListener("click", () => this.remove());
+
+    this.load();
+    return block;
   }
 }

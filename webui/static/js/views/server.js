@@ -31,11 +31,11 @@ export class ServerView {
     });
   }
 
-  enter() {
-    this.board.start();
-  }
-
   leave() {
     this.board.stop();
+  }
+
+  enter() {
+    this.board.start();
   }
 }

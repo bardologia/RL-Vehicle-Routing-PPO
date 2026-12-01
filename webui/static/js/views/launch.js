@@ -32,12 +32,6 @@ export class LaunchView {
     });
   }
 
-  head({ title, lead = "", dateline = "", figure = false, figureName = "dispatch" }) {
-    const section = this.current === "script" ? "" : this.current;
-    const nav = `<nav class="segmented launch-nav" aria-label="Launch pages">${LaunchView.PAGES.map((page) => `<a href="#/launch${page.key ? `/${page.key}` : ""}"${page.key === section ? ' aria-current="page"' : ""}>${esc(page.label)}</a>`).join("")}</nav>`;
-    return PageHead.html({ title, lead, controls: nav, dateline, figure: figure ? HairlineFigure.html(figureName) : "", form: "narrow", className: "launch-head" });
-  }
-
   set pendingImport(entry) {
     this.pending = entry;
     if (this.page) this.page.pendingImport = entry;
@@ -45,6 +39,12 @@ export class LaunchView {
 
   get pendingImport() {
     return this.pending;
+  }
+
+  head({ title, lead = "", dateline = "", figure = false, figureName = "dispatch" }) {
+    const section = this.current === "script" ? "" : this.current;
+    const nav = `<nav class="segmented launch-nav" aria-label="Launch pages">${LaunchView.PAGES.map((page) => `<a href="#/launch${page.key ? `/${page.key}` : ""}"${page.key === section ? ' aria-current="page"' : ""}>${esc(page.label)}</a>`).join("")}</nav>`;
+    return PageHead.html({ title, lead, controls: nav, dateline, figure: figure ? HairlineFigure.html(figureName) : "", form: "narrow", className: "launch-head" });
   }
 
   focusSearch() {
@@ -62,6 +62,10 @@ export class LaunchView {
     }
     this.sequences = new SequencesPage(this, this.host, this.project);
     return true;
+  }
+
+  leave() {
+    if (this.current === "sequences") this.sequences.leave();
   }
 
   async enter(parts, query) {
@@ -110,9 +114,5 @@ export class LaunchView {
       this.pending = null;
     }
     await this.page.show(first, second || null, query);
-  }
-
-  leave() {
-    if (this.current === "sequences") this.sequences.leave();
   }
 }

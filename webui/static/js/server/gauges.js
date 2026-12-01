@@ -25,6 +25,14 @@ export class CanvasBase {
     this.resize();
   }
 
+  dispose() {
+    this.observer.disconnect();
+    if (this.raf != null) cancelAnimationFrame(this.raf);
+    this.raf = null;
+  }
+
+  onResize() {}
+
   resize() {
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width < 2 || rect.height < 2) return;
@@ -35,14 +43,6 @@ export class CanvasBase {
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.onResize();
   }
-
-  dispose() {
-    this.observer.disconnect();
-    if (this.raf != null) cancelAnimationFrame(this.raf);
-    this.raf = null;
-  }
-
-  onResize() {}
 
   font(weight, size) {
     return `${weight} ${size}px "JetBrains Mono", ui-monospace, monospace`;
@@ -78,6 +78,12 @@ export class AnimatedGauge extends CanvasBase {
     if (max != null && max > this.min && max !== this.max) this.max = max;
   }
 
+  wake() {
+    if (this.raf != null) return;
+    this.last = performance.now();
+    this.raf = requestAnimationFrame(this.tick);
+  }
+
   set(value) {
     const now = performance.now();
     const v = Math.max(this.min, Math.min(this.max, value == null ? this.min : value));
@@ -93,12 +99,6 @@ export class AnimatedGauge extends CanvasBase {
       return;
     }
     this.wake();
-  }
-
-  wake() {
-    if (this.raf != null) return;
-    this.last = performance.now();
-    this.raf = requestAnimationFrame(this.tick);
   }
 
   tick(now) {
