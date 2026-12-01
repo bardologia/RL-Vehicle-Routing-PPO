@@ -235,8 +235,6 @@ class AgentRoster:
         names  : AgentNames holding the canonical agent registry.
     """
 
-    NAMES : tuple[str, ...] = AgentNames().all
-
     def __init__(self, policy: Policy | None = None, greedy: bool = True, names: AgentNames = AgentNames()) -> None:
         """Keep the policy and the pick rule of the model agent."""
         self.policy     = policy
