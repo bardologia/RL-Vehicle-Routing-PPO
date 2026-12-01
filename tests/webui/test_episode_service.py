@@ -1,19 +1,17 @@
-"""Tests of the episode service on the real recorder and the fake VROOM: every source resolves to one scenario, every agent records a lane on it, lanes reproduce the evaluation report, queued lanes cancel, recordings survive a restart, and malformed requests are refused."""
-
 import json
 import threading
 import time
 
 import pytest
 
-from checkpoint_catalog import CheckpointCatalog
-from configuration      import Config
-from core.shared        import ScenarioSampler
-from episode_service    import EpisodeService
-from project_paths      import RunLayout
-from results_browser    import RunBrowser
-from scenario_templates import ScenarioTemplates
-from web_errors         import ApiError
+from checkpoint_catalog   import CheckpointCatalog
+from configuration        import Config
+from core.shared          import ScenarioSampler
+from episode_service      import EpisodeService
+from project_paths        import RunLayout
+from results_browser      import RunBrowser
+from scenario_templates   import ScenarioTemplates
+from web_errors           import ApiError
 from tests.conftest       import CapturingLogger
 from tests.webui.conftest import save_checkpoint
 
@@ -22,14 +20,12 @@ ALL_AGENTS = [{"agent": "model", "run_name": "run_a"}, {"agent": "random"}, {"ag
 
 
 def build(paths):
-    """Returns an episode service over the temporary paths with a real catalog and run browser."""
     layout  = RunLayout(paths)
     catalog = CheckpointCatalog(layout)
     return EpisodeService(paths, Config(), catalog, RunBrowser(paths, layout, catalog), CapturingLogger())
 
 
 def wait_for(condition, limit=20.0):
-    """Polls a condition until it holds or the limit in seconds passes."""
     started = time.time()
     while time.time() - started < limit:
         if condition():
@@ -39,13 +35,11 @@ def wait_for(condition, limit=20.0):
 
 
 def finished(service, episode_id):
-    """Returns whether no lane of a recording is queued or running."""
     return service.status(episode_id)["status"] != "running"
 
 
 @pytest.fixture
 def service(paths, cpu_config, fake_vroom):
-    """Returns an episode service whose run_a holds a fresh checkpoint."""
     save_checkpoint(paths.run_dir("run_a"), cpu_config)
     return build(paths)
 

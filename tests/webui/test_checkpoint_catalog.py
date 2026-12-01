@@ -1,23 +1,19 @@
-"""Tests of the checkpoint catalog: loadability through PolicyCheckpoint.restore, the restore cache keyed by modification time, the policy it serves and the refusals it answers."""
-
 import os
 
 import pytest
 import torch
 
-from checkpoint_catalog import CheckpointCatalog
-from project_paths      import RunLayout
-from web_errors         import ApiError
+from checkpoint_catalog   import CheckpointCatalog
+from project_paths        import RunLayout
+from web_errors           import ApiError
 from tests.webui.conftest import save_checkpoint
 
 
 def catalog(paths):
-    """Returns a catalog over the temporary runs directory."""
     return CheckpointCatalog(RunLayout(paths))
 
 
 def rewrite(run_dir, mutate):
-    """Loads a run's checkpoint, applies a mutation and saves it back with a later modification time."""
     path       = run_dir / "graph_ppo_policy.pt"
     checkpoint = torch.load(path, weights_only=False)
     mutate(checkpoint)

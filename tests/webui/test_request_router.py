@@ -1,29 +1,17 @@
-"""Tests of the request router over the analysis sub-routers.
-
-Every analysis route reaches its service with its path, query and body
-arguments parsed, the static router keeps its path guards, a known path asked
-with the wrong verb answers 405, an unknown section or path answers 404, an
-unreadable or non-object body answers 400, a service's ApiError answers its own
-status and any other exception answers 500, and two routers claiming one section
-refuse to build.
-"""
-
 import io
 import json
 
 import pytest
 
-from request_router            import RequestRouter
-from routers.analysis_routers  import BuildingRouter, EpisodeRouter, HealthRouter, RunRouter, ScenarioRouter, TraceRouter
-from routers.dispatch          import RouteConflict
-from routers.static_router     import StaticRouter
-from web_errors                import ApiError
-from tests.conftest            import CapturingLogger
+from request_router           import RequestRouter
+from routers.analysis_routers import BuildingRouter, EpisodeRouter, HealthRouter, RunRouter, ScenarioRouter, TraceRouter
+from routers.dispatch         import RouteConflict
+from routers.static_router    import StaticRouter
+from web_errors               import ApiError
+from tests.conftest           import CapturingLogger
 
 
 class Recorder:
-    """Stands in for one service, recording every call and answering with its name."""
-
     def __init__(self, name, log, fail=None):
         self.name = name
         self.log  = log
@@ -51,7 +39,8 @@ class FakeLab(Recorder):
 
 
 class FakeEpisodes(Recorder):
-    AGENTS = ("model", "random")
+    def agent_names(self):
+        return ("model", "random")
 
 
 class FakeBuildings(Recorder):
@@ -61,17 +50,15 @@ class FakeBuildings(Recorder):
 
 
 class FakeHandler:
-    """Minimal request handler capturing the status, headers and body of the reply."""
-
     def __init__(self, command, path, body=None):
-        raw           = b"" if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode())
-        self.command  = command
-        self.path     = path
-        self.headers  = {"Content-Length": str(len(raw))}
-        self.rfile    = io.BytesIO(raw)
-        self.wfile    = io.BytesIO()
-        self.status   = None
-        self.sent     = {}
+        raw          = b"" if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode())
+        self.command = command
+        self.path    = path
+        self.headers = {"Content-Length": str(len(raw))}
+        self.rfile   = io.BytesIO(raw)
+        self.wfile   = io.BytesIO()
+        self.status  = None
+        self.sent    = {}
 
     def send_response(self, status):
         self.status = status
@@ -80,7 +67,7 @@ class FakeHandler:
         self.sent[name] = value
 
     def end_headers(self):
-        pass
+        return
 
     def json(self):
         return json.loads(self.wfile.getvalue())
@@ -149,7 +136,6 @@ ROUTES = [
 
 @pytest.mark.parametrize("command, path, body, expected", ROUTES)
 def test_every_api_route_reaches_its_service(setup, command, path, body, expected):
-    """Checks each analysis route answers 200 JSON from the service it names."""
     router, services, log = setup
     handler               = request(router, command, path, body)
 
@@ -159,7 +145,6 @@ def test_every_api_route_reaches_its_service(setup, command, path, body, expecte
 
 
 def test_arguments_are_parsed_from_path_query_and_body(setup):
-    """Checks path segments are decoded, query integers parsed and bodies passed through."""
     router, services, log = setup
 
     request(router, "GET", "/api/runs/run_a/findings?seed=5")
@@ -191,7 +176,6 @@ def test_arguments_are_parsed_from_path_query_and_body(setup):
 
 
 def test_static_and_health_keep_their_shapes(setup):
-    """Checks the index, a static asset and the health payload with its non-finite value nulled."""
     router, services, log = setup
 
     index = request(router, "GET", "/")
@@ -204,7 +188,6 @@ def test_static_and_health_keep_their_shapes(setup):
 
 
 def test_error_statuses(setup):
-    """Checks the 400, 403, 404 and 405 answers of malformed or unknown requests."""
     router, services, log = setup
 
     cases = [
@@ -235,7 +218,6 @@ def test_error_statuses(setup):
 
 
 def test_service_errors_map_to_their_status_and_unexpected_ones_to_500(setup):
-    """Checks an ApiError keeps its status and message while any other exception becomes a 500."""
     router, services, log = setup
 
     services["episodes"].fail = {"status": ApiError(409, "busy"), "create": RuntimeError("boom")}
@@ -252,7 +234,6 @@ def test_service_errors_map_to_their_status_and_unexpected_ones_to_500(setup):
 
 
 def test_cross_origin_requests_are_refused(setup):
-    """Checks a request whose Origin differs from its Host answers 403 and reaches no service."""
     router, services, log = setup
 
     handler = FakeHandler("POST", "/api/episodes", {})
@@ -264,6 +245,5 @@ def test_cross_origin_requests_are_refused(setup):
 
 
 def test_two_routers_claiming_one_section_refuse_to_build(setup):
-    """Checks the section index rejects a second owner of the same section."""
     with pytest.raises(RouteConflict):
         RequestRouter(CapturingLogger(), [HealthRouter(FakeLab("lab", [])), HealthRouter(FakeLab("lab", []))])

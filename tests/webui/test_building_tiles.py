@@ -4,7 +4,7 @@ import pytest
 import requests
 
 from building_tiles import BuildingTiles
-from web_errors import ApiError
+from web_errors     import ApiError
 
 
 X, Y = 23280, 37160
@@ -75,8 +75,8 @@ def test_overpass_elements_become_polygons_with_heights(paths):
 
 
 def test_tile_fetches_the_parent_block_once_and_splits_by_centroid(paths):
-    session = FakeOverpass({})
-    service = tiles(paths, session)
+    session         = FakeOverpass({})
+    service         = tiles(paths, session)
     session.payload = payload_for(service)
 
     tile      = json.loads(service.tile(16, X, Y))
@@ -144,7 +144,7 @@ def test_a_failed_block_is_not_refetched_until_the_retry_window_passes(paths):
 
     assert len(session.calls) == 1
 
-    now[0]         += BuildingTiles.RETRY_AFTER + 1
+    now[0]         += service.overpass.retry_after_s + 1
     session.fail    = False
     session.payload = payload_for(service)
 

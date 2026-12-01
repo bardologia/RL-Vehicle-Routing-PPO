@@ -1,5 +1,3 @@
-"""Tests of the trace store: lane traces located through the episode service, and the refusals for missing traces and other schemas."""
-
 import json
 
 import pytest
@@ -9,19 +7,14 @@ from web_errors  import ApiError
 
 
 class FixedLanes:
-    """Episode service stand-in locating every lane trace under one directory."""
-
     def __init__(self, root):
-        """Keeps the directory lane traces live in."""
         self.root = root
 
     def trace_path(self, episode_id, agent_key):
-        """Returns the trace file of a lane."""
         return self.root / episode_id / f"{agent_key}.json"
 
 
 def store(paths):
-    """Returns a trace store over the temporary episode directory."""
     return TraceStore(FixedLanes(paths.episodes_dir))
 
 

@@ -1,19 +1,16 @@
-"""Tests of the run findings: the report's findings passed through with evidence links, the single NO DATA finding without a report, and the checkpoint and training-curve rules the console adds."""
-
 import os
 
 import pytest
 
-from checkpoint_catalog import CheckpointCatalog
-from findings           import RunFindings
-from project_paths      import RunLayout
-from results_browser    import RunBrowser
-from web_errors         import ApiError
+from checkpoint_catalog   import CheckpointCatalog
+from findings             import RunFindings
+from project_paths        import RunLayout
+from results_browser      import RunBrowser
+from web_errors           import ApiError
 from tests.webui.conftest import save_checkpoint
 
 
 def evaluate(paths, name, curves=None, seed=None):
-    """Returns the findings of a run keyed by id, with the given training curves standing in for TensorBoard."""
     layout          = RunLayout(paths)
     runs            = RunBrowser(paths, layout, CheckpointCatalog(layout))
     runs.run_curves = lambda run_name: {"tags": curves or {}}
@@ -22,7 +19,6 @@ def evaluate(paths, name, curves=None, seed=None):
 
 
 def series(values):
-    """Returns a curve with one point per update."""
     return {"steps": list(range(len(values))), "values": list(values)}
 
 
