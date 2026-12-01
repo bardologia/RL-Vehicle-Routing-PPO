@@ -46,23 +46,6 @@ export class StartPage {
     FigureStates.write(this.figure, FigureStates.recording(episode || null));
   }
 
-  async show() {
-    this.form.innerHTML = "";
-    this.body.innerHTML = skeleton(5);
-    let checkpoints;
-    let runs;
-    let episodes;
-    try {
-      [checkpoints, runs, episodes] = await Promise.all([api.get("/api/checkpoints"), api.get("/api/runs"), api.get("/api/episodes")]);
-    } catch (error) {
-      this.body.innerHTML = failView("The episode start page could not be loaded.", error.message, error);
-      return;
-    }
-    this.checkpoints = checkpoints.checkpoints;
-    this.runs = runs.runs.filter((run) => run.reports.length);
-    this.render(episodes.episodes.slice(0, 10));
-  }
-
   readSaved(useContext) {
     const context = this.app.context;
     const saved = Store.read("episode.form", { seed: 7, run: null, report: null, index: 0 });
@@ -93,20 +76,6 @@ export class StartPage {
   sourceHtml() {
     const items = StartPage.SOURCES.map((source) => `<button type="button" role="radio" data-source="${source.value}" aria-checked="${this.kind === source.value}" data-hint-title="${esc(source.label)}" data-hint="${esc(source.hint)}">${esc(source.label)}</button>`).join("");
     return `<span class="ctl" role="group" aria-label="Source"><span class="ctl__label">Source</span><span class="segmented" role="radiogroup" aria-label="Scenario source">${items}</span></span>`;
-  }
-
-  renderForm() {
-    this.form.innerHTML = `
-      <div class="ctls">${this.sourceHtml()}<a class="btn btn--sm" href="#/lab" data-hint-title="Scenario built by hand" data-hint="Place the depot, vehicles and jobs on the map, or start from a template, then run the agents on it.">Open the Lab</a></div>
-      <div class="ctls" data-role="fields">${this.fieldsHtml()}</div>
-      <div class="ctls"><span class="ctl start__agents" role="group" aria-label="Agents"><span class="ctl__label">Agents</span><span data-role="picker"></span></span></div>
-      <div class="start__record">
-        <button type="button" class="btn btn--primary" data-action="record" data-hint-title="Record" data-hint="Every selected agent gets its own lane on the same scenario. A sequential lane probes every vehicle at every step, a few seconds each; the VROOM joint plan takes a tenth of a second.">Record</button>
-        <span data-role="record-note" class="start__note"></span>
-      </div>
-      <div data-role="record-error"></div>`;
-    this.picker = new AgentPicker(this.form.querySelector("[data-role=picker]"), { checkpoints: this.checkpoints, preferredRun: this.app.context.run, storeKey: "episode.agents" });
-    this.syncRecord();
   }
 
   laneCell(episode, agent) {
@@ -141,33 +110,10 @@ export class StartPage {
       </section>`;
   }
 
-  render(recent) {
-    this.recent = recent;
-    this.values = this.readSaved(true);
-    this.renderForm();
-    this.body.innerHTML = this.recentHtml(recent);
-    this.followRow(null);
-  }
-
   onRow(event) {
     if (!(event.target instanceof Element) || event.target.closest("a, button")) return;
     const row = event.target.closest("tr[data-href]");
     if (row) this.app.router.go(row.dataset.href);
-  }
-
-  syncRecord() {
-    const button = this.form.querySelector("[data-action=record]");
-    if (!button) return;
-    const note = this.form.querySelector("[data-role=record-note]");
-    const up = this.app.servicesUp;
-    const needsReport = this.kind === "evaluation" && !this.values.report;
-    const invalid = this.validate();
-    button.disabled = !up || needsReport || invalid.length > 0;
-    if (!this.app.health) note.textContent = "checking OSRM and VROOM";
-    else if (!up) note.innerHTML = statusChip("DOWN", "routing services");
-    else if (needsReport) note.textContent = "needs a run with an evaluation report";
-    else if (invalid.length) note.innerHTML = `${statusChip("FAIL")} ${esc(invalid.join(" "))}`;
-    else note.textContent = "";
   }
 
   limits() {
@@ -199,6 +145,35 @@ export class StartPage {
       if (problem && limit.kind === this.kind) problems.push(problem);
     }
     return problems;
+  }
+
+  syncRecord() {
+    const button = this.form.querySelector("[data-action=record]");
+    if (!button) return;
+    const note = this.form.querySelector("[data-role=record-note]");
+    const up = this.app.servicesUp;
+    const needsReport = this.kind === "evaluation" && !this.values.report;
+    const invalid = this.validate();
+    button.disabled = !up || needsReport || invalid.length > 0;
+    if (!this.app.health) note.textContent = "checking OSRM and VROOM";
+    else if (!up) note.innerHTML = statusChip("DOWN", "routing services");
+    else if (needsReport) note.textContent = "needs a run with an evaluation report";
+    else if (invalid.length) note.innerHTML = `${statusChip("FAIL")} ${esc(invalid.join(" "))}`;
+    else note.textContent = "";
+  }
+
+  renderForm() {
+    this.form.innerHTML = `
+      <div class="ctls">${this.sourceHtml()}<a class="btn btn--sm" href="#/lab" data-hint-title="Scenario built by hand" data-hint="Place the depot, vehicles and jobs on the map, or start from a template, then run the agents on it.">Open the Lab</a></div>
+      <div class="ctls" data-role="fields">${this.fieldsHtml()}</div>
+      <div class="ctls"><span class="ctl start__agents" role="group" aria-label="Agents"><span class="ctl__label">Agents</span><span data-role="picker"></span></span></div>
+      <div class="start__record">
+        <button type="button" class="btn btn--primary" data-action="record" data-hint-title="Record" data-hint="Every selected agent gets its own lane on the same scenario. A sequential lane probes every vehicle at every step, a few seconds each; the VROOM joint plan takes a tenth of a second.">Record</button>
+        <span data-role="record-note" class="start__note"></span>
+      </div>
+      <div data-role="record-error"></div>`;
+    this.picker = new AgentPicker(this.form.querySelector("[data-role=picker]"), { checkpoints: this.checkpoints, preferredRun: this.app.context.run, storeKey: "episode.agents" });
+    this.syncRecord();
   }
 
   readForm() {
@@ -236,16 +211,6 @@ export class StartPage {
     this.syncRecord();
   }
 
-  onClick(event) {
-    const source = event.target.closest("button[data-source]");
-    if (source) {
-      this.setSource(source.dataset.source);
-      return;
-    }
-    const button = event.target.closest("button[data-action=record]");
-    if (button && !button.disabled) this.record();
-  }
-
   async record() {
     this.readForm();
     const errorNode = this.form.querySelector("[data-role=record-error]");
@@ -269,5 +234,40 @@ export class StartPage {
       return;
     }
     this.app.router.go(`#/episode/ep/${created.episode_id}/${encodeURIComponent(created.agent_keys[0])}/0`);
+  }
+
+  onClick(event) {
+    const source = event.target.closest("button[data-source]");
+    if (source) {
+      this.setSource(source.dataset.source);
+      return;
+    }
+    const button = event.target.closest("button[data-action=record]");
+    if (button && !button.disabled) this.record();
+  }
+
+  render(recent) {
+    this.recent = recent;
+    this.values = this.readSaved(true);
+    this.renderForm();
+    this.body.innerHTML = this.recentHtml(recent);
+    this.followRow(null);
+  }
+
+  async show() {
+    this.form.innerHTML = "";
+    this.body.innerHTML = skeleton(5);
+    let checkpoints;
+    let runs;
+    let episodes;
+    try {
+      [checkpoints, runs, episodes] = await Promise.all([api.get("/api/checkpoints"), api.get("/api/runs"), api.get("/api/episodes")]);
+    } catch (error) {
+      this.body.innerHTML = failView("The episode start page could not be loaded.", error.message, error);
+      return;
+    }
+    this.checkpoints = checkpoints.checkpoints;
+    this.runs = runs.runs.filter((run) => run.reports.length);
+    this.render(episodes.episodes.slice(0, 10));
   }
 }

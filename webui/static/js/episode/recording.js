@@ -54,6 +54,12 @@ export class Recording {
     return this.loadTraces();
   }
 
+  stop() {
+    this.stopped = true;
+    clearTimeout(this.timer);
+    this.timer = null;
+  }
+
   watch(onChange, onError) {
     this.stop();
     this.stopped = false;
@@ -71,12 +77,6 @@ export class Recording {
       if (this.running) this.timer = setTimeout(tick, Recording.POLL_MS);
     };
     this.timer = setTimeout(tick, Recording.POLL_MS);
-  }
-
-  stop() {
-    this.stopped = true;
-    clearTimeout(this.timer);
-    this.timer = null;
   }
 
   async addAgents(agents) {

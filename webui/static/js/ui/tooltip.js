@@ -6,12 +6,6 @@ export class Tooltip {
     document.body.appendChild(this.node);
   }
 
-  show(html, x, y) {
-    this.node.innerHTML = html;
-    this.node.classList.add("is-shown");
-    this.move(x, y);
-  }
-
   move(x, y) {
     const box = this.node.getBoundingClientRect();
     let left = x + 16;
@@ -26,6 +20,23 @@ export class Tooltip {
     this.node.classList.remove("is-shown");
   }
 
+  static rows(title, pairs) {
+    const shown = pairs.filter((pair) => pair);
+    const keyed = shown.some((pair) => pair[2]);
+    const body = shown.map(([label, value, swatch]) => `<span class="viz-tip__row${keyed ? "" : " viz-tip__row--plain"}">${keyed ? `<i${swatch ? ` style="--sw:${swatch}"` : ""}></i>` : ""}<span>${label}</span><b>${value}</b></span>`).join("");
+    return `${title ? `<span class="viz-tip__title">${title}</span>` : ""}${body}`;
+  }
+
+  static text(title, sentence) {
+    return `${title ? `<span class="viz-tip__title">${title}</span>` : ""}<span class="viz-tip__text">${sentence}</span>`;
+  }
+
+  show(html, x, y) {
+    this.node.innerHTML = html;
+    this.node.classList.add("is-shown");
+    this.move(x, y);
+  }
+
   bind(container, selector, describe) {
     container.addEventListener("pointermove", (event) => {
       const target = event.target instanceof Element ? event.target.closest(selector) : null;
@@ -38,17 +49,6 @@ export class Tooltip {
       else this.hide();
     });
     container.addEventListener("pointerleave", () => this.hide());
-  }
-
-  static rows(title, pairs) {
-    const shown = pairs.filter((pair) => pair);
-    const keyed = shown.some((pair) => pair[2]);
-    const body = shown.map(([label, value, swatch]) => `<span class="viz-tip__row${keyed ? "" : " viz-tip__row--plain"}">${keyed ? `<i${swatch ? ` style="--sw:${swatch}"` : ""}></i>` : ""}<span>${label}</span><b>${value}</b></span>`).join("");
-    return `${title ? `<span class="viz-tip__title">${title}</span>` : ""}${body}`;
-  }
-
-  static text(title, sentence) {
-    return `${title ? `<span class="viz-tip__title">${title}</span>` : ""}<span class="viz-tip__text">${sentence}</span>`;
   }
 }
 

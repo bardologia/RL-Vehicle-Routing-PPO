@@ -42,6 +42,14 @@ export class Drawer {
     return this.tabs.value;
   }
 
+  apply() {
+    this.root.classList.toggle("is-collapsed", this.collapsed);
+    this.root.style.setProperty("--drawer-h", `${this.height}px`);
+    this.root.parentElement.style.setProperty("--drawer-h", `${this.height}px`);
+    this.toggle.innerHTML = `${icon(this.collapsed ? "chevron-up" : "chevron-down")}<span>${this.collapsed ? "Open" : "Collapse"}</span>`;
+    this.toggle.setAttribute("aria-expanded", String(!this.collapsed));
+  }
+
   bindGrip(grip) {
     grip.addEventListener("pointerdown", (event) => {
       if (this.collapsed) return;
@@ -74,13 +82,5 @@ export class Drawer {
     this.collapsed = collapsed;
     Store.write(`${this.storeKey}.collapsed`, collapsed);
     this.apply();
-  }
-
-  apply() {
-    this.root.classList.toggle("is-collapsed", this.collapsed);
-    this.root.style.setProperty("--drawer-h", `${this.height}px`);
-    this.root.parentElement.style.setProperty("--drawer-h", `${this.height}px`);
-    this.toggle.innerHTML = `${icon(this.collapsed ? "chevron-up" : "chevron-down")}<span>${this.collapsed ? "Open" : "Collapse"}</span>`;
-    this.toggle.setAttribute("aria-expanded", String(!this.collapsed));
   }
 }

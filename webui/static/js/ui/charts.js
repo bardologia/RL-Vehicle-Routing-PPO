@@ -66,6 +66,13 @@ class Frame {
     this.y1 = margin.top;
   }
 
+  captions(xCaption, yCaption) {
+    const parts = [];
+    if (yCaption) parts.push(`<text class="ch-note" x="${this.x0}" y="${this.y1 - 8}" text-anchor="start">${esc(yCaption)}</text>`);
+    if (xCaption) parts.push(`<text class="ch-note" x="${this.x1 - 4}" y="${this.y0 - 6}" text-anchor="end">${esc(xCaption)}</text>`);
+    return parts.join("");
+  }
+
   axes(x, y, xTicks, yTicks, xCaption, yCaption) {
     const parts = [];
     for (const tick of yTicks) {
@@ -77,13 +84,6 @@ class Frame {
       parts.push(`<text class="ch-tick" x="${px}" y="${this.y0 + 16}" text-anchor="middle">${Scale.tickText(tick, xTicks)}</text>`);
     }
     return parts.join("") + this.captions(xCaption, yCaption);
-  }
-
-  captions(xCaption, yCaption) {
-    const parts = [];
-    if (yCaption) parts.push(`<text class="ch-note" x="${this.x0}" y="${this.y1 - 8}" text-anchor="start">${esc(yCaption)}</text>`);
-    if (xCaption) parts.push(`<text class="ch-note" x="${this.x1 - 4}" y="${this.y0 - 6}" text-anchor="end">${esc(xCaption)}</text>`);
-    return parts.join("");
   }
 
   open(extra) {
@@ -128,9 +128,72 @@ export class LineChart {
     return out;
   }
 
-  setOptions(options) {
-    Object.assign(this.options, options);
-    this.render(this.data);
+  static logTicks(lo, hi) {
+    const out = [];
+    for (let power = Math.floor(Math.log10(lo)); power <= Math.ceil(Math.log10(hi)); power += 1) {
+      if (10 ** power >= lo && 10 ** power <= hi) out.push(10 ** power);
+    }
+    return out.length ? out : [lo, hi];
+  }
+
+  cross(step) {
+    if (!this.state) return;
+    const cross = this.container.querySelector(".ch-cross");
+    if (step === null) {
+      cross.setAttribute("visibility", "hidden");
+      return;
+    }
+    const { x, span } = this.state;
+    if (step < span[0] || step > span[1]) {
+      cross.setAttribute("visibility", "hidden");
+      return;
+    }
+    const px = x.map(step);
+    cross.setAttribute("x1", px);
+    cross.setAttribute("x2", px);
+    cross.setAttribute("visibility", "visible");
+  }
+
+  leave() {
+    tooltip.hide();
+    const cross = this.container.querySelector(".ch-cross");
+    if (cross) cross.setAttribute("visibility", "hidden");
+    for (const mark of this.container.querySelectorAll(".ch-hover")) mark.setAttribute("visibility", "hidden");
+    if (this.options.onHover) this.options.onHover(null);
+  }
+
+  hover(event) {
+    if (!this.state) return;
+    const { frame, x, y, drawn } = this.state;
+    const svg = this.container.querySelector("svg");
+    const marks = svg.querySelectorAll(".ch-hover");
+    const box = svg.getBoundingClientRect();
+    const px = (event.clientX - box.left) * (frame.width / box.width);
+    if (px < frame.x0 || px > frame.x1) {
+      this.leave();
+      return;
+    }
+    const step = x.invert(px);
+    const rows = [];
+    let snapped = null;
+    drawn.forEach((entry, order) => {
+      let best = 0;
+      for (let i = 1; i < entry.steps.length; i += 1) if (Math.abs(entry.steps[i] - step) < Math.abs(entry.steps[best] - step)) best = i;
+      if (snapped === null) snapped = entry.steps[best];
+      rows.push([esc(entry.label), fmtFixed(entry.shown[best], 4), SERIES_COLOUR[entry.style || "solid"]]);
+      const mark = marks[order];
+      if (isNum(entry.shown[best])) {
+        mark.setAttribute("cx", x.map(entry.steps[best]));
+        mark.setAttribute("cy", y.map(entry.shown[best]));
+        mark.setAttribute("visibility", "visible");
+      } else mark.setAttribute("visibility", "hidden");
+    });
+    const cross = svg.querySelector(".ch-cross");
+    cross.setAttribute("x1", x.map(snapped));
+    cross.setAttribute("x2", x.map(snapped));
+    cross.setAttribute("visibility", "visible");
+    tooltip.show(Tooltip.rows(`${esc(this.options.xLabel || "step")} ${snapped}`, rows), event.clientX, event.clientY);
+    if (this.options.onHover) this.options.onHover(snapped);
   }
 
   render(series) {
@@ -176,72 +239,9 @@ export class LineChart {
     this.state = { frame, x, y, drawn, span: [xLo, xHi] };
   }
 
-  static logTicks(lo, hi) {
-    const out = [];
-    for (let power = Math.floor(Math.log10(lo)); power <= Math.ceil(Math.log10(hi)); power += 1) {
-      if (10 ** power >= lo && 10 ** power <= hi) out.push(10 ** power);
-    }
-    return out.length ? out : [lo, hi];
-  }
-
-  hover(event) {
-    if (!this.state) return;
-    const { frame, x, y, drawn } = this.state;
-    const svg = this.container.querySelector("svg");
-    const marks = svg.querySelectorAll(".ch-hover");
-    const box = svg.getBoundingClientRect();
-    const px = (event.clientX - box.left) * (frame.width / box.width);
-    if (px < frame.x0 || px > frame.x1) {
-      this.leave();
-      return;
-    }
-    const step = x.invert(px);
-    const rows = [];
-    let snapped = null;
-    drawn.forEach((entry, order) => {
-      let best = 0;
-      for (let i = 1; i < entry.steps.length; i += 1) if (Math.abs(entry.steps[i] - step) < Math.abs(entry.steps[best] - step)) best = i;
-      if (snapped === null) snapped = entry.steps[best];
-      rows.push([esc(entry.label), fmtFixed(entry.shown[best], 4), SERIES_COLOUR[entry.style || "solid"]]);
-      const mark = marks[order];
-      if (isNum(entry.shown[best])) {
-        mark.setAttribute("cx", x.map(entry.steps[best]));
-        mark.setAttribute("cy", y.map(entry.shown[best]));
-        mark.setAttribute("visibility", "visible");
-      } else mark.setAttribute("visibility", "hidden");
-    });
-    const cross = svg.querySelector(".ch-cross");
-    cross.setAttribute("x1", x.map(snapped));
-    cross.setAttribute("x2", x.map(snapped));
-    cross.setAttribute("visibility", "visible");
-    tooltip.show(Tooltip.rows(`${esc(this.options.xLabel || "step")} ${snapped}`, rows), event.clientX, event.clientY);
-    if (this.options.onHover) this.options.onHover(snapped);
-  }
-
-  cross(step) {
-    if (!this.state) return;
-    const cross = this.container.querySelector(".ch-cross");
-    if (step === null) {
-      cross.setAttribute("visibility", "hidden");
-      return;
-    }
-    const { x, span } = this.state;
-    if (step < span[0] || step > span[1]) {
-      cross.setAttribute("visibility", "hidden");
-      return;
-    }
-    const px = x.map(step);
-    cross.setAttribute("x1", px);
-    cross.setAttribute("x2", px);
-    cross.setAttribute("visibility", "visible");
-  }
-
-  leave() {
-    tooltip.hide();
-    const cross = this.container.querySelector(".ch-cross");
-    if (cross) cross.setAttribute("visibility", "hidden");
-    for (const mark of this.container.querySelectorAll(".ch-hover")) mark.setAttribute("visibility", "hidden");
-    if (this.options.onHover) this.options.onHover(null);
+  setOptions(options) {
+    Object.assign(this.options, options);
+    this.render(this.data);
   }
 }
 

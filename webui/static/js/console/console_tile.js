@@ -48,36 +48,6 @@ export class TileLogPanel {
     return !this.el.hidden;
   }
 
-  toggle() {
-    const showing = this.el.hidden;
-
-    this.el.hidden = !showing;
-    this.tile.logBtn.setAttribute("aria-pressed", String(showing));
-    this.tile.showPanels();
-
-    if (showing) this.load();
-    else this.tile.fit();
-  }
-
-  async load() {
-    this.note.innerHTML = `${Orb.html("listening", 20)}<span>Reading</span>`;
-
-    let data;
-    try {
-      data = await api.get(`/api/jobs/${this.tile.job.job_id}/log`);
-    } catch (error) {
-      this.fail(error.status === 0 ? "backend unreachable" : error.message);
-      return;
-    }
-
-    if (!data.available) {
-      this.fail(data.reason);
-      return;
-    }
-
-    this.paint(data);
-  }
-
   fail(note) {
     this.body.textContent = "";
     this.lines = [];
@@ -86,22 +56,18 @@ export class TileLogPanel {
     this.matches.textContent = "";
   }
 
-  paint(data) {
-    this.lines = data.text.split("\n");
-    this.render();
+  nextMatch() {
+    if (!this.marks.length) return;
+    this.marks[this.markIndex].classList.remove("is-current");
+    this.markIndex = (this.markIndex + 1) % this.marks.length;
+    this.marks[this.markIndex].classList.add("is-current");
+    this.marks[this.markIndex].scrollIntoView({ block: "center" });
+  }
 
-    const bits = [data.path, `${Math.round(data.size / 1024)} KB`];
-    if (data.truncated) bits.push(`last ${Math.round(data.shown / 1024)} KB shown`);
-    bits.push(this.hits.length ? `${this.hits.length} error lines` : "no error lines");
-
-    this.note.textContent = bits.join(" · ");
-    this.note.title = data.path;
-    this.jump.disabled = !this.hits.length;
-    this.index = this.hits.length - 1;
-
-    if (this.marks.length) this.marks[0].scrollIntoView({ block: "center" });
-    else if (this.hits.length) this.hits[this.index].scrollIntoView({ block: "center" });
-    else this.body.scrollTop = this.body.scrollHeight;
+  jumpError() {
+    if (!this.hits.length) return;
+    this.index = (this.index + 1) % this.hits.length;
+    this.hits[this.index].scrollIntoView({ block: "center" });
   }
 
   render() {
@@ -124,23 +90,57 @@ export class TileLogPanel {
     this.marks.forEach((mark, index) => mark.classList.toggle("is-current", index === 0));
   }
 
+  paint(data) {
+    this.lines = data.text.split("\n");
+    this.render();
+
+    const bits = [data.path, `${Math.round(data.size / 1024)} KB`];
+    if (data.truncated) bits.push(`last ${Math.round(data.shown / 1024)} KB shown`);
+    bits.push(this.hits.length ? `${this.hits.length} error lines` : "no error lines");
+
+    this.note.textContent = bits.join(" · ");
+    this.note.title = data.path;
+    this.jump.disabled = !this.hits.length;
+    this.index = this.hits.length - 1;
+
+    if (this.marks.length) this.marks[0].scrollIntoView({ block: "center" });
+    else if (this.hits.length) this.hits[this.index].scrollIntoView({ block: "center" });
+    else this.body.scrollTop = this.body.scrollHeight;
+  }
+
+  async load() {
+    this.note.innerHTML = `${Orb.html("listening", 20)}<span>Reading</span>`;
+
+    let data;
+    try {
+      data = await api.get(`/api/jobs/${this.tile.job.job_id}/log`);
+    } catch (error) {
+      this.fail(error.status === 0 ? "backend unreachable" : error.message);
+      return;
+    }
+
+    if (!data.available) {
+      this.fail(data.reason);
+      return;
+    }
+
+    this.paint(data);
+  }
+
+  toggle() {
+    const showing = this.el.hidden;
+
+    this.el.hidden = !showing;
+    this.tile.logBtn.setAttribute("aria-pressed", String(showing));
+    this.tile.showPanels();
+
+    if (showing) this.load();
+    else this.tile.fit();
+  }
+
   highlight(scroll) {
     this.render();
     if (scroll && this.marks.length) this.marks[0].scrollIntoView({ block: "center" });
-  }
-
-  nextMatch() {
-    if (!this.marks.length) return;
-    this.marks[this.markIndex].classList.remove("is-current");
-    this.markIndex = (this.markIndex + 1) % this.marks.length;
-    this.marks[this.markIndex].classList.add("is-current");
-    this.marks[this.markIndex].scrollIntoView({ block: "center" });
-  }
-
-  jumpError() {
-    if (!this.hits.length) return;
-    this.index = (this.index + 1) % this.hits.length;
-    this.hits[this.index].scrollIntoView({ block: "center" });
   }
 }
 
@@ -201,52 +201,6 @@ export class ConsoleTile {
   static MAX_COLS      = TERMINAL_CONFIG.cols;
   static FONT_STEP     = 0.25;
 
-  static terminalOptions() {
-    const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    return {
-      cols:                 TERMINAL_CONFIG.cols,
-      rows:                 TERMINAL_CONFIG.rows,
-      convertEol:           true,
-      disableStdin:         true,
-      cursorBlink:          false,
-      cursorInactiveStyle:  "none",
-      scrollback:           TERMINAL_CONFIG.scrollback,
-      allowTransparency:    true,
-      fontFamily:           TERMINAL_CONFIG.fontFamily,
-      fontSize:             TERMINAL_CONFIG.fontSize,
-      fontWeight:           TERMINAL_CONFIG.fontWeight,
-      fontWeightBold:       TERMINAL_CONFIG.fontWeightBold,
-      lineHeight:           TERMINAL_CONFIG.lineHeight,
-      minimumContrastRatio: TERMINAL_CONFIG.minimumContrastRatio,
-      theme: {
-        background:          TERMINAL_CONFIG.transparent,
-        foreground:          token("--ink-dim"),
-        cursor:              TERMINAL_CONFIG.transparent,
-        selectionBackground: TERMINAL_CONFIG.selectionBackground,
-        black:               token("--ink-hint"),
-        red:                 token("--fail"),
-        green:               token("--pass"),
-        yellow:              token("--warn"),
-        blue:                token("--accent"),
-        magenta:             token("--lane-joint"),
-        cyan:                token("--live"),
-        white:               token("--ink-dim"),
-        brightBlack:         token("--ink-faint"),
-        brightRed:           token("--fail-ink"),
-        brightGreen:         TERMINAL_CONFIG.brightGreen,
-        brightYellow:        TERMINAL_CONFIG.brightYellow,
-        brightBlue:          token("--accent-deep"),
-        brightMagenta:       TERMINAL_CONFIG.brightMagenta,
-        brightCyan:          TERMINAL_CONFIG.brightCyan,
-        brightWhite:         token("--ink"),
-      },
-    };
-  }
-
-  static quantize(font) {
-    return Math.round(font / ConsoleTile.FONT_STEP) * ConsoleTile.FONT_STEP;
-  }
-
   constructor(job, manager, host) {
     this.job = job;
     this.manager = manager;
@@ -305,76 +259,60 @@ export class ConsoleTile {
     this.connect();
   }
 
-  connect() {
-    this.sub = StreamHub.instance().subscribe(this.job.job_id, null, (data) => this.onEvent(data));
-  }
-
   get streamOpen() {
     return this.sub !== null && !this.sub.closed && StreamHub.instance().connected;
+  }
+
+  static terminalOptions() {
+    const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return {
+      cols:                 TERMINAL_CONFIG.cols,
+      rows:                 TERMINAL_CONFIG.rows,
+      convertEol:           true,
+      disableStdin:         true,
+      cursorBlink:          false,
+      cursorInactiveStyle:  "none",
+      scrollback:           TERMINAL_CONFIG.scrollback,
+      allowTransparency:    true,
+      fontFamily:           TERMINAL_CONFIG.fontFamily,
+      fontSize:             TERMINAL_CONFIG.fontSize,
+      fontWeight:           TERMINAL_CONFIG.fontWeight,
+      fontWeightBold:       TERMINAL_CONFIG.fontWeightBold,
+      lineHeight:           TERMINAL_CONFIG.lineHeight,
+      minimumContrastRatio: TERMINAL_CONFIG.minimumContrastRatio,
+      theme: {
+        background:          TERMINAL_CONFIG.transparent,
+        foreground:          token("--ink-dim"),
+        cursor:              TERMINAL_CONFIG.transparent,
+        selectionBackground: TERMINAL_CONFIG.selectionBackground,
+        black:               token("--ink-hint"),
+        red:                 token("--fail"),
+        green:               token("--pass"),
+        yellow:              token("--warn"),
+        blue:                token("--accent"),
+        magenta:             token("--lane-joint"),
+        cyan:                token("--live"),
+        white:               token("--ink-dim"),
+        brightBlack:         token("--ink-faint"),
+        brightRed:           token("--fail-ink"),
+        brightGreen:         TERMINAL_CONFIG.brightGreen,
+        brightYellow:        TERMINAL_CONFIG.brightYellow,
+        brightBlue:          token("--accent-deep"),
+        brightMagenta:       TERMINAL_CONFIG.brightMagenta,
+        brightCyan:          TERMINAL_CONFIG.brightCyan,
+        brightWhite:         token("--ink"),
+      },
+    };
+  }
+
+  static quantize(font) {
+    return Math.round(font / ConsoleTile.FONT_STEP) * ConsoleTile.FONT_STEP;
   }
 
   disconnect() {
     if (!this.sub) return;
     this.sub.close();
     this.sub = null;
-  }
-
-  linkEvent(data) {
-    if (data.type === "link") {
-      if (data.state === "lost" && !this.streamLost) {
-        this.streamLost = true;
-        this.note("live stream interrupted, reconnecting; the job list keeps the status current meanwhile", "33");
-      }
-      return true;
-    }
-    if (data.type === "truncated") {
-      this.note(`stream truncated: ${data.dropped} event(s) dropped, this page could not keep up; the on-disk log is complete`, "31");
-      return true;
-    }
-    return false;
-  }
-
-  onEvent(data) {
-    if (this.linkEvent(data)) return;
-    this.streamLost = false;
-
-    if (data.type === "unavailable") {
-      this.note(`live stream unavailable: ${data.error}`, "33");
-      this.disconnect();
-    } else if (data.type === "chunk") {
-      this.term.write(data.data);
-    } else if (data.type === "line") {
-      this.term.writeln(data.text);
-    } else if (data.type === "status") {
-      this.onStatus(data);
-    } else if (data.type === "end") {
-      this.disconnect();
-    }
-  }
-
-  onStatus(data) {
-    if (data.status === "running") {
-      this.note(this.runNote(data), data.adopted && !data.log ? "33" : "36");
-      this.metaEl.textContent = this.meta(data.adopted ? `pid ${data.pid} · adopted` : data.detached ? `pid ${data.pid} · detached` : `pid ${data.pid}`);
-      if (data.log) {
-        this.job.log_path = data.log;
-        this.logBtn.hidden = false;
-      }
-      this.setStatus("running");
-    } else if (data.status === "scheduled") {
-      this.note(`scheduled to run after ${data.after || "the current job"}`, "33");
-    } else if (data.status === "queued") {
-      this.note(`queued at position ${data.position} · ${this.queueBlocker(data.blocker)}`, "33");
-      this.setStatus("queued");
-    } else if (data.status === "cancelled") {
-      this.note("cancelled before start", "33");
-      this.setStatus("cancelled");
-      this.manager.refresh();
-    } else {
-      this.note(`process ${data.status} (exit ${data.code})`, data.code === 0 ? "36" : "31");
-      this.setStatus(data.status);
-      this.manager.refresh();
-    }
   }
 
   queueBlocker(blocker) {
@@ -415,6 +353,31 @@ export class ConsoleTile {
     this.term.write(`\r\n\x1b[2;${color}m${text}\x1b[0m\r\n`);
   }
 
+  linkEvent(data) {
+    if (data.type === "link") {
+      if (data.state === "lost" && !this.streamLost) {
+        this.streamLost = true;
+        this.note("live stream interrupted, reconnecting; the job list keeps the status current meanwhile", "33");
+      }
+      return true;
+    }
+    if (data.type === "truncated") {
+      this.note(`stream truncated: ${data.dropped} event(s) dropped, this page could not keep up; the on-disk log is complete`, "31");
+      return true;
+    }
+    return false;
+  }
+
+  showRun() {
+    const run = this.job.overrides ? this.job.overrides["io.run_name"] : null;
+    const shown = this.job.status === "finished" && Boolean(run) && this.manager.runNames.has(run);
+    this.runBtn.hidden = !shown;
+    if (shown) this.runBtn.href = `#/runs/${encodeURIComponent(run)}/summary`;
+    const curves = ConsoleTile.CURVES.has(this.job.script) && Boolean(run) && this.manager.runNames.has(run);
+    this.curvesBtn.hidden = !curves;
+    if (curves) this.curvesBtn.href = `#/runs/${encodeURIComponent(run)}/curves`;
+  }
+
   setStatus(status) {
     this.job.status = status;
     const word = status === "failed" && this.job.stopped ? "stopped" : status;
@@ -426,14 +389,47 @@ export class ConsoleTile {
     this.showRun();
   }
 
-  showRun() {
-    const run = this.job.overrides ? this.job.overrides["io.run_name"] : null;
-    const shown = this.job.status === "finished" && Boolean(run) && this.manager.runNames.has(run);
-    this.runBtn.hidden = !shown;
-    if (shown) this.runBtn.href = `#/runs/${encodeURIComponent(run)}/summary`;
-    const curves = ConsoleTile.CURVES.has(this.job.script) && Boolean(run) && this.manager.runNames.has(run);
-    this.curvesBtn.hidden = !curves;
-    if (curves) this.curvesBtn.href = `#/runs/${encodeURIComponent(run)}/curves`;
+  onStatus(data) {
+    if (data.status === "running") {
+      this.note(this.runNote(data), data.adopted && !data.log ? "33" : "36");
+      this.metaEl.textContent = this.meta(data.adopted ? `pid ${data.pid} · adopted` : data.detached ? `pid ${data.pid} · detached` : `pid ${data.pid}`);
+      if (data.log) {
+        this.job.log_path = data.log;
+        this.logBtn.hidden = false;
+      }
+      this.setStatus("running");
+    } else if (data.status === "scheduled") {
+      this.note(`scheduled to run after ${data.after || "the current job"}`, "33");
+    } else if (data.status === "queued") {
+      this.note(`queued at position ${data.position} · ${this.queueBlocker(data.blocker)}`, "33");
+      this.setStatus("queued");
+    } else if (data.status === "cancelled") {
+      this.note("cancelled before start", "33");
+      this.setStatus("cancelled");
+      this.manager.refresh();
+    } else {
+      this.note(`process ${data.status} (exit ${data.code})`, data.code === 0 ? "36" : "31");
+      this.setStatus(data.status);
+      this.manager.refresh();
+    }
+  }
+
+  onEvent(data) {
+    if (this.linkEvent(data)) return;
+    this.streamLost = false;
+
+    if (data.type === "unavailable") {
+      this.note(`live stream unavailable: ${data.error}`, "33");
+      this.disconnect();
+    } else if (data.type === "chunk") {
+      this.term.write(data.data);
+    } else if (data.type === "line") {
+      this.term.writeln(data.text);
+    } else if (data.type === "status") {
+      this.onStatus(data);
+    } else if (data.type === "end") {
+      this.disconnect();
+    }
   }
 
   syncFromList(job) {
@@ -473,11 +469,6 @@ export class ConsoleTile {
     this.outEl.hidden = this.log.showing;
   }
 
-  fit() {
-    if (this.log.showing) return;
-    this.fitInto(this.term, this.fitAddon, this.outEl);
-  }
-
   fitInto(term, fitAddon, host) {
     const w = host.clientWidth;
     const h = host.clientHeight;
@@ -505,10 +496,19 @@ export class ConsoleTile {
     term.scrollToBottom();
   }
 
+  fit() {
+    if (this.log.showing) return;
+    this.fitInto(this.term, this.fitAddon, this.outEl);
+  }
+
   dispose() {
     this.resizer.disconnect();
     this.disconnect();
     this.term.dispose();
     this.root.remove();
+  }
+
+  connect() {
+    this.sub = StreamHub.instance().subscribe(this.job.job_id, null, (data) => this.onEvent(data));
   }
 }

@@ -39,17 +39,6 @@ export class DataTable {
     return this.columns.filter((column) => !this.hidden.has(column.key) && (!this.set || !column.sets || column.sets.includes(this.set)));
   }
 
-  setColumnSet(value) {
-    this.set = value;
-    if (this.storeKey) Store.write(`${this.storeKey}.set`, value);
-    this.render();
-  }
-
-  setRows(rows) {
-    this.rows = rows;
-    this.render();
-  }
-
   setSelected(key, scroll) {
     this.selected = key === null || key === undefined ? null : String(key);
     for (const row of this.container.querySelectorAll("tbody tr[data-key]")) {
@@ -93,31 +82,6 @@ export class DataTable {
     return `<td class="${classes.join(" ")}">${inner}</td>`;
   }
 
-  render() {
-    const columns = this.visibleColumns;
-    const head = columns.map((column) => {
-      const sorted = this.sort && this.sort.key === column.key;
-      const label = `<span>${esc(column.label)}</span>${column.unit ? `<small>${esc(column.unit)}</small>` : ""}`;
-      const title = column.title || column.full ? ` title="${esc(column.title || column.full)}"` : "";
-      if (column.sortable === false) return `<th class="${column.numeric ? "num" : ""}"${title}>${label}</th>`;
-      return `<th class="${column.numeric ? "num" : ""}" aria-sort="${sorted ? (this.sort.descending ? "descending" : "ascending") : "none"}"${title}><button type="button" data-sort="${esc(column.key)}">${label}${sorted ? icon(this.sort.descending ? "chevron-down" : "chevron-up") : ""}</button></th>`;
-    }).join("");
-
-    const rows = this.sortedRows();
-    const body = rows.length ? rows.map((row) => {
-      const key = String(this.rowKey(row));
-      const extra = this.rowClass ? this.rowClass(row) : "";
-      return `<tr data-key="${esc(key)}" aria-selected="${key === this.selected}"${extra ? ` class="${extra}"` : ""}>${columns.map((column) => this.cell(column, row)).join("")}</tr>`;
-    }).join("") : `<tr class="dtable__empty"><td colspan="${columns.length}">${esc(this.emptyText)}</td></tr>`;
-
-    const inline = !this.menuHost && this.columns.some((column) => column.hideable);
-    const menu = inline ? this.menuButton(" dtable__menu") : "";
-    const reopen = inline && this.menuOpen();
-
-    this.container.innerHTML = `${menu}<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
-    if (reopen) Popover.reanchor(this.container.querySelector("[data-columns]"));
-  }
-
   menuButton(extra = "") {
     return `<button type="button" class="tbtn tbtn--sm${extra}" data-columns aria-haspopup="dialog" aria-expanded="false" aria-label="Choose columns" title="Columns">${icon("columns")}</button>`;
   }
@@ -131,20 +95,6 @@ export class DataTable {
     return `<div class="dtable__menulist">${hideable.map((column) => `<label><input type="checkbox" data-column="${esc(column.key)}"${this.hidden.has(column.key) ? "" : " checked"}><span>${esc(column.full || column.label)}</span></label>`).join("")}</div>`;
   }
 
-  toggleColumns(anchor) {
-    const node = Popover.toggle(anchor, this.columnsHtml(), { label: "Columns", className: "popover--menu" });
-    if (node) node.addEventListener("change", (event) => this.onColumn(event));
-  }
-
-  onColumn(event) {
-    const toggle = event.target instanceof Element ? event.target.closest("input[data-column]") : null;
-    if (!toggle) return;
-    if (toggle.checked) this.hidden.delete(toggle.dataset.column);
-    else this.hidden.add(toggle.dataset.column);
-    if (this.storeKey) Store.write(`${this.storeKey}.hidden`, [...this.hidden]);
-    this.render();
-  }
-
   rowOf(event) {
     const row = event.target instanceof Element ? event.target.closest("tbody tr[data-key]") : null;
     return row ? row.dataset.key : null;
@@ -152,27 +102,6 @@ export class DataTable {
 
   find(key) {
     return this.rows.find((row) => String(this.rowKey(row)) === key);
-  }
-
-  onClick(event) {
-    const sortButton = event.target.closest("button[data-sort]");
-    if (sortButton) {
-      const key = sortButton.dataset.sort;
-      this.sort = this.sort && this.sort.key === key ? { key, descending: !this.sort.descending } : { key, descending: Boolean(this.columns.find((column) => column.key === key).numeric) };
-      this.render();
-      return;
-    }
-    const menuButton = event.target.closest("[data-columns]");
-    if (menuButton) {
-      this.toggleColumns(menuButton);
-      return;
-    }
-    if (event.target.closest("a, button, summary, label")) return;
-    const key = this.rowOf(event);
-    if (key === null) return;
-    this.setSelected(key);
-    if (this.onSelect) this.onSelect(this.find(key));
-    if (this.rowLink) window.location.hash = this.rowLink(this.find(key));
   }
 
   onDouble(event) {
@@ -205,6 +134,77 @@ export class DataTable {
       event.preventDefault();
       event.stopPropagation();
     }
+  }
+
+  render() {
+    const columns = this.visibleColumns;
+    const head = columns.map((column) => {
+      const sorted = this.sort && this.sort.key === column.key;
+      const label = `<span>${esc(column.label)}</span>${column.unit ? `<small>${esc(column.unit)}</small>` : ""}`;
+      const title = column.title || column.full ? ` title="${esc(column.title || column.full)}"` : "";
+      if (column.sortable === false) return `<th class="${column.numeric ? "num" : ""}"${title}>${label}</th>`;
+      return `<th class="${column.numeric ? "num" : ""}" aria-sort="${sorted ? (this.sort.descending ? "descending" : "ascending") : "none"}"${title}><button type="button" data-sort="${esc(column.key)}">${label}${sorted ? icon(this.sort.descending ? "chevron-down" : "chevron-up") : ""}</button></th>`;
+    }).join("");
+
+    const rows = this.sortedRows();
+    const body = rows.length ? rows.map((row) => {
+      const key = String(this.rowKey(row));
+      const extra = this.rowClass ? this.rowClass(row) : "";
+      return `<tr data-key="${esc(key)}" aria-selected="${key === this.selected}"${extra ? ` class="${extra}"` : ""}>${columns.map((column) => this.cell(column, row)).join("")}</tr>`;
+    }).join("") : `<tr class="dtable__empty"><td colspan="${columns.length}">${esc(this.emptyText)}</td></tr>`;
+
+    const inline = !this.menuHost && this.columns.some((column) => column.hideable);
+    const menu = inline ? this.menuButton(" dtable__menu") : "";
+    const reopen = inline && this.menuOpen();
+
+    this.container.innerHTML = `${menu}<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+    if (reopen) Popover.reanchor(this.container.querySelector("[data-columns]"));
+  }
+
+  setColumnSet(value) {
+    this.set = value;
+    if (this.storeKey) Store.write(`${this.storeKey}.set`, value);
+    this.render();
+  }
+
+  setRows(rows) {
+    this.rows = rows;
+    this.render();
+  }
+
+  onColumn(event) {
+    const toggle = event.target instanceof Element ? event.target.closest("input[data-column]") : null;
+    if (!toggle) return;
+    if (toggle.checked) this.hidden.delete(toggle.dataset.column);
+    else this.hidden.add(toggle.dataset.column);
+    if (this.storeKey) Store.write(`${this.storeKey}.hidden`, [...this.hidden]);
+    this.render();
+  }
+
+  toggleColumns(anchor) {
+    const node = Popover.toggle(anchor, this.columnsHtml(), { label: "Columns", className: "popover--menu" });
+    if (node) node.addEventListener("change", (event) => this.onColumn(event));
+  }
+
+  onClick(event) {
+    const sortButton = event.target.closest("button[data-sort]");
+    if (sortButton) {
+      const key = sortButton.dataset.sort;
+      this.sort = this.sort && this.sort.key === key ? { key, descending: !this.sort.descending } : { key, descending: Boolean(this.columns.find((column) => column.key === key).numeric) };
+      this.render();
+      return;
+    }
+    const menuButton = event.target.closest("[data-columns]");
+    if (menuButton) {
+      this.toggleColumns(menuButton);
+      return;
+    }
+    if (event.target.closest("a, button, summary, label")) return;
+    const key = this.rowOf(event);
+    if (key === null) return;
+    this.setSelected(key);
+    if (this.onSelect) this.onSelect(this.find(key));
+    if (this.rowLink) window.location.hash = this.rowLink(this.find(key));
   }
 }
 

@@ -42,31 +42,17 @@ export class RunConsole {
     }, RunConsole.LIST_POLL_MS);
   }
 
+  get gauge() {
+    if (!this.gaugeTerm) this.gaugeTerm = new TerminalGauge(ConsoleTile.terminalOptions());
+    return this.gaugeTerm;
+  }
+
   static isLive(job) {
     return ConsoleTile.LIVE_STATUSES.has(job.status);
   }
 
   hasLiveTile() {
     return [...this.tiles.values()].some((tile) => RunConsole.isLive(tile.job));
-  }
-
-  async refresh() {
-    let data;
-    try {
-      data = await api.get("/api/jobs");
-    } catch (error) {
-      this.listError = error.status === 0 ? "backend unreachable" : error.message;
-      this.renderList();
-      return;
-    }
-
-    this.listError = null;
-    this.jobs = data.jobs;
-    await this.loadRunNames();
-    this.syncTiles();
-    this.jobs.filter((job) => RunConsole.isLive(job) && !this.dismissed.has(job.job_id) && !this.tiles.has(job.job_id)).forEach((job) => this.open(job.job_id));
-    this.renderList();
-    if (this.onJobs) this.onJobs(this.jobs);
   }
 
   async loadRunNames() {
@@ -90,31 +76,6 @@ export class RunConsole {
     });
   }
 
-  open(jobId) {
-    if (this.tiles.has(jobId)) return;
-    const job = this.jobs.find((entry) => entry.job_id === jobId);
-    if (!job) return;
-    this.dismissed.delete(jobId);
-    this.tiles.set(jobId, new ConsoleTile({ ...job }, this, this.tilesEl));
-    this.layout();
-    this.renderList();
-  }
-
-  close(jobId) {
-    const tile = this.tiles.get(jobId);
-    if (!tile) return;
-    tile.dispose();
-    this.tiles.delete(jobId);
-    this.dismissed.add(jobId);
-    this.layout();
-    this.renderList();
-  }
-
-  toggle(jobId) {
-    if (this.tiles.has(jobId)) this.close(jobId);
-    else this.open(jobId);
-  }
-
   retry(job) {
     const launch = this.app.views.launch;
     launch.pendingImport = {
@@ -126,23 +87,20 @@ export class RunConsole {
     this.app.router.go(`#/launch/${job.script}`);
   }
 
-  async stop(jobId) {
-    try {
-      await api.post(`/api/jobs/${jobId}/stop`, {});
-      this.app.toast.show("Stop signal sent", "ok");
-    } catch (error) {
-      this.app.toast.show(error.message || "Could not stop", "error");
-    }
-    setTimeout(() => this.refresh(), RUN_CONSOLE_TIMING.stopRefreshMs);
-  }
-
-  show() {
-    this.visible = true;
-    this.queueFit();
-  }
-
   hide() {
     this.visible = false;
+  }
+
+  fitInTurns(pending) {
+    const tile = this.tiles.get(pending.shift());
+    if (tile) tile.fit();
+    if (pending.length) this.fitFrame = requestAnimationFrame(() => this.fitInTurns(pending));
+  }
+
+  queueFit() {
+    clearTimeout(this.fitTimer);
+    cancelAnimationFrame(this.fitFrame);
+    this.fitTimer = setTimeout(() => this.fitInTurns([...this.tiles.keys()]), RUN_CONSOLE_TIMING.fitDebounceMs);
   }
 
   layout() {
@@ -154,23 +112,6 @@ export class RunConsole {
     this.tilesEl.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
     this.tilesEl.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
     this.queueFit();
-  }
-
-  get gauge() {
-    if (!this.gaugeTerm) this.gaugeTerm = new TerminalGauge(ConsoleTile.terminalOptions());
-    return this.gaugeTerm;
-  }
-
-  queueFit() {
-    clearTimeout(this.fitTimer);
-    cancelAnimationFrame(this.fitFrame);
-    this.fitTimer = setTimeout(() => this.fitInTurns([...this.tiles.keys()]), RUN_CONSOLE_TIMING.fitDebounceMs);
-  }
-
-  fitInTurns(pending) {
-    const tile = this.tiles.get(pending.shift());
-    if (tile) tile.fit();
-    if (pending.length) this.fitFrame = requestAnimationFrame(() => this.fitInTurns(pending));
   }
 
   energy(wh) {
@@ -186,6 +127,65 @@ export class RunConsole {
       <div class="job-item__top"><span class="job-item__name">${esc(job.title || job.script)}</span><span class="job-item__live">${orb}${statusChip(word)}</span></div>
       ${job.description ? `<div class="job-item__desc" title="${esc(job.description)}">${esc(job.description)}</div>` : ""}
       <div class="job-item__meta" title="${esc(job.started.replace("T", " "))}">${esc(meta)}</div>`;
+  }
+
+  show() {
+    this.visible = true;
+    this.queueFit();
+  }
+
+  open(jobId) {
+    if (this.tiles.has(jobId)) return;
+    const job = this.jobs.find((entry) => entry.job_id === jobId);
+    if (!job) return;
+    this.dismissed.delete(jobId);
+    this.tiles.set(jobId, new ConsoleTile({ ...job }, this, this.tilesEl));
+    this.layout();
+    this.renderList();
+  }
+
+  async refresh() {
+    let data;
+    try {
+      data = await api.get("/api/jobs");
+    } catch (error) {
+      this.listError = error.status === 0 ? "backend unreachable" : error.message;
+      this.renderList();
+      return;
+    }
+
+    this.listError = null;
+    this.jobs = data.jobs;
+    await this.loadRunNames();
+    this.syncTiles();
+    this.jobs.filter((job) => RunConsole.isLive(job) && !this.dismissed.has(job.job_id) && !this.tiles.has(job.job_id)).forEach((job) => this.open(job.job_id));
+    this.renderList();
+    if (this.onJobs) this.onJobs(this.jobs);
+  }
+
+  async stop(jobId) {
+    try {
+      await api.post(`/api/jobs/${jobId}/stop`, {});
+      this.app.toast.show("Stop signal sent", "ok");
+    } catch (error) {
+      this.app.toast.show(error.message || "Could not stop", "error");
+    }
+    setTimeout(() => this.refresh(), RUN_CONSOLE_TIMING.stopRefreshMs);
+  }
+
+  close(jobId) {
+    const tile = this.tiles.get(jobId);
+    if (!tile) return;
+    tile.dispose();
+    this.tiles.delete(jobId);
+    this.dismissed.add(jobId);
+    this.layout();
+    this.renderList();
+  }
+
+  toggle(jobId) {
+    if (this.tiles.has(jobId)) this.close(jobId);
+    else this.open(jobId);
   }
 
   renderList() {

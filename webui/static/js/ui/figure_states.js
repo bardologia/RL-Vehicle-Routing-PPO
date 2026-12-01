@@ -54,15 +54,15 @@ export class FigureStates {
     return { stops: Math.min(40, stops), unassigned, wasted: Boolean(unfit) };
   }
 
+  static lane(status, frames, total) {
+    const known = ["queued", "running", "finished", "failed", "cancelled"];
+    return { frames: Math.round(frames), total: total && total > 0 ? Math.round(total) : null, status: known.includes(status) ? status : "queued" };
+  }
+
   static recording(episode) {
     if (!episode) return { lanes: [] };
     const keys = Agents.sort(Object.keys(episode.lanes)).filter((key) => Agents.sequential(key)).slice(0, 4);
     return { lanes: keys.map((key) => FigureStates.lane(episode.lanes[key].status, episode.lanes[key].status === "finished" ? episode.jobs : 0, episode.jobs)) };
-  }
-
-  static lane(status, frames, total) {
-    const known = ["queued", "running", "finished", "failed", "cancelled"];
-    return { frames: Math.round(frames), total: total && total > 0 ? Math.round(total) : null, status: known.includes(status) ? status : "queued" };
   }
 
   static training(values, live) {

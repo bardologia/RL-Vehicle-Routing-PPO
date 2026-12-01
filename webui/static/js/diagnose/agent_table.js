@@ -18,18 +18,6 @@ export class AgentTable {
     return Boolean(paired) && (paired.low > 0 || paired.high < 0);
   }
 
-  static render(container, report, { set = "full", tail = "" } = {}) {
-    container.innerHTML = AgentTable.html(report, { set, tail, width: AgentTable.MIN, compact: false });
-    const wrapper = container.querySelector(".atable");
-    const table = wrapper.querySelector("table");
-    table.style.width = "max-content";
-    const spare = wrapper.clientWidth - table.offsetWidth;
-    table.style.width = "";
-    if (spare < 0) container.innerHTML = AgentTable.html(report, { set, tail, width: 120, compact: true });
-    else container.innerHTML = AgentTable.html(report, { set, tail, width: Math.round(Math.min(AgentTable.MAX[set], AgentTable.MIN + spare / 2)), compact: false });
-    bindTips(container);
-  }
-
   static rows(report) {
     return AgentTable.present(report).map((key) => {
       const agent = report.agents[key];
@@ -96,5 +84,17 @@ export class AgentTable {
   static info(report) {
     const meta = report.meta;
     return `<p class="atable__foot">One row per agent on the same ${meta.episodes} held-out scenarios, seeds ${meta.seed} to ${meta.seed + meta.episodes - 1}. Return is minus the route hours minus ${fmtFixed(meta.reward.unassigned_penalty, 1)} per unassigned job, in points; higher is better.</p><p class="atable__foot">Return interval: mean plus or minus the Student t quantile times the standard error. Vs greedy insertion: the agent's return minus greedy insertion's on the same scenario, with a 95% Student t interval; it is not separable when the interval contains 0. W / T / L counts the scenarios the agent wins, ties and loses.</p><p class="atable__foot">Gap: route hours over those of the VROOM joint plan, in percent, averaged over scenarios. An agent that leaves jobs unassigned drives less, so read the gap next to unassigned.</p>`;
+  }
+
+  static render(container, report, { set = "full", tail = "" } = {}) {
+    container.innerHTML = AgentTable.html(report, { set, tail, width: AgentTable.MIN, compact: false });
+    const wrapper = container.querySelector(".atable");
+    const table = wrapper.querySelector("table");
+    table.style.width = "max-content";
+    const spare = wrapper.clientWidth - table.offsetWidth;
+    table.style.width = "";
+    if (spare < 0) container.innerHTML = AgentTable.html(report, { set, tail, width: 120, compact: true });
+    else container.innerHTML = AgentTable.html(report, { set, tail, width: Math.round(Math.min(AgentTable.MAX[set], AgentTable.MIN + spare / 2)), compact: false });
+    bindTips(container);
   }
 }

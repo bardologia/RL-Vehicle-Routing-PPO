@@ -58,6 +58,10 @@ export class FindingsList {
     return evidence.length ? Links.evidence(evidence[0], finding.id) : null;
   }
 
+  static tone(finding) {
+    return { FAIL: "fail", WARN: "warn", PASS: "pass", "NO DATA": "none" }[finding.status];
+  }
+
   static row(finding, actions) {
     const fail = finding.status === "FAIL";
     const href = FindingsList.target(finding);
@@ -75,10 +79,6 @@ export class FindingsList {
           <div class="finding__jumps"><span class="finding__id">${esc(finding.id)}</span>${numbers ? `<span class="finding__numbers">${numbers}</span>` : ""}${links.join("")}</div>
         </div>
       </li>`;
-  }
-
-  static tone(finding) {
-    return { FAIL: "fail", WARN: "warn", PASS: "pass", "NO DATA": "none" }[finding.status];
   }
 
   static restLabel(counts) {

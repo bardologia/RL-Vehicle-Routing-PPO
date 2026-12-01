@@ -89,11 +89,6 @@ export class MapView {
     this.root.dataset.cursor = mode || "";
   }
 
-  setAvailable(available) {
-    Object.assign(this.available, available);
-    this.renderControls();
-  }
-
   renderControls() {
     if (!this.buildings) return;
     this.controlsNode.innerHTML = this.controlSet.map((name) => {
@@ -107,34 +102,8 @@ export class MapView {
     }).join("");
   }
 
-  onControl(event) {
-    const button = event.target.closest("button[data-control]");
-    if (!button || button.getAttribute("aria-disabled") === "true") return;
-    this.control(button.dataset.control);
-  }
-
-  control(name) {
-    if (!this.controlSet.includes(name)) return;
-    if (name === "legend") {
-      this.toggleLegend();
-      return;
-    }
-    if (name === "fit") this.fit(true);
-    else if (name === "buildings") this.buildings.toggle();
-    else {
-      if (name === "reference" && !this.available.reference) return;
-      this.toggles[name] = !this.toggles[name];
-      Store.write(`map.${name}`, this.toggles[name]);
-      if (name === "reference") this.drawReference();
-      this.onToggle(name, this.toggles[name]);
-    }
-    this.renderControls();
-  }
-
-  toggleLegend() {
-    this.legendOpen = !this.legendOpen;
-    Store.write("map.legend", this.legendOpen);
-    this.renderLegend();
+  setAvailable(available) {
+    Object.assign(this.available, available);
     this.renderControls();
   }
 
@@ -154,6 +123,13 @@ export class MapView {
     ];
     this.legendNode.hidden = !this.legendOpen;
     this.legendNode.innerHTML = this.legendOpen ? rows.map(([mark, text]) => `<div class="lg-row"><span class="lg-mark">${mark}</span><span>${text}</span></div>`).join("") : "";
+  }
+
+  toggleLegend() {
+    this.legendOpen = !this.legendOpen;
+    Store.write("map.legend", this.legendOpen);
+    this.renderLegend();
+    this.renderControls();
   }
 
   latLng(lonLat) {
@@ -194,26 +170,6 @@ export class MapView {
     return this.byVehicle.get(vehicleId);
   }
 
-  setScene(scene) {
-    this.scene = scene;
-    for (const group of Object.values(this.groups)) group.clearLayers();
-    this.byVehicle.clear();
-    this.jobMarkers.clear();
-    this.vehicleMarkers.clear();
-    tooltip.hide();
-    if (!scene) return;
-
-    this.drawRoutes();
-    this.drawJobs();
-    this.drawVehicles();
-    this.drawDepot();
-    this.drawChevrons();
-    this.drawReference();
-    this.drawCurrent();
-    this.applyIsolation();
-    if (!this.fitted) this.fit(false);
-  }
-
   drawRoutes() {
     for (const route of this.scene.routes) {
       const id = route.vehicle_id;
@@ -242,24 +198,6 @@ export class MapView {
     return visits;
   }
 
-  drawJobs() {
-    const visits = this.visits();
-    for (const job of this.scene.jobs) {
-      const visit = visits.get(job.id) || null;
-      const status = this.scene.status(job.id);
-      const classes = visit ? `veh-${Vehicles.slot(visit.route.vehicle_id)}${Vehicles.dashed(visit.route.vehicle_id) ? " is-hollow" : ""}` : status === "unassigned" ? "is-unassigned" : "is-pending";
-      const html = `<span class="mk-stop ${classes}" data-job="${job.id}">${job.id}</span>`;
-      const marker = this.marker(job.location, html, 26, "stops", { draggable: this.editable, z: visit ? 0 : 100 });
-      this.bindTip(marker, () => this.jobTip(job, visit, status));
-      marker.on("click", () => this.onSelect({ kind: "job", id: job.id }));
-      if (this.editable) this.bindDrag(marker, "job", job.id);
-      marker.addTo(this.groups.stops);
-      if (visit) this.track(visit.route.vehicle_id).markers.push(marker);
-      this.jobMarkers.set(job.id, marker);
-    }
-    for (const route of this.scene.routes) this.drawDrops(route);
-  }
-
   jobTip(job, visit, status) {
     const rows = [["state", visit ? "assigned" : status], ["service", `${fmtMin(job.service)} min`]];
     if (visit) rows.push(["vehicle", visit.route.vehicle_id], ["visit order", visit.order], ["arrival", `${fmtDur(visit.stop.arrival)} h:mm`], ["load after pickup", `${visit.stop.load} bikes`]);
@@ -278,6 +216,24 @@ export class MapView {
     this.bindTip(marker, () => Tooltip.rows(`Vehicle ${route.vehicle_id}`, [["bikes delivered to the depot", deliveries]]));
     marker.addTo(this.groups.stops);
     this.track(route.vehicle_id).markers.push(marker);
+  }
+
+  drawJobs() {
+    const visits = this.visits();
+    for (const job of this.scene.jobs) {
+      const visit = visits.get(job.id) || null;
+      const status = this.scene.status(job.id);
+      const classes = visit ? `veh-${Vehicles.slot(visit.route.vehicle_id)}${Vehicles.dashed(visit.route.vehicle_id) ? " is-hollow" : ""}` : status === "unassigned" ? "is-unassigned" : "is-pending";
+      const html = `<span class="mk-stop ${classes}" data-job="${job.id}">${job.id}</span>`;
+      const marker = this.marker(job.location, html, 26, "stops", { draggable: this.editable, z: visit ? 0 : 100 });
+      this.bindTip(marker, () => this.jobTip(job, visit, status));
+      marker.on("click", () => this.onSelect({ kind: "job", id: job.id }));
+      if (this.editable) this.bindDrag(marker, "job", job.id);
+      marker.addTo(this.groups.stops);
+      if (visit) this.track(visit.route.vehicle_id).markers.push(marker);
+      this.jobMarkers.set(job.id, marker);
+    }
+    for (const route of this.scene.routes) this.drawDrops(route);
   }
 
   drawVehicles() {
@@ -310,6 +266,74 @@ export class MapView {
     this.bindTip(marker, () => Tooltip.rows("Depot", [["role", "every bike is delivered here and every route ends here"]]));
     if (this.editable) this.bindDrag(marker, "depot", null);
     marker.addTo(this.groups.depot);
+  }
+
+  drawReference() {
+    this.groups.reference.clearLayers();
+    if (!this.scene || !this.scene.reference || !this.toggles.reference || !this.available.reference) return;
+    for (const route of this.scene.reference) {
+      const path = Polyline.path(route);
+      if (path.length > 1) L.polyline(path, { pane: "reference", className: "route-reference", weight: 3, interactive: false }).addTo(this.groups.reference);
+    }
+  }
+
+  label(lonLat, text, tone) {
+    L.marker(this.latLng(lonLat), {
+      icon: L.divIcon({ className: "mk", html: `<span class="mk-label${tone ? ` mk-label--${tone}` : ""}">${esc(text)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }),
+      pane: "labels",
+      interactive: false,
+      keyboard: false,
+    }).addTo(this.groups.labels);
+  }
+
+  pulse(marker) {
+    const node = marker.getElement();
+    if (!node) return;
+    const inner = node.firstElementChild;
+    inner.classList.remove("is-pulse");
+    void inner.offsetWidth;
+    inner.classList.add("is-pulse");
+  }
+
+  follow(latLng) {
+    if (!this.toggles.follow || this.playing || !this.controlSet.includes("follow")) return;
+    if (this.map.getBounds().pad(-0.08).contains(latLng)) return;
+    this.buildings.suspend();
+    this.map.panTo(latLng, { animate: true, duration: 0.3 });
+  }
+
+  drawCurrent() {
+    const current = this.scene.current;
+    if (!current) return;
+    const marker = this.jobMarkers.get(current.jobId);
+    const job = this.scene.jobs[current.jobId];
+    if (!marker || !job) return;
+    const node = marker.getElement();
+    if (node) node.firstElementChild.classList.add("is-current");
+    marker.setZIndexOffset(400);
+    this.label(job.location, current.fitted ? `job ${current.jobId} to vehicle ${current.vehicleId}` : `job ${current.jobId} does not fit vehicle ${current.vehicleId}`, current.fitted ? null : "unfit");
+    if (current.track) {
+      const track = this.byVehicle.get(current.vehicleId);
+      if (track && track.line) track.line.setStyle({ weight: 5 });
+    }
+    if (current.animate) {
+      this.pulse(marker);
+      this.follow(marker.getLatLng());
+    }
+  }
+
+  applyIsolation() {
+    for (const [id, track] of this.byVehicle) {
+      const dim = this.isolated !== null && id !== this.isolated;
+      for (const line of track.lines) {
+        const node = line.getElement();
+        if (node) node.classList.toggle("is-dim", dim);
+      }
+      for (const marker of [...track.markers, ...track.chevrons]) {
+        const node = marker.getElement();
+        if (node) node.classList.toggle("is-dim", dim);
+      }
+    }
   }
 
   drawChevrons() {
@@ -349,77 +373,9 @@ export class MapView {
     this.applyIsolation();
   }
 
-  drawReference() {
-    this.groups.reference.clearLayers();
-    if (!this.scene || !this.scene.reference || !this.toggles.reference || !this.available.reference) return;
-    for (const route of this.scene.reference) {
-      const path = Polyline.path(route);
-      if (path.length > 1) L.polyline(path, { pane: "reference", className: "route-reference", weight: 3, interactive: false }).addTo(this.groups.reference);
-    }
-  }
-
-  label(lonLat, text, tone) {
-    L.marker(this.latLng(lonLat), {
-      icon: L.divIcon({ className: "mk", html: `<span class="mk-label${tone ? ` mk-label--${tone}` : ""}">${esc(text)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }),
-      pane: "labels",
-      interactive: false,
-      keyboard: false,
-    }).addTo(this.groups.labels);
-  }
-
-  drawCurrent() {
-    const current = this.scene.current;
-    if (!current) return;
-    const marker = this.jobMarkers.get(current.jobId);
-    const job = this.scene.jobs[current.jobId];
-    if (!marker || !job) return;
-    const node = marker.getElement();
-    if (node) node.firstElementChild.classList.add("is-current");
-    marker.setZIndexOffset(400);
-    this.label(job.location, current.fitted ? `job ${current.jobId} to vehicle ${current.vehicleId}` : `job ${current.jobId} does not fit vehicle ${current.vehicleId}`, current.fitted ? null : "unfit");
-    if (current.track) {
-      const track = this.byVehicle.get(current.vehicleId);
-      if (track && track.line) track.line.setStyle({ weight: 5 });
-    }
-    if (current.animate) {
-      this.pulse(marker);
-      this.follow(marker.getLatLng());
-    }
-  }
-
-  pulse(marker) {
-    const node = marker.getElement();
-    if (!node) return;
-    const inner = node.firstElementChild;
-    inner.classList.remove("is-pulse");
-    void inner.offsetWidth;
-    inner.classList.add("is-pulse");
-  }
-
-  follow(latLng) {
-    if (!this.toggles.follow || this.playing || !this.controlSet.includes("follow")) return;
-    if (this.map.getBounds().pad(-0.08).contains(latLng)) return;
-    this.buildings.suspend();
-    this.map.panTo(latLng, { animate: true, duration: 0.3 });
-  }
-
   isolate(vehicleId) {
     this.isolated = vehicleId;
     this.applyIsolation();
-  }
-
-  applyIsolation() {
-    for (const [id, track] of this.byVehicle) {
-      const dim = this.isolated !== null && id !== this.isolated;
-      for (const line of track.lines) {
-        const node = line.getElement();
-        if (node) node.classList.toggle("is-dim", dim);
-      }
-      for (const marker of [...track.markers, ...track.chevrons]) {
-        const node = marker.getElement();
-        if (node) node.classList.toggle("is-dim", dim);
-      }
-    }
   }
 
   highlight(target) {
@@ -460,6 +416,50 @@ export class MapView {
     const right = 64 + (this.legendOpen && size.x > 900 ? this.legendNode.offsetWidth + 8 : 0);
     this.map.fitBounds(bounds, { paddingTopLeft: [40, 56], paddingBottomRight: [right, this.cover ? this.cover + 12 : 40], maxZoom: 16, animate: Boolean(animate) });
     this.fitted = true;
+  }
+
+  control(name) {
+    if (!this.controlSet.includes(name)) return;
+    if (name === "legend") {
+      this.toggleLegend();
+      return;
+    }
+    if (name === "fit") this.fit(true);
+    else if (name === "buildings") this.buildings.toggle();
+    else {
+      if (name === "reference" && !this.available.reference) return;
+      this.toggles[name] = !this.toggles[name];
+      Store.write(`map.${name}`, this.toggles[name]);
+      if (name === "reference") this.drawReference();
+      this.onToggle(name, this.toggles[name]);
+    }
+    this.renderControls();
+  }
+
+  onControl(event) {
+    const button = event.target.closest("button[data-control]");
+    if (!button || button.getAttribute("aria-disabled") === "true") return;
+    this.control(button.dataset.control);
+  }
+
+  setScene(scene) {
+    this.scene = scene;
+    for (const group of Object.values(this.groups)) group.clearLayers();
+    this.byVehicle.clear();
+    this.jobMarkers.clear();
+    this.vehicleMarkers.clear();
+    tooltip.hide();
+    if (!scene) return;
+
+    this.drawRoutes();
+    this.drawJobs();
+    this.drawVehicles();
+    this.drawDepot();
+    this.drawChevrons();
+    this.drawReference();
+    this.drawCurrent();
+    this.applyIsolation();
+    if (!this.fitted) this.fit(false);
   }
 
   setCover(bottom) {

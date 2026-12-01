@@ -47,13 +47,9 @@ export class AgentPicker {
       </span>`;
   }
 
-  render() {
-    this.container.innerHTML = "";
-    this.container.appendChild(el(`
-      <div class="picker">
-        <span class="chips" role="group" aria-label="Agents">${Agents.NAMES.map((name) => this.chip(name)).join("")}</span>
-        ${this.noModel ? `<span class="picker__none">No loadable checkpoint. <a href="#/launch/train">Launch training</a></span>` : this.modelControls()}
-      </div>`));
+  persist() {
+    Store.write(this.storeKey, this.state);
+    this.container.dispatchEvent(new Event("picker-change", { bubbles: true }));
   }
 
   onClick(event) {
@@ -80,11 +76,6 @@ export class AgentPicker {
     this.persist();
   }
 
-  persist() {
-    Store.write(this.storeKey, this.state);
-    this.container.dispatchEvent(new Event("picker-change", { bubbles: true }));
-  }
-
   agents() {
     const out = [];
     for (const name of Agents.NAMES) {
@@ -96,5 +87,14 @@ export class AgentPicker {
       }
     }
     return out;
+  }
+
+  render() {
+    this.container.innerHTML = "";
+    this.container.appendChild(el(`
+      <div class="picker">
+        <span class="chips" role="group" aria-label="Agents">${Agents.NAMES.map((name) => this.chip(name)).join("")}</span>
+        ${this.noModel ? `<span class="picker__none">No loadable checkpoint. <a href="#/launch/train">Launch training</a></span>` : this.modelControls()}
+      </div>`));
   }
 }

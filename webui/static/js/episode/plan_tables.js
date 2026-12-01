@@ -27,13 +27,13 @@ export class RouteTable {
     });
   }
 
+  setIsolated(vehicleId) {
+    this.table.setSelected(vehicleId);
+  }
+
   render(vehicles, routes, shiftSeconds, isolated) {
     this.table.setRows(PlanStats.vehicleRows(vehicles, routes, shiftSeconds));
     this.table.setSelected(isolated);
-  }
-
-  setIsolated(vehicleId) {
-    this.table.setSelected(vehicleId);
   }
 }
 

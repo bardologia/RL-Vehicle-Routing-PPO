@@ -38,6 +38,19 @@ export class StreamKey {
 export class StreamHub {
   static RETRY_MS = 3000;
 
+  constructor() {
+    this.channel = StreamHub.channelId();
+    this.source = null;
+    this.open = false;
+    this.boot = null;
+    this.keys = new Map();
+    this.retry = null;
+  }
+
+  get connected() {
+    return this.open;
+  }
+
   static instance() {
     if (!StreamHub.page) StreamHub.page = new StreamHub();
     return StreamHub.page;
@@ -52,30 +65,72 @@ export class StreamHub {
     return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   }
 
-  constructor() {
-    this.channel = StreamHub.channelId();
+  static parseFrame(raw) {
+    try {
+      return JSON.parse(raw);
+    } catch (error) {
+      if (error instanceof SyntaxError) return null;
+      throw error;
+    }
+  }
+
+  _announced(key, res) {
+    if (res.ok || res.stale || this.keys.get(StreamHub.keyOf(key.jobId, key.unit)) !== key) return;
+    key.deliver({ type: "unavailable", error: res.error || "subscription refused" });
+  }
+
+  _announce(key) {
+    api.post(`/api/stream/${this.channel}/subscribe`, { job_id: key.jobId, unit: key.unit, after: key.lastId }).then(
+      (res) => this._announced(key, res),
+      (error) => this._announced(key, { ok: false, error: error.message, stale: error.status === 404 && /channel/.test(error.message) }),
+    );
+  }
+
+  _onHello(data) {
+    const restarted = this.boot !== null && this.boot !== data.boot;
+    this.boot = data.boot;
+    this.open = true;
+
+    this.keys.forEach((key) => {
+      if (restarted) key.lastId = -1;
+      this._announce(key);
+    });
+  }
+
+  _broadcast(data) {
+    this.keys.forEach((key) => key.deliver(data));
+  }
+
+  _onMessage(ev) {
+    const data = StreamHub.parseFrame(ev.data);
+    if (!data) return;
+
+    if (data.type === "hello") {
+      this._onHello(data);
+      return;
+    }
+    if (data.type === "truncated") {
+      this._broadcast(data);
+      return;
+    }
+
+    const key = this.keys.get(data.key);
+    if (!key) return;
+    if (data.id != null) key.lastId = data.id;
+    key.deliver(data);
+  }
+
+  _dropSource() {
+    if (!this.source) return;
+    this.source.close();
     this.source = null;
-    this.open = false;
-    this.boot = null;
-    this.keys = new Map();
+  }
+
+  _disconnect() {
+    clearTimeout(this.retry);
     this.retry = null;
-  }
-
-  get connected() {
-    return this.open;
-  }
-
-  subscribe(jobId, unit, handler) {
-    const sub = new StreamSubscription(this, jobId, unit, handler);
-    const fresh = !this.keys.has(sub.key);
-    if (fresh) this.keys.set(sub.key, new StreamKey(jobId, unit));
-
-    const key = this.keys.get(sub.key);
-    key.subs.add(sub);
-
-    if (!this.source) this._connect();
-    else if (this.open && fresh) this._announce(key);
-    return sub;
+    this.open = false;
+    this._dropSource();
   }
 
   unsubscribe(sub) {
@@ -100,61 +155,6 @@ export class StreamHub {
     this.source.onerror = () => this._onError();
   }
 
-  static parseFrame(raw) {
-    try {
-      return JSON.parse(raw);
-    } catch (error) {
-      if (error instanceof SyntaxError) return null;
-      throw error;
-    }
-  }
-
-  _onMessage(ev) {
-    const data = StreamHub.parseFrame(ev.data);
-    if (!data) return;
-
-    if (data.type === "hello") {
-      this._onHello(data);
-      return;
-    }
-    if (data.type === "truncated") {
-      this._broadcast(data);
-      return;
-    }
-
-    const key = this.keys.get(data.key);
-    if (!key) return;
-    if (data.id != null) key.lastId = data.id;
-    key.deliver(data);
-  }
-
-  _onHello(data) {
-    const restarted = this.boot !== null && this.boot !== data.boot;
-    this.boot = data.boot;
-    this.open = true;
-
-    this.keys.forEach((key) => {
-      if (restarted) key.lastId = -1;
-      this._announce(key);
-    });
-  }
-
-  _announce(key) {
-    api.post(`/api/stream/${this.channel}/subscribe`, { job_id: key.jobId, unit: key.unit, after: key.lastId }).then(
-      (res) => this._announced(key, res),
-      (error) => this._announced(key, { ok: false, error: error.message, stale: error.status === 404 && /channel/.test(error.message) }),
-    );
-  }
-
-  _announced(key, res) {
-    if (res.ok || res.stale || this.keys.get(StreamHub.keyOf(key.jobId, key.unit)) !== key) return;
-    key.deliver({ type: "unavailable", error: res.error || "subscription refused" });
-  }
-
-  _broadcast(data) {
-    this.keys.forEach((key) => key.deliver(data));
-  }
-
   _onError() {
     const closed = this.source !== null && this.source.readyState === EventSource.CLOSED;
 
@@ -173,16 +173,16 @@ export class StreamHub {
     }
   }
 
-  _disconnect() {
-    clearTimeout(this.retry);
-    this.retry = null;
-    this.open = false;
-    this._dropSource();
-  }
+  subscribe(jobId, unit, handler) {
+    const sub = new StreamSubscription(this, jobId, unit, handler);
+    const fresh = !this.keys.has(sub.key);
+    if (fresh) this.keys.set(sub.key, new StreamKey(jobId, unit));
 
-  _dropSource() {
-    if (!this.source) return;
-    this.source.close();
-    this.source = null;
+    const key = this.keys.get(sub.key);
+    key.subs.add(sub);
+
+    if (!this.source) this._connect();
+    else if (this.open && fresh) this._announce(key);
+    return sub;
   }
 }

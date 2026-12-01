@@ -95,32 +95,9 @@ export class BuildingsLayer {
     return `${x >> shift}/${y >> shift}`;
   }
 
-  toggle() {
-    this.enabled = !this.enabled;
-    Store.write("buildings", this.enabled);
-    this.failed.clear();
-    this.sync();
-  }
-
-  suspend() {
-    if (!this.attached) return;
-    this.suspended = true;
-    this.detach();
-  }
-
   restyle() {
     const suffix = this.near ? "-near" : "";
     if (this.layer) this.layer.style({ wallColor: cssVar(`--bld-wall${suffix}`), roofColor: cssVar(`--bld-roof${suffix}`), shadows: false });
-  }
-
-  attach() {
-    if (!this.layer) this.layer = new OSMBuildings();
-    this.layer.addTo(this.map);
-    this.restyle();
-    this.attached = true;
-    this.flushed = null;
-    this.abort = new AbortController();
-    this.request();
   }
 
   detach() {
@@ -132,6 +109,12 @@ export class BuildingsLayer {
     this.abort = null;
     clearTimeout(this.flushTimer);
     clearTimeout(this.retryTimer);
+  }
+
+  suspend() {
+    if (!this.attached) return;
+    this.suspended = true;
+    this.detach();
   }
 
   visibleTiles() {
@@ -147,6 +130,51 @@ export class BuildingsLayer {
     return out;
   }
 
+  next() {
+    const at = this.queue.findIndex((key) => this.cachedBlocks.has(BuildingsLayer.block(key)) || !this.probing.has(BuildingsLayer.block(key)));
+    return at >= 0 ? this.queue.splice(at, 1)[0] : null;
+  }
+
+  notify() {
+    const shown = `${this.label}|${this.detail}`;
+    if (shown === this.shown) return;
+    this.shown = shown;
+    this.onState(this);
+  }
+
+  flush() {
+    if (!this.attached) return;
+    const loaded = this.wanted.filter((key) => this.tiles.has(key));
+    const signature = loaded.join(" ");
+    if (signature === this.flushed) return;
+    this.flushed = signature;
+    const features = [];
+    for (const key of loaded) features.push(...this.tiles.get(key));
+    this.layer.set({ type: "FeatureCollection", features });
+  }
+
+  scheduleFlush() {
+    clearTimeout(this.flushTimer);
+    this.flushTimer = setTimeout(() => this.flush(), BUILDINGS_CONFIG.flushDebounceMs);
+  }
+
+  toggle() {
+    this.enabled = !this.enabled;
+    Store.write("buildings", this.enabled);
+    this.failed.clear();
+    this.sync();
+  }
+
+  attach() {
+    if (!this.layer) this.layer = new OSMBuildings();
+    this.layer.addTo(this.map);
+    this.restyle();
+    this.attached = true;
+    this.flushed = null;
+    this.abort = new AbortController();
+    this.request();
+  }
+
   request() {
     if (!this.attached) return;
     this.wanted = this.visibleTiles();
@@ -156,9 +184,16 @@ export class BuildingsLayer {
     this.notify();
   }
 
-  next() {
-    const at = this.queue.findIndex((key) => this.cachedBlocks.has(BuildingsLayer.block(key)) || !this.probing.has(BuildingsLayer.block(key)));
-    return at >= 0 ? this.queue.splice(at, 1)[0] : null;
+  sync() {
+    const wanted = this.enabled && !this.suspended && this.map.getZoom() >= BuildingsLayer.MIN_ZOOM;
+    if (wanted && !this.attached) this.attach();
+    else if (!wanted && this.attached) this.detach();
+    else if (wanted) {
+      this.restyle();
+      this.request();
+    }
+    this.shown = `${this.label}|${this.detail}`;
+    this.onState(this);
   }
 
   pump() {
@@ -195,40 +230,5 @@ export class BuildingsLayer {
     this.active -= 1;
     this.pump();
     this.notify();
-  }
-
-  notify() {
-    const shown = `${this.label}|${this.detail}`;
-    if (shown === this.shown) return;
-    this.shown = shown;
-    this.onState(this);
-  }
-
-  scheduleFlush() {
-    clearTimeout(this.flushTimer);
-    this.flushTimer = setTimeout(() => this.flush(), BUILDINGS_CONFIG.flushDebounceMs);
-  }
-
-  flush() {
-    if (!this.attached) return;
-    const loaded = this.wanted.filter((key) => this.tiles.has(key));
-    const signature = loaded.join(" ");
-    if (signature === this.flushed) return;
-    this.flushed = signature;
-    const features = [];
-    for (const key of loaded) features.push(...this.tiles.get(key));
-    this.layer.set({ type: "FeatureCollection", features });
-  }
-
-  sync() {
-    const wanted = this.enabled && !this.suspended && this.map.getZoom() >= BuildingsLayer.MIN_ZOOM;
-    if (wanted && !this.attached) this.attach();
-    else if (!wanted && this.attached) this.detach();
-    else if (wanted) {
-      this.restyle();
-      this.request();
-    }
-    this.shown = `${this.label}|${this.detail}`;
-    this.onState(this);
   }
 }

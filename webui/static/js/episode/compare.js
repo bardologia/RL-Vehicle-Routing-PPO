@@ -46,6 +46,15 @@ export class Compare {
     });
   }
 
+  static note(lanes) {
+    const ready = lanes.filter((lane) => lane.trace);
+    return ready.length ? `${ready.length} of ${lanes.length} lanes, return in pts` : "";
+  }
+
+  static info() {
+    return `<p>Every lane plays the same scenario: the same depot, vehicles and jobs, presented in the same order. The return is minus the route hours, minus the penalty for every job that did not fit.</p><p>Vehicle per job: the vehicle each agent put each job on. An outlined cell differs from the VROOM joint plan; un marks a job that did not fit.</p>`;
+  }
+
   render(lanes, selectedKey) {
     const ready = lanes.filter((lane) => lane.trace);
     this.emptyNode.hidden = ready.length > 0;
@@ -59,14 +68,5 @@ export class Compare {
     this.table.setSelected(selectedKey);
     this.matrixNode.innerHTML = this.matrix ? AssignmentMatrix.html(rows, ready[0].trace.jobs, (key) => `<span class="amx__agent">${Agents.chip(key)}</span>`) : "";
     for (const row of this.matrixNode.querySelectorAll("tr[data-lane]")) row.classList.toggle("is-current", row.dataset.lane === selectedKey);
-  }
-
-  static note(lanes) {
-    const ready = lanes.filter((lane) => lane.trace);
-    return ready.length ? `${ready.length} of ${lanes.length} lanes, return in pts` : "";
-  }
-
-  static info() {
-    return `<p>Every lane plays the same scenario: the same depot, vehicles and jobs, presented in the same order. The return is minus the route hours, minus the penalty for every job that did not fit.</p><p>Vehicle per job: the vehicle each agent put each job on. An outlined cell differs from the VROOM joint plan; un marks a job that did not fit.</p>`;
   }
 }
