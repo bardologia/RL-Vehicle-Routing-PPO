@@ -1,12 +1,3 @@
-"""Tests for the resolution of the routing configuration into launch form leaves.
-
-The bootstrap runs under a real interpreter and lists every init field of the
-shared Config with the value rendered the way ConfigCli parses it back, the
-form type and editability of its annotation, and its section; results are
-cached against the configuration signature and a failing bootstrap is
-reported with the tail of its stderr.
-"""
-
 from __future__ import annotations
 
 import sys
@@ -23,19 +14,16 @@ from script_config_resolver import ScriptConfigResolver
 
 @pytest.fixture(scope="module")
 def resolved():
-    """Returns one resolution of the train entry under the running interpreter."""
     result = ScriptConfigResolver(ProjectPaths()).resolve("train", sys.executable)
     assert result["ok"], result.get("error")
     return result
 
 
-def _leaf(resolved: dict, path: str) -> dict:
-    """Returns the resolved leaf of one dotted path."""
+def _leaf(resolved, path):
     return next(leaf for leaf in resolved["leaves"] if leaf["path"] == path)
 
 
 def test_every_init_field_of_the_config_is_a_leaf(resolved):
-    """The leaves are exactly the init fields of every configuration section."""
     config   = Config()
     expected = {f"{section.name}.{spec.name}" for section in fields(config) for spec in fields(getattr(config, section.name)) if spec.init}
 
@@ -44,7 +32,6 @@ def test_every_init_field_of_the_config_is_a_leaf(resolved):
 
 
 def test_values_render_in_the_form_config_cli_parses(resolved):
-    """Tuples render comma-separated, booleans as True or False and an unset optional as empty, each round-tripping through ConfigCli."""
     assert _leaf(resolved, "env.center")["value"] == "-46.63, -23.55"
     assert _leaf(resolved, "evaluation.greedy")["value"] == "True"
     assert _leaf(resolved, "io.run_name")["value"] == ""
@@ -56,7 +43,6 @@ def test_values_render_in_the_form_config_cli_parses(resolved):
 
 
 def test_types_and_editability_follow_the_annotations(resolved):
-    """Scalars and tuples are editable with their form type and carry their section and dataclass."""
     assert (_leaf(resolved, "training.num_updates")["type"], _leaf(resolved, "training.num_updates")["editable"]) == ("int", True)
     assert (_leaf(resolved, "lr.lr_min")["type"], _leaf(resolved, "lr.lr_min")["editable"]) == ("float", True)
     assert (_leaf(resolved, "io.run_name")["type"], _leaf(resolved, "io.run_name")["nullable"]) == ("str", True)
@@ -67,7 +53,6 @@ def test_types_and_editability_follow_the_annotations(resolved):
 
 
 def test_a_second_resolution_is_served_from_the_cache(monkeypatch):
-    """An unchanged configuration is resolved once; later calls never start the bootstrap."""
     resolver = ScriptConfigResolver(ProjectPaths())
     first    = resolver.resolve("infer", sys.executable)
 
@@ -77,7 +62,6 @@ def test_a_second_resolution_is_served_from_the_cache(monkeypatch):
 
 
 def test_a_failing_interpreter_is_reported_with_its_stderr(tmp_path):
-    """An interpreter that cannot import the configuration yields a failed result naming it."""
     broken = tmp_path / "python"
     broken.write_text("#!/bin/sh\necho 'ModuleNotFoundError: no configuration here' >&2\nexit 1\n")
     broken.chmod(0o755)
@@ -89,7 +73,6 @@ def test_a_failing_interpreter_is_reported_with_its_stderr(tmp_path):
 
 
 def test_the_renderer_classifies_optional_and_tuple_annotations():
-    """The renderer reads through Optional, names tuples and refuses unsupported containers."""
     annotations = {spec.name: spec.type for spec in fields(Config().io)}
 
     assert ConfigValueRenderer.kind(annotations["run_name"]) == "str"

@@ -1,23 +1,18 @@
 import json
 import random
-import sys
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib    import Path
 
 import numpy as np
 import polyline
 import pytest
 import torch
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
-
-from configuration         import Config, ServiceConfig
-from core.shared           import Job, Route, Scenario, Stop, Vehicle
-from core.shared.services  import VroomClient
-from model.policy_model    import Decision
-from tools.auxiliary       import haversine_distance
+from configuration        import Config, ServiceConfig
+from core.shared          import AssignmentEnvironment, Job, Route, Scenario, Stop, Vehicle
+from core.shared.services import VroomClient
+from model.policy_model   import Decision
+from tools.auxiliary      import haversine_distance
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -26,14 +21,6 @@ FAKE_DEPOT = (-46.63, -23.55)
 
 
 class FakeVroom(VroomClient):
-    """VroomClient whose HTTP call is replaced by a deterministic VROOM stand-in that answers the same JSON contract.
-
-    Travel time is the haversine distance at 40 km/h. A vehicle visits its pickups in request order, returns to the depot to deliver whenever it is full and at the end, then drives to its end. Shipments are placed one at a time, in request order, on the vehicle whose route grows least while still ending inside its time window (lowest vehicle id on ties); a shipment no vehicle can take comes back unassigned with its pickup and its delivery, as VROOM reports it.
-
-    Attributes:
-        posts : Every request body that reached the stand-in, in order.
-    """
-
     def __init__(self):
         super().__init__(ServiceConfig())
         self.posts = []
@@ -170,8 +157,6 @@ class RecordingTracker:
 
 
 class ScriptedPolicy:
-    """Stand-in for Policy that picks the scripted vehicles in order, repeating the last one, with uniform probabilities."""
-
     def __init__(self, vehicles):
         self.vehicles = list(vehicles)
         self.calls    = 0
@@ -190,7 +175,8 @@ class ScriptedPolicy:
 
 
 def load_fixture(name):
-    return json.load(open(FIXTURES / f"{name}.json"))
+    with open(FIXTURES / f"{name}.json", encoding="utf-8") as handle:
+        return json.load(handle)
 
 
 def make_jobs(count, service=300):
@@ -236,5 +222,4 @@ def fake_vroom(monkeypatch):
 
 @pytest.fixture
 def environment(cpu_config, fake_vroom):
-    from core.shared import AssignmentEnvironment
     return AssignmentEnvironment(cpu_config, vroom=fake_vroom)

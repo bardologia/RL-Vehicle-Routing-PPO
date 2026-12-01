@@ -1,9 +1,8 @@
 from dataclasses import dataclass, field
-from typing      import Dict
 
 import pytest
 
-from configuration import Config
+from configuration     import Config
 from configuration.cli import ConfigCli
 
 
@@ -83,7 +82,7 @@ def test_cli_rejects_bad_bool():
 
 @dataclass
 class TableSection:
-    table : Dict[str, int] = field(default_factory=dict)
+    table : dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
