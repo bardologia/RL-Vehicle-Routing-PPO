@@ -5,7 +5,7 @@ import torch
 from torch_geometric.data import Batch
 
 from configuration.model import ModelConfig
-from core.shared import AssignmentEnvironment, GraphBuilder, RoutingState
+from core.shared import GraphBuilder, RoutingState, TaskSpec
 from model.policy_model import Decision, Policy, PolicyCheckpoint
 from tests.conftest import make_scenario
 
@@ -103,7 +103,7 @@ def test_checkpoint_carries_the_task_marker_and_restores_the_policy(policy, cpu_
     path                                   = PolicyCheckpoint().save(widened, cpu_config.model, "policy.pt", str(tmp_path), training_state={"update_index": 3})
 
     stored = torch.load(path, weights_only=False)
-    assert stored["training_state"]["task"] == AssignmentEnvironment.TASK == "assignment-v1"
+    assert stored["training_state"]["task"] == TaskSpec().task == "assignment-v1"
     assert stored["training_state"]["update_index"] == 3
     assert "optimizer_state_dict" not in stored
 
