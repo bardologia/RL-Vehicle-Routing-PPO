@@ -6,12 +6,17 @@ import { el, esc, fmtAge, fmtFixed, fmtSigned, NONE, plural } from "../format.js
 import { AgentTable } from "../diagnose/agent_table.js";
 import { kpiRow } from "../ui/kpi.js";
 import { PageHead } from "../ui/page_head.js";
-import { infoText, panelHead } from "../ui/panel.js";
+import { focusTarget, infoText, panelHead } from "../ui/panel.js";
 import { Popover } from "../ui/popover.js";
 import { errorBlock, failView, skeleton, statusTone } from "../ui/status.js";
 import { FigureStates } from "../ui/figure_states.js";
 
 const DOCKER = 'sg docker -c "docker compose up -d"';
+
+const OVERVIEW_TIMING = Object.freeze({
+  activityPollMs:   15000,
+  resizeDebounceMs: 150,
+});
 
 export class OverviewView {
   static ACTIVITY = 3;
@@ -73,7 +78,7 @@ export class OverviewView {
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (this.app.active === "overview" && this.report) this.drawBoard();
-      }, 150);
+      }, OVERVIEW_TIMING.resizeDebounceMs);
     });
   }
 
@@ -85,10 +90,7 @@ export class OverviewView {
     const tile = event.target.closest(".kpi[data-kpi=findings]");
     if (!tile) return;
     event.preventDefault();
-    const panel = this.root.querySelector("[data-region=findings]");
-    panel.scrollIntoView({ block: "start", behavior: "auto" });
-    panel.classList.add("is-target");
-    setTimeout(() => panel.classList.remove("is-target"), 2400);
+    focusTarget(this.root.querySelector("[data-region=findings]"));
   }
 
   pickSlot(slot) {
@@ -107,7 +109,7 @@ export class OverviewView {
 
   enter() {
     this.load();
-    if (!this.timer) this.timer = setInterval(() => this.loadActivity(), 15000);
+    if (!this.timer) this.timer = setInterval(() => this.loadActivity(), OVERVIEW_TIMING.activityPollMs);
   }
 
   leave() {

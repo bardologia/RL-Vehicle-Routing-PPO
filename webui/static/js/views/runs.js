@@ -17,11 +17,15 @@ import { Segmented, Tabs } from "../ui/tabs.js";
 
 const SECTIONS = [
   { value: "summary", label: "Summary" },
-  { value: "health", label: "Training health" },
-  { value: "curves", label: "Curves" },
-  { value: "logs", label: "Logs" },
-  { value: "files", label: "Files" },
+  { value: "health",  label: "Training health" },
+  { value: "curves",  label: "Curves" },
+  { value: "logs",    label: "Logs" },
+  { value: "files",   label: "Files" },
 ];
+
+const RUNS_TIMING = Object.freeze({
+  followPollMs: 3000,
+});
 
 const SECTION_FIGURES = { summary: "checkpoint", health: "training", curves: "training", logs: "terminal", files: "cabinet" };
 const STYLES = ["solid", "dashed", "dotted"];
@@ -642,7 +646,7 @@ export class RunsView {
       if (run !== this.run || this.section !== "logs") return;
       this.detail = detail;
       this.fillLog(false);
-    }, 3000);
+    }, RUNS_TIMING.followPollMs);
   }
 
   renderFiles() {

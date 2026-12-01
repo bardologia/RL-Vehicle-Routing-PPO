@@ -1,12 +1,22 @@
 import { cssVar, Store } from "../format.js";
 
+const BUILDINGS_CONFIG = Object.freeze({
+  minZoom:         15,
+  tileZoom:        16,
+  blockZoom:       14,
+  nearZoom:        17,
+  concurrency:     4,
+  retryMs:         60000,
+  flushDebounceMs: 120,
+});
+
 export class BuildingsLayer {
-  static MIN_ZOOM = 15;
-  static TILE_ZOOM = 16;
-  static BLOCK_ZOOM = 14;
-  static NEAR_ZOOM = 17;
-  static CONCURRENCY = 4;
-  static RETRY_MS = 60000;
+  static MIN_ZOOM    = BUILDINGS_CONFIG.minZoom;
+  static TILE_ZOOM   = BUILDINGS_CONFIG.tileZoom;
+  static BLOCK_ZOOM  = BUILDINGS_CONFIG.blockZoom;
+  static NEAR_ZOOM   = BUILDINGS_CONFIG.nearZoom;
+  static CONCURRENCY = BUILDINGS_CONFIG.concurrency;
+  static RETRY_MS    = BUILDINGS_CONFIG.retryMs;
 
   constructor(map, onState) {
     this.map = map;
@@ -196,7 +206,7 @@ export class BuildingsLayer {
 
   scheduleFlush() {
     clearTimeout(this.flushTimer);
-    this.flushTimer = setTimeout(() => this.flush(), 120);
+    this.flushTimer = setTimeout(() => this.flush(), BUILDINGS_CONFIG.flushDebounceMs);
   }
 
   flush() {

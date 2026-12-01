@@ -8,7 +8,7 @@ import { el, esc, fmtFixed, fmtInt, fmtSigned, isNum, NONE, plural } from "../fo
 import { ColumnChart, IntervalPlot, Scatter } from "../ui/charts.js";
 import { kpiRow } from "../ui/kpi.js";
 import { PageHead } from "../ui/page_head.js";
-import { infoText, panelHead } from "../ui/panel.js";
+import { focusTarget, infoText, panelHead } from "../ui/panel.js";
 import { emptyBlock, failView, skeleton } from "../ui/status.js";
 import { FigureStates } from "../ui/figure_states.js";
 import { DataTable } from "../ui/table.js";
@@ -315,10 +315,6 @@ export class DiagnoseView {
   }
 
   focusPanel(key) {
-    const panel = this.content.querySelector(`[data-panel="${CSS.escape(key)}"]`);
-    if (!panel) return;
-    panel.scrollIntoView({ block: "start", behavior: "auto" });
-    panel.classList.add("is-target");
-    setTimeout(() => panel.classList.remove("is-target"), 2400);
+    focusTarget(this.content.querySelector(`[data-panel="${CSS.escape(key)}"]`));
   }
 }

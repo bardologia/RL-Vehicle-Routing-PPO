@@ -177,50 +177,68 @@ export class TerminalGauge {
   }
 }
 
+const TERMINAL_CONFIG = Object.freeze({
+  cols:                 120,
+  rows:                 24,
+  scrollback:           10000,
+  fontFamily:           '"JetBrains Mono", "JetBrains Mono Log", ui-monospace, monospace',
+  fontSize:             12,
+  fontWeight:           600,
+  fontWeightBold:       800,
+  lineHeight:           1.25,
+  minimumContrastRatio: 7,
+  transparent:          "rgba(0, 0, 0, 0)",
+  selectionBackground:  "rgba(163, 192, 255, 0.28)",
+  brightGreen:          "#bbf7d0",
+  brightYellow:         "#fef08a",
+  brightMagenta:        "#f5d0fe",
+  brightCyan:           "#a5f3fc",
+});
+
 export class ConsoleTile {
   static LIVE_STATUSES = new Set(["pending", "running", "queued", "scheduled"]);
-  static CURVES = new Set(["train"]);
-  static MAX_COLS = 120;
-  static FONT_STEP = 0.25;
+  static CURVES        = new Set(["train"]);
+  static MAX_COLS      = TERMINAL_CONFIG.cols;
+  static FONT_STEP     = 0.25;
 
   static terminalOptions() {
     const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     return {
-      cols: 120,
-      rows: 24,
-      convertEol: true,
-      disableStdin: true,
-      cursorBlink: false,
-      cursorInactiveStyle: "none",
-      scrollback: 10000,
-      allowTransparency: true,
-      fontFamily: '"JetBrains Mono", "JetBrains Mono Log", ui-monospace, monospace',
-      fontSize: 12,
-      fontWeight: 600,
-      fontWeightBold: 800,
-      lineHeight: 1.25,
-      minimumContrastRatio: 7,
+      cols:                 TERMINAL_CONFIG.cols,
+      rows:                 TERMINAL_CONFIG.rows,
+      convertEol:           true,
+      disableStdin:         true,
+      cursorBlink:          false,
+      cursorInactiveStyle:  "none",
+      scrollback:           TERMINAL_CONFIG.scrollback,
+      allowTransparency:    true,
+      fontFamily:           TERMINAL_CONFIG.fontFamily,
+      fontSize:             TERMINAL_CONFIG.fontSize,
+      fontWeight:           TERMINAL_CONFIG.fontWeight,
+      fontWeightBold:       TERMINAL_CONFIG.fontWeightBold,
+      lineHeight:           TERMINAL_CONFIG.lineHeight,
+      minimumContrastRatio: TERMINAL_CONFIG.minimumContrastRatio,
       theme: {
-        background: "rgba(0, 0, 0, 0)",
-        foreground: token("--ink-dim"),
-        cursor: "rgba(0, 0, 0, 0)",
-        selectionBackground: "rgba(163, 192, 255, 0.28)",
-        black: token("--ink-hint"),
-        red: token("--fail"),
-        green: token("--pass"),
-        yellow: token("--warn"),
-        blue: token("--accent"),
-        magenta: token("--lane-joint"),
-        cyan: token("--live"),
-        white: token("--ink-dim"),
-        brightBlack: token("--ink-faint"),
-        brightRed: token("--fail-ink"),
-        brightGreen: "#bbf7d0",
-        brightYellow: "#fef08a",
-        brightBlue: token("--accent-deep"),
-        brightMagenta: "#f5d0fe",
-        brightCyan: "#a5f3fc",
-        brightWhite: token("--ink"),
+        background:          TERMINAL_CONFIG.transparent,
+        foreground:          token("--ink-dim"),
+        cursor:              TERMINAL_CONFIG.transparent,
+        selectionBackground: TERMINAL_CONFIG.selectionBackground,
+        black:               token("--ink-hint"),
+        red:                 token("--fail"),
+        green:               token("--pass"),
+        yellow:              token("--warn"),
+        blue:                token("--accent"),
+        magenta:             token("--lane-joint"),
+        cyan:                token("--live"),
+        white:               token("--ink-dim"),
+        brightBlack:         token("--ink-faint"),
+        brightRed:           token("--fail-ink"),
+        brightGreen:         TERMINAL_CONFIG.brightGreen,
+        brightYellow:        TERMINAL_CONFIG.brightYellow,
+        brightBlue:          token("--accent-deep"),
+        brightMagenta:       TERMINAL_CONFIG.brightMagenta,
+        brightCyan:          TERMINAL_CONFIG.brightCyan,
+        brightWhite:         token("--ink"),
       },
     };
   }

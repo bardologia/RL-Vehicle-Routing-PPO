@@ -7,6 +7,10 @@ import { ConfigForm } from "./config_form.js";
 import { PythonLiteral } from "./python_literal.js";
 import { ConfigTemplates, RunConfigCopy } from "./rail.js";
 
+const SEQUENCE_TIMING = Object.freeze({
+  pollMs: 3000,
+});
+
 export class SequenceBoard {
   static STATUSES = ["idle", "pending", "held", "launching", "running", "done", "failed", "cancelled", "skipped", "bypassed"];
   static ACTIVE = ["launching", "running"];
@@ -542,7 +546,7 @@ export class SequencesPage extends ConfigForm {
 
   startPoll() {
     this.stopPoll();
-    this.pollTimer = setInterval(() => this.poll(), 3000);
+    this.pollTimer = setInterval(() => this.poll(), SEQUENCE_TIMING.pollMs);
   }
 
   stopPoll() {

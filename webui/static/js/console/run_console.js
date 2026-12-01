@@ -4,10 +4,17 @@ import { Orb } from "../fx/orb.js";
 import { statusChip } from "../ui/status.js";
 import { ConsoleTile, TerminalGauge } from "./console_tile.js";
 
+const RUN_CONSOLE_TIMING = Object.freeze({
+  listPollMs:    5000,
+  runsEveryMs:   15000,
+  stopRefreshMs: 1500,
+  fitDebounceMs: 120,
+});
+
 export class RunConsole {
-  static LIST_POLL_MS = 5000;
-  static RUNS_EVERY_MS = 15000;
-  static ORB_STATES = { running: "working", queued: "breathing", scheduled: "breathing", pending: "breathing" };
+  static LIST_POLL_MS  = RUN_CONSOLE_TIMING.listPollMs;
+  static RUNS_EVERY_MS = RUN_CONSOLE_TIMING.runsEveryMs;
+  static ORB_STATES    = { running: "working", queued: "breathing", scheduled: "breathing", pending: "breathing" };
 
   constructor(app, refs) {
     this.app = app;
@@ -126,7 +133,7 @@ export class RunConsole {
     } catch (error) {
       this.app.toast.show(error.message || "Could not stop", "error");
     }
-    setTimeout(() => this.refresh(), 1500);
+    setTimeout(() => this.refresh(), RUN_CONSOLE_TIMING.stopRefreshMs);
   }
 
   show() {
@@ -157,7 +164,7 @@ export class RunConsole {
   queueFit() {
     clearTimeout(this.fitTimer);
     cancelAnimationFrame(this.fitFrame);
-    this.fitTimer = setTimeout(() => this.fitInTurns([...this.tiles.keys()]), 120);
+    this.fitTimer = setTimeout(() => this.fitInTurns([...this.tiles.keys()]), RUN_CONSOLE_TIMING.fitDebounceMs);
   }
 
   fitInTurns(pending) {

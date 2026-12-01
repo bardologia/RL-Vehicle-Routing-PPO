@@ -28,7 +28,11 @@ const TABS = [
 ];
 
 const QUIET_VIEWS = ["episode", "lab"];
-const DOCKER = 'sg docker -c "docker compose up -d"';
+const DOCKER      = 'sg docker -c "docker compose up -d"';
+const APP_TIMING  = Object.freeze({
+  bootFadeMs: 300,
+  pollMs:     15000,
+});
 
 class App {
   constructor() {
@@ -128,7 +132,7 @@ class App {
     const boot = document.getElementById("boot");
     if (!boot) return;
     boot.classList.add("is-done");
-    setTimeout(() => boot.remove(), 300);
+    setTimeout(() => boot.remove(), APP_TIMING.bootFadeMs);
   }
 
   onHealth(listener) {
@@ -243,8 +247,8 @@ class App {
     this.router = new Router(TABS.map((tab) => tab.key), (route) => this.route(route));
     this.pollHealth();
     this.pollJobs();
-    setInterval(() => this.pollHealth(), 15000);
-    setInterval(() => this.pollJobs(), 15000);
+    setInterval(() => this.pollHealth(), APP_TIMING.pollMs);
+    setInterval(() => this.pollJobs(), APP_TIMING.pollMs);
     this.router.sync();
   }
 }

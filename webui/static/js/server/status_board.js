@@ -9,6 +9,14 @@ import { ActivityTimeline, HeatmapCalendar, SERIES, Spark, TimeStrip } from "./t
 
 const DOCKER = 'sg docker -c "docker compose up -d"';
 
+const BOARD_CONFIG = Object.freeze({
+  logLimit:             150,
+  logBottomThresholdPx: 40,
+  hourSeconds:          3600,
+  minuteSeconds:        60,
+  nukeFlashMs:          2400,
+});
+
 export class ByteFormat {
   static gb(bytes) {
     return (bytes / 1073741824).toFixed(1);
@@ -625,14 +633,14 @@ export class StatusBoard {
   async pollLog() {
     let lines;
     try {
-      lines = (await api.get("/api/server-log?limit=150")).lines;
+      lines = (await api.get(`/api/server-log?limit=${BOARD_CONFIG.logLimit}`)).lines;
     } catch (error) {
       return;
     }
     const box = this.node("log");
     if (!box) return;
     this.host.querySelector(".sb-card--log .panel__note").textContent = plural(lines.length, "recent line");
-    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < BOARD_CONFIG.logBottomThresholdPx;
     box.innerHTML = lines.length ? lines.map((line) => `<div class="sb-logline is-${esc(line.level.toLowerCase())}"><span class="sb-logline__time">${esc(line.time)}</span><span class="sb-logline__lvl">${esc(line.level)}</span><span class="sb-logline__msg">${esc(line.message)}</span></div>`).join("") : `<div class="sb-empty">The server has logged nothing yet.</div>`;
     if (atBottom) box.scrollTop = box.scrollHeight;
   }
@@ -653,7 +661,7 @@ export class StatusBoard {
   renderActivity() {
     const state = this.states.activity;
     if (!this.built || !state) return;
-    const blocks = state.bucket_s >= 3600 ? `${Math.round(state.bucket_s / 3600)} h blocks` : `${Math.round(state.bucket_s / 60)} min blocks`;
+    const blocks = state.bucket_s >= BOARD_CONFIG.hourSeconds ? `${Math.round(state.bucket_s / BOARD_CONFIG.hourSeconds)} h blocks` : `${Math.round(state.bucket_s / BOARD_CONFIG.minuteSeconds)} min blocks`;
     const note = this.host.querySelector(".sb-card--act .panel__note");
     note.textContent = blocks;
     note.title = `${plural(state.gpus.length, "device")}, ${blocks}`;
@@ -740,7 +748,7 @@ export class StatusBoard {
       this.app.toast.show(`Nuke failed: ${error.message}`, "error");
     } finally {
       button.disabled = false;
-      setTimeout(() => this.fireNuke(false), 2400);
+      setTimeout(() => this.fireNuke(false), BOARD_CONFIG.nukeFlashMs);
     }
   }
 
