@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import torch
 
-from core.inference import AgentRoster, EvaluationPipeline, EvaluationReport
+from core.inference import AgentNames, EvaluationPipeline, EvaluationReport
 from tools.logger import NullLogger
 
 
@@ -22,7 +22,7 @@ def test_pipeline_writes_the_report_of_every_agent(cpu_config, tmp_path, trained
     assert report["meta"]["task"] == "assignment-v1"
     assert (report["meta"]["episode_index"], report["meta"]["update_index"]) == (64, 1)
     assert report["meta"]["training_seeds"] == [42, 42 + 64]
-    assert list(report["agents"]) == list(AgentRoster.NAMES)
+    assert list(report["agents"]) == list(AgentNames().all)
     assert [row["seed"] for row in report["scenarios"]] == [1_000_000, 1_000_001, 1_000_002, 1_000_003]
     assert [finding["id"] for finding in report["findings"]] == ["model_vs_random", "model_vs_greedy", "unassigned", "sample_size", "critic", "confidence", "collapse"]
 
@@ -31,7 +31,7 @@ def test_every_return_is_minus_route_hours_minus_the_unassigned_penalty(cpu_conf
     report = evaluate(cpu_config, tmp_path)
 
     for row in report["scenarios"]:
-        for name in AgentRoster.NAMES:
+        for name in AgentNames().all:
             assert row["return"][name] == pytest.approx(-row["route_hours"][name] - 2.0 * row["unassigned"][name])
         assert row["gap_pct"]["vroom_joint"] == 0.0
         assert 4 <= row["jobs"] <= 8 and 2 <= row["vehicles"] <= 4
@@ -120,5 +120,5 @@ def test_a_checkpoint_without_the_task_marker_is_refused(cpu_config, tmp_path, t
 
 
 def test_returns_to_go_follow_the_discount():
-    assert EvaluationReport(AgentRoster.NAMES, 1.0)._returns_to_go([-1.0, -2.0, -3.0]).tolist() == [-6.0, -5.0, -3.0]
-    assert EvaluationReport(AgentRoster.NAMES, 0.5)._returns_to_go([-1.0, -2.0, -4.0]).tolist() == [-3.0, -4.0, -4.0]
+    assert EvaluationReport(AgentNames().all, 1.0)._returns_to_go([-1.0, -2.0, -3.0]).tolist() == [-6.0, -5.0, -3.0]
+    assert EvaluationReport(AgentNames().all, 0.5)._returns_to_go([-1.0, -2.0, -4.0]).tolist() == [-3.0, -4.0, -4.0]

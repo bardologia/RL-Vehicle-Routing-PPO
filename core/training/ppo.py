@@ -1,6 +1,7 @@
 """PPO for the single vehicle categorical of the assignment-v1 task: rollout memory, generalised advantage estimation and the clipped update."""
 
-from typing import Dict, List, Tuple
+from collections.abc import Mapping, Sequence
+from dataclasses     import dataclass
 
 import numpy as np
 import torch
@@ -8,8 +9,41 @@ import torch.nn as nn
 import torch.optim as optim
 from torch_geometric.data import Batch, HeteroData
 
+from configuration      import Config
 from model.policy_model import Policy
 from .schedulers        import EntropyScheduler, EpochEarlyStopping, LRScheduler
+
+
+@dataclass(frozen=True)
+class AdvantageSpec:
+    """Numerical threshold of generalised advantage estimation.
+
+    Attributes:
+        terminal_threshold : Cutoff above which a float done flag marks an episode boundary.
+    """
+
+    terminal_threshold : float = 0.5
+
+
+@dataclass(frozen=True)
+class PPONumericsSpec:
+    """Numerical stability and loss constants of the clipped PPO update.
+
+    Attributes:
+        adam_eps         : Adam epsilon preventing division by near-zero second moments.
+        advantage_eps    : Epsilon added to advantage standard deviation during normalisation.
+        variance_eps     : Minimum return variance below which explained variance is reported as zero.
+        min_options      : Floor on finite action count before taking log for entropy normalisation.
+        value_loss_scale : Factor applied to mean squared value error.
+        mean_stat_keys   : Diagnostic keys averaged across all minibatch steps of an update.
+    """
+
+    adam_eps         : float           = 1e-5
+    advantage_eps    : float           = 1e-8
+    variance_eps     : float           = 1e-12
+    min_options      : int             = 2
+    value_loss_scale : float           = 0.5
+    mean_stat_keys   : tuple[str, ...] = ("policy_loss", "value_loss", "entropy", "clip_fraction", "grad_norm")
 
 
 class RolloutMemory:
@@ -24,14 +58,14 @@ class RolloutMemory:
         dones     : Whether the decision was the last of its episode.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Start empty."""
-        self.graphs    : List[HeteroData] = []
-        self.actions   : List[int]        = []
-        self.log_probs : List[float]      = []
-        self.values    : List[float]      = []
-        self.rewards   : List[float]      = []
-        self.dones     : List[bool]       = []
+        self.graphs    : list[HeteroData] = []
+        self.actions   : list[int]        = []
+        self.log_probs : list[float]      = []
+        self.values    : list[float]      = []
+        self.rewards   : list[float]      = []
+        self.dones     : list[bool]       = []
 
     def __len__(self) -> int:
         """Return the number of stored decisions."""
@@ -57,14 +91,16 @@ class AdvantageEstimator:
     Attributes:
         gamma      : Discount factor.
         gae_lambda : GAE trade-off between TD errors and Monte Carlo returns.
+        spec       : AdvantageSpec holding the terminal-flag threshold.
     """
 
-    def __init__(self, gamma: float, gae_lambda: float):
+    def __init__(self, gamma: float, gae_lambda: float, spec: AdvantageSpec = AdvantageSpec()) -> None:
         """Keep the discount and the GAE lambda."""
         self.gamma      = float(gamma)
         self.gae_lambda = float(gae_lambda)
+        self.spec       = spec
 
-    def estimate(self, rewards: torch.Tensor, values: torch.Tensor, dones: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+    def estimate(self, rewards: torch.Tensor, values: torch.Tensor, dones: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Return the advantages and the value targets of every step.
 
         Args:
@@ -82,7 +118,7 @@ class AdvantageEstimator:
         following   = 0.0
 
         for t in reversed(range(len(reward_list))):
-            terminal      = done_list[t] > 0.5
+            terminal      = done_list[t] > self.spec.terminal_threshold
             next_value    = 0.0 if terminal else value_list[t + 1]
             next_gae      = 0.0 if terminal else following
             delta         = reward_list[t] + self.gamma * next_value - value_list[t]
@@ -99,6 +135,7 @@ class PPO:
     Attributes:
         policy            : Policy being optimised.
         config            : Config whose ppo, lr, entropy and training sections drive the update.
+        numerics          : PPONumericsSpec holding stability epsilons and loss scaling constants.
         optimizer         : Adam over three groups: vehicle_actor, critic and graph_embedding.
         lr_scheduler      : LRScheduler over the run's updates.
         entropy_scheduler : EntropyScheduler over the run's updates.
@@ -107,10 +144,11 @@ class PPO:
         entropy_coef      : Entropy coefficient of the running update.
     """
 
-    def __init__(self, policy: Policy, config):
+    def __init__(self, policy: Policy, config: Config, numerics: PPONumericsSpec = PPONumericsSpec()) -> None:
         """Build the optimizer, the schedules and the advantage estimator for `config.training.num_updates` updates."""
-        self.policy = policy
-        self.config = config
+        self.policy   = policy
+        self.config   = config
+        self.numerics = numerics
 
         rates        = config.lr
         num_updates  = config.training.num_updates
@@ -120,7 +158,7 @@ class PPO:
             {"params": list(policy.graph_embedding.parameters()), "lr": rates.lr_embedding,     "name": "graph_embedding"},
         ]
 
-        self.optimizer         = optim.Adam(param_groups, eps=1e-5)
+        self.optimizer         = optim.Adam(param_groups, eps=numerics.adam_eps)
         self.lr_scheduler      = LRScheduler(self.optimizer, warmup_steps=round(num_updates * rates.lr_warmup_fraction), total_steps=num_updates, lr_min=rates.lr_min)
         self.entropy_scheduler = EntropyScheduler(config.entropy.entropy_start, config.entropy.entropy_end, anneal_steps=round(num_updates * config.entropy.entropy_anneal_fraction))
         self.early_stopping    = EpochEarlyStopping(config.ppo.kl_divergence_threshold)
@@ -132,7 +170,7 @@ class PPO:
         self.entropy_coef = self.entropy_scheduler.coef(update_index)
         return self.lr_scheduler.apply(update_index)
 
-    def _prepare(self, memory: RolloutMemory) -> Dict[str, torch.Tensor]:
+    def _prepare(self, memory: RolloutMemory) -> dict[str, torch.Tensor]:
         """Return the memory as tensors on the policy device, with advantages, normalised advantages and returns."""
         device  = self.policy.device
         rewards = torch.tensor(memory.rewards, dtype=torch.float32, device=device)
@@ -140,7 +178,7 @@ class PPO:
         dones   = torch.tensor(memory.dones, dtype=torch.float32, device=device)
 
         advantages, returns = self.advantage.estimate(rewards, values, dones)
-        normalized          = (advantages - advantages.mean()) / (advantages.std(unbiased=False) + 1e-8)
+        normalized          = (advantages - advantages.mean()) / (advantages.std(unbiased=False) + self.numerics.advantage_eps)
 
         return {
             "actions"    : torch.tensor(memory.actions, dtype=torch.long, device=device),
@@ -150,15 +188,7 @@ class PPO:
             "advantages" : normalized,
         }
 
-    def _explained_variance(self, data: Dict[str, torch.Tensor]) -> float:
-        """Return 1 - Var(returns - values) / Var(returns) of the rollout critic, 0 when the returns do not vary."""
-        returns  = data["returns"]
-        variance = float(returns.var(unbiased=False))
-        if variance < 1e-12:
-            return 0.0
-        return 1.0 - float((returns - data["values"]).var(unbiased=False)) / variance
-
-    def _losses(self, memory: RolloutMemory, data: Dict[str, torch.Tensor], indices: np.ndarray) -> Tuple[torch.Tensor, Dict[str, float]]:
+    def _losses(self, memory: RolloutMemory, data: Mapping[str, torch.Tensor], indices: Sequence[int] | np.ndarray) -> tuple[torch.Tensor, dict[str, float]]:
         """Return the total loss of one minibatch and its diagnostics.
 
         Args:
@@ -174,7 +204,7 @@ class PPO:
 
         distribution = torch.distributions.Categorical(logits=logits.float())
         log_probs    = distribution.log_prob(data["actions"][positions])
-        options      = torch.isfinite(logits).sum(dim=-1).clamp(min=2).float()
+        options      = torch.isfinite(logits).sum(dim=-1).clamp(min=self.numerics.min_options).float()
         entropy      = (distribution.entropy() / torch.log(options)).mean()
 
         clip       = self.config.ppo.clip_ratio
@@ -183,7 +213,7 @@ class PPO:
         ratio      = torch.exp(log_ratio)
 
         policy_loss = -torch.min(ratio * advantages, torch.clamp(ratio, 1.0 - clip, 1.0 + clip) * advantages).mean()
-        value_loss  = 0.5 * (data["returns"][positions] - values.float()).pow(2).mean()
+        value_loss  = self.numerics.value_loss_scale * (data["returns"][positions] - values.float()).pow(2).mean()
         loss        = policy_loss + self.config.ppo.value_loss_coef * value_loss - self.entropy_coef * entropy
 
         with torch.no_grad():
@@ -201,7 +231,7 @@ class PPO:
         self.optimizer.step()
         return float(norm)
 
-    def _epoch(self, memory: RolloutMemory, data: Dict[str, torch.Tensor]) -> List[Dict[str, float]]:
+    def _epoch(self, memory: RolloutMemory, data: Mapping[str, torch.Tensor]) -> list[dict[str, float]]:
         """Run one shuffled pass of minibatch steps over the memory and return the diagnostics of every step."""
         size    = self.config.training.minibatch_size
         order   = np.random.permutation(len(memory))
@@ -214,7 +244,15 @@ class PPO:
 
         return records
 
-    def update(self, memory: RolloutMemory, update_index: int) -> Dict[str, float]:
+    def _explained_variance(self, data: Mapping[str, torch.Tensor]) -> float:
+        """Return 1 - Var(returns - values) / Var(returns) of the rollout critic, 0 when the returns do not vary."""
+        returns  = data["returns"]
+        variance = float(returns.var(unbiased=False))
+        if variance < self.numerics.variance_eps:
+            return 0.0
+        return 1.0 - float((returns - data["values"]).var(unbiased=False)) / variance
+
+    def update(self, memory: RolloutMemory, update_index: int) -> dict[str, float]:
         """Optimise the policy on the memory for up to `training.num_epochs` epochs.
 
         Args:
@@ -241,7 +279,7 @@ class PPO:
 
         self.policy.eval()
 
-        stats = {key: float(np.mean([record[key] for record in records])) for key in ("policy_loss", "value_loss", "entropy", "clip_fraction", "grad_norm")}
+        stats = {key: float(np.mean([record[key] for record in records])) for key in self.numerics.mean_stat_keys}
         stats["kl"]                  = epoch_kl
         stats["explained_variance"]  = self._explained_variance(data)
         stats["epochs"]              = epochs

@@ -1,6 +1,6 @@
 """Episode driver of the assignment-v1 task: one step per job, each committed with the vehicle an agent picks."""
 
-from typing import Iterator, Tuple
+from collections.abc import Iterator
 
 from .environment import AssignmentEnvironment
 
@@ -17,16 +17,16 @@ class EpisodeStep:
         info        : Info dict of the committed pick, None until `commit`.
     """
 
-    def __init__(self, environment: AssignmentEnvironment):
+    def __init__(self, environment: AssignmentEnvironment) -> None:
         """Capture the current job and observe it."""
-        self.environment = environment
-        self.index       = environment.cursor
-        self.job         = environment.current_job
-        self.graph       = environment.observe()
-        self.reward      = None
-        self.info        = None
+        self.environment                    = environment
+        self.index                          = environment.cursor
+        self.job                            = environment.current_job
+        self.graph                          = environment.observe()
+        self.reward : float | None          = None
+        self.info   : dict[str, object] | None = None
 
-    def commit(self, vehicle_index: int) -> Tuple[float, dict]:
+    def commit(self, vehicle_index: int) -> tuple[float, dict[str, object]]:
         """Assign the job to the vehicle and return the step reward and info.
 
         Raises:
@@ -46,7 +46,7 @@ class EpisodeDriver:
         environment : Environment the episodes run on.
     """
 
-    def __init__(self, environment: AssignmentEnvironment):
+    def __init__(self, environment: AssignmentEnvironment) -> None:
         """Bind the driver to an environment."""
         self.environment = environment
 

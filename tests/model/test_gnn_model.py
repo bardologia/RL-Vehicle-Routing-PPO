@@ -1,7 +1,7 @@
 import torch
 from torch_geometric.data import Batch
 
-from core.shared import GraphBuilder, RoutingState, Vehicle
+from core.shared import GraphBuilder, GraphSpec, RoutingState, Vehicle
 from model.gnn_model import GNN
 from tests.conftest import make_route, make_scenario
 
@@ -12,18 +12,20 @@ def build_graph(cpu_config, num_jobs, num_vehicles, cursor=0, plan=None):
 
 
 def test_encoders_read_the_graph_builder_dimensions(cpu_config):
-    gnn = GNN(cpu_config.model)
+    spec = GraphSpec()
+    gnn  = GNN(cpu_config.model)
 
-    assert gnn.encoders["job"].in_features == GraphBuilder.JOB_DIM
-    assert gnn.encoders["vehicle"].in_features == GraphBuilder.VEHICLE_DIM
-    assert gnn.context_encoder.in_features == GraphBuilder.CONTEXT_DIM
+    assert gnn.encoders["job"].in_features == spec.job_dim
+    assert gnn.encoders["vehicle"].in_features == spec.vehicle_dim
+    assert gnn.context_encoder.in_features == spec.context_dim
 
 
 def test_every_layer_convolves_every_relation(cpu_config):
-    gnn = GNN(cpu_config.model)
+    spec = GraphSpec()
+    gnn  = GNN(cpu_config.model)
 
     assert len(gnn.convs) == cpu_config.model.gnn_num_layers
-    assert all(set(conv.convs.keys()) == set(GraphBuilder.RELATIONS) for conv in gnn.convs)
+    assert all(set(conv.convs.keys()) == set(spec.relations) for conv in gnn.convs)
 
 
 def test_forward_emits_node_embeddings_and_one_context_per_graph(cpu_config, seeded):

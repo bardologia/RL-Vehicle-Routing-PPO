@@ -5,17 +5,46 @@ import math
 import os
 import threading
 import time
+from collections.abc    import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses        import asdict
-from typing             import Dict, List, Tuple
+from dataclasses        import asdict, dataclass
+from pathlib            import Path
 
 import numpy as np
 
-from core.shared  import AssignmentEnvironment, Scenario
-from tools.logger import Logger
-from .agents      import AgentRoster, EpisodeOutcome
-from .diagnostics import PairedComparison, ReportFindings
-from .inference   import ModelInference, RunLocator
+from configuration import Config
+from core.shared   import AssignmentEnvironment, Scenario, TaskSpec
+from tools.logger  import Logger, NullLogger
+from .agents       import Agent, AgentNames, AgentRoster, EpisodeOutcome
+from .diagnostics  import PairedComparison, ReportFindings
+from .inference    import ModelInference, RunLocator
+
+
+@dataclass(frozen=True)
+class EvaluationSpec:
+    """Schema, agent roles, progress cadence and IO constants of held-out evaluation.
+
+    Attributes:
+        schema                   : Schema identifier written into evaluation reports.
+        baseline                 : Baseline agent name used for paired return comparisons.
+        reference                : Reference agent name used as the denominator for route-hour gaps.
+        min_episodes             : Minimum number of scenarios required for paired confidence intervals.
+        progress_divisions       : Number of progress log milestones across an evaluation run.
+        percent_scale            : Multiplier turning a fractional route-hour gap into a percentage.
+        logger_name              : Default logger name for the evaluation pipeline.
+        thread_name_prefix       : Worker thread name prefix for the evaluation thread pool.
+        report_filename_template : Filename template for written evaluation reports.
+    """
+
+    schema                   : str   = "assignment-evaluation-v1"
+    baseline                 : str   = "greedy_insertion"
+    reference                : str   = "vroom_joint"
+    min_episodes             : int   = 2
+    progress_divisions       : int   = 10
+    percent_scale            : float = 100.0
+    logger_name              : str   = "evaluation"
+    thread_name_prefix       : str   = "evaluation"
+    report_filename_template : str   = "evaluation_seed{seed}.json"
 
 
 class EvaluationReport:
@@ -26,24 +55,22 @@ class EvaluationReport:
     Attributes:
         names : Agent names in report order.
         gamma : Discount of the returns to go the critic is scored against.
+        spec  : EvaluationSpec holding schema, baseline and reference identifiers.
     """
 
-    SCHEMA    = "assignment-evaluation-v1"
-    BASELINE  = "greedy_insertion"
-    REFERENCE = "vroom_joint"
-
-    def __init__(self, names: Tuple[str, ...], gamma: float):
+    def __init__(self, names: Sequence[str], gamma: float, spec: EvaluationSpec = EvaluationSpec()) -> None:
         """Keep the agent order and the discount."""
         self.names = tuple(names)
         self.gamma = float(gamma)
+        self.spec  = spec
 
-    def row(self, index: int, seed: int, scenario: Scenario, outcomes: Dict[str, EpisodeOutcome]) -> Dict:
+    def row(self, index: int, seed: int, scenario: Scenario, outcomes: Mapping[str, EpisodeOutcome]) -> dict[str, object]:
         """Return the report row of one scenario.
 
         Raises:
             ValueError : When the joint plan serves no job, so the gap is undefined.
         """
-        joint = outcomes[self.REFERENCE].route_hours
+        joint = outcomes[self.spec.reference].route_hours
         if joint <= 0:
             raise ValueError(f"The joint plan of scenario seed {seed} serves no job; the gap to it is undefined")
 
@@ -55,13 +82,13 @@ class EvaluationReport:
             "return"      : {name: outcomes[name].episode_return for name in self.names},
             "route_hours" : {name: outcomes[name].route_hours for name in self.names},
             "unassigned"  : {name: outcomes[name].unassigned for name in self.names},
-            "gap_pct"     : {name: 100.0 * (outcomes[name].route_hours - joint) / joint for name in self.names},
+            "gap_pct"     : {name: self.spec.percent_scale * (outcomes[name].route_hours - joint) / joint for name in self.names},
         }
 
-    def _agent(self, rows: List[Dict], name: str) -> Dict:
+    def _agent(self, rows: Sequence[Mapping[str, object]], name: str) -> dict[str, object]:
         """Return one agent's line of the agent table."""
         returns = np.array([row["return"][name] for row in rows])
-        paired  = None if name == self.BASELINE else PairedComparison().compare(list(returns), [row["return"][self.BASELINE] for row in rows])
+        paired  = None if name == self.spec.baseline else PairedComparison().compare(list(returns), [row["return"][self.spec.baseline] for row in rows])
 
         return {
             "episodes"         : len(rows),
@@ -73,7 +100,18 @@ class EvaluationReport:
             "paired"           : paired,
         }
 
-    def _model(self, outcomes: List[EpisodeOutcome]) -> Dict:
+    def _returns_to_go(self, rewards: Sequence[float]) -> np.ndarray:
+        """Return the discounted sum of the rewards from every step to the episode's end."""
+        togo    = np.zeros(len(rewards))
+        running = 0.0
+
+        for step in reversed(range(len(rewards))):
+            running    = rewards[step] + self.gamma * running
+            togo[step] = running
+
+        return togo
+
+    def _model(self, outcomes: Sequence[EpisodeOutcome]) -> dict[str, object]:
         """Return the model's decision statistics: its confidence, its critic against the returns to go and the share of its picks per vehicle index."""
         togo     = np.concatenate([self._returns_to_go(outcome.rewards) for outcome in outcomes])
         choices  = [choice for outcome in outcomes for choice in outcome.choices]
@@ -91,21 +129,10 @@ class EvaluationReport:
             "vehicle_share"           : (counts / counts.sum()).tolist(),
         }
 
-    def _returns_to_go(self, rewards: List[float]) -> np.ndarray:
-        """Return the discounted sum of the rewards from every step to the episode's end."""
-        togo    = np.zeros(len(rewards))
-        running = 0.0
-
-        for step in reversed(range(len(rewards))):
-            running    = rewards[step] + self.gamma * running
-            togo[step] = running
-
-        return togo
-
-    def build(self, meta: Dict, rows: List[Dict], model_outcomes: List[EpisodeOutcome]) -> Dict:
+    def build(self, meta: Mapping[str, object], rows: Sequence[Mapping[str, object]], model_outcomes: Sequence[EpisodeOutcome]) -> dict[str, object]:
         """Return the report: schema, meta, the agent table, the model's decision statistics, the per-scenario rows and the findings."""
-        report = {
-            "schema"    : self.SCHEMA,
+        report : dict[str, object] = {
+            "schema"    : self.spec.schema,
             "meta"      : meta,
             "agents"    : {name: self._agent(rows, name) for name in self.names},
             "model"     : self._model(model_outcomes),
@@ -123,6 +150,7 @@ class EvaluationPipeline:
     Attributes:
         config    : Config of the evaluation, after the command-line overrides.
         repo_root : Repository root that a relative `io.runs_dir` resolves against.
+        spec      : EvaluationSpec holding schema, progress and naming constants.
         logger    : Logger receiving the progress, the agent table and the findings.
         run_dir   : Resolved run directory.
         inference : ModelInference of the run.
@@ -137,23 +165,24 @@ class EvaluationPipeline:
         path      : Path of the written report.
     """
 
-    def __init__(self, config, repo_root, logger=None):
+    def __init__(self, config: Config, repo_root: str | Path, logger: Logger | NullLogger | None = None, spec: EvaluationSpec = EvaluationSpec()) -> None:
         """Keep the config and the repository root."""
         self.config    = config
         self.repo_root = repo_root
-        self.logger    = logger or Logger(name="evaluation")
+        self.spec      = spec
+        self.logger    = logger or Logger(name=spec.logger_name)
 
-        self.run_dir   = None
-        self.inference = None
-        self.band      = None
-        self.agents    = None
-        self.builder   = None
-        self.local     = threading.local()
-        self.rows      = None
-        self.outcomes  = None
-        self.seconds   = None
-        self.report    = None
-        self.path      = None
+        self.run_dir   : str | None                    = None
+        self.inference : ModelInference | None         = None
+        self.band      : range | None                  = None
+        self.agents    : dict[str, Agent] | None       = None
+        self.builder   : EvaluationReport | None       = None
+        self.local     : threading.local               = threading.local()
+        self.rows      : list[dict[str, object]] | None = None
+        self.outcomes  : list[EpisodeOutcome] | None   = None
+        self.seconds   : float | None                  = None
+        self.report    : dict[str, object] | None      = None
+        self.path      : str | None                    = None
 
     def _resolve_run(self) -> None:
         """Resolve the run directory."""
@@ -174,7 +203,7 @@ class EvaluationPipeline:
         evaluation = self.config.evaluation
         state      = self.inference.training_state
 
-        if evaluation.episodes < 2:
+        if evaluation.episodes < self.spec.min_episodes:
             raise ValueError(f"evaluation.episodes is {evaluation.episodes}; a paired interval needs at least two scenarios")
 
         start     = int(state["scenario_seed"])
@@ -182,13 +211,14 @@ class EvaluationPipeline:
         held_out  = range(evaluation.seed, evaluation.seed + evaluation.episodes)
         overlap   = range(max(self.band.start, held_out.start), min(self.band.stop, held_out.stop))
 
-        if len(overlap) > 0:
+        if overlap:
             raise ValueError(f"evaluation seeds [{held_out.start}, {held_out.stop}) overlap the training seeds [{self.band.start}, {self.band.stop}) on {len(overlap)} episodes; the evaluation set is not held out")
 
     def _build_agents(self) -> None:
         """Build every agent and the report builder."""
-        self.agents  = AgentRoster(self.inference.policy, self.config.evaluation.greedy).build_all(AgentRoster.NAMES)
-        self.builder = EvaluationReport(AgentRoster.NAMES, self.config.ppo.gamma)
+        names        = AgentNames().all
+        self.agents  = AgentRoster(self.inference.policy, self.config.evaluation.greedy).build_all(names)
+        self.builder = EvaluationReport(names, self.config.ppo.gamma, spec=self.spec)
 
     def _environment(self) -> AssignmentEnvironment:
         """Return the calling worker's environment, built on its first scenario."""
@@ -196,7 +226,7 @@ class EvaluationPipeline:
             self.local.environment = AssignmentEnvironment(self.config, logger=self.logger)
         return self.local.environment
 
-    def _evaluate_scenario(self, index: int) -> Tuple[Dict, EpisodeOutcome]:
+    def _evaluate_scenario(self, index: int) -> tuple[dict[str, object], EpisodeOutcome]:
         """Play every agent on scenario `index` and return its report row and the model's outcome."""
         environment = self._environment()
         seed        = self.config.evaluation.seed + index
@@ -207,16 +237,16 @@ class EvaluationPipeline:
             environment.load(scenario)
             outcomes[name] = agent.play(environment, seed)
 
-        return self.builder.row(index, seed, scenario, outcomes), outcomes["model"]
+        return self.builder.row(index, seed, scenario, outcomes), outcomes[AgentNames().model]
 
     def _evaluate(self) -> None:
         """Evaluate every scenario on the worker threads, logging progress every tenth of the scenarios."""
         count   = self.config.evaluation.episodes
-        every   = max(count // 10, 1)
+        every   = max(count // self.spec.progress_divisions, 1)
         results = {}
         started = time.perf_counter()
 
-        with ThreadPoolExecutor(max_workers=max(int(self.config.evaluation.workers), 1), thread_name_prefix="evaluation") as pool:
+        with ThreadPoolExecutor(max_workers=max(int(self.config.evaluation.workers), 1), thread_name_prefix=self.spec.thread_name_prefix) as pool:
             futures = {pool.submit(self._evaluate_scenario, index): index for index in range(count)}
 
             for done, future in enumerate(as_completed(futures), start=1):
@@ -228,13 +258,13 @@ class EvaluationPipeline:
         self.rows     = [results[index][0] for index in range(count)]
         self.outcomes = [results[index][1] for index in range(count)]
 
-    def _meta(self) -> Dict:
+    def _meta(self) -> dict[str, object]:
         """Return the report's meta block: the run, the checkpoint counters, the seed bands and the scenario distribution."""
         evaluation = self.config.evaluation
         state      = self.inference.training_state
 
         return {
-            "task"                : AssignmentEnvironment.TASK,
+            "task"                : TaskSpec().task,
             "run_name"            : self.config.io.run_name,
             "checkpoint_filename" : self.config.io.checkpoint_filename,
             "update_index"        : int(state["update_index"]),
@@ -244,9 +274,9 @@ class EvaluationPipeline:
             "greedy"              : evaluation.greedy,
             "workers"             : evaluation.workers,
             "training_seeds"      : [self.band.start, self.band.stop],
-            "agents"              : list(AgentRoster.NAMES),
-            "baseline"            : EvaluationReport.BASELINE,
-            "reference"           : EvaluationReport.REFERENCE,
+            "agents"              : list(AgentNames().all),
+            "baseline"            : self.spec.baseline,
+            "reference"           : self.spec.reference,
             "env"                 : asdict(self.config.env),
             "reward"              : asdict(self.config.reward),
             "seconds"             : self.seconds,
@@ -254,13 +284,14 @@ class EvaluationPipeline:
 
     def _write_report(self) -> None:
         """Build the report and write it into the run directory."""
+        filename    = self.spec.report_filename_template.format(seed=self.config.evaluation.seed)
         self.report = self.builder.build(self._meta(), self.rows, self.outcomes)
-        self.path   = os.path.join(self.run_dir, f"evaluation_seed{self.config.evaluation.seed}.json")
+        self.path   = os.path.join(self.run_dir, filename)
 
         with open(self.path, "w") as handle:
             json.dump(self.report, handle, indent=1)
 
-    def _agent_line(self, line: Dict) -> str:
+    def _agent_line(self, line: Mapping[str, object]) -> str:
         """Return one agent's table entry as text."""
         paired = "baseline" if line["paired"] is None else f"{line['paired']['mean']:+.3f} [{line['paired']['low']:+.3f}, {line['paired']['high']:+.3f}]"
         return f"return {line['mean_return']:.3f} +- {line['sem_return']:.3f}, route hours {line['mean_route_hours']:.3f}, unassigned {line['mean_unassigned']:.3f}, gap {line['mean_gap_pct']:+.2f} %, paired {paired}"
@@ -272,14 +303,14 @@ class EvaluationPipeline:
         error = "undefined" if model["explained_variance"] is None else f"{model['explained_variance']:.3f}"
 
         self.logger.section(f"[Evaluation] {self.config.io.run_name}: {self.config.evaluation.episodes} scenarios from seed {self.config.evaluation.seed}")
-        self.logger.kv_table({name: self._agent_line(line) for name, line in self.report["agents"].items()}, title=f"Agents (paired return minus {EvaluationReport.BASELINE}, 95% interval)")
+        self.logger.kv_table({name: self._agent_line(line) for name, line in self.report["agents"].items()}, title=f"Agents (paired return minus {self.spec.baseline}, 95% interval)")
         self.logger.kv_table({"decisions": model["decisions"], "mean chosen probability": f"{model['mean_chosen_probability']:.3f}", "explained variance": error, "value bias": f"{model['value_bias']:+.3f}", "vehicle share": share}, title="Model decisions")
 
         for finding in self.report["findings"]:
             self.logger.info(f"{finding['status']:<7} {finding['title']}: {finding['text']}")
         self.logger.info(f"Evaluation report saved to {self.path} after {self.seconds:.0f} s")
 
-    def run(self) -> Dict:
+    def run(self) -> dict[str, object]:
         """Restore the policy, check the seed bands, evaluate every agent, write the report and log it; return the report."""
         self._resolve_run()
         self._load_model()

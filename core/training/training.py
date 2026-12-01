@@ -3,20 +3,40 @@
 import os
 import time
 from collections        import deque
+from collections.abc    import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses        import dataclass, field
-from typing             import Deque, Dict, List
 
 import numpy as np
 import torch
 from torch_geometric.data import HeteroData
 
-from core.shared            import AssignmentEnvironment, EpisodeDriver, RoutingState
+from configuration          import Config
+from core.shared            import AssignmentEnvironment, EpisodeDriver, RoutingState, TaskSpec
 from model.policy_model     import Decision, Policy, PolicyCheckpoint
 from tools.inspection       import ModelSummary
+from tools.logger           import Logger, NullLogger
 from tools.resource_monitor import ResourceMonitor
 from tools.telemetry        import PPOTelemetry
+from tools.tracker          import NullTracker, Tracker
 from .ppo                   import PPO, RolloutMemory
+
+
+@dataclass(frozen=True)
+class TrainingSpec:
+    """Fixed naming and unit-conversion constants of rollout collection and training.
+
+    Attributes:
+        seconds_per_hour   : Conversion factor from route seconds to hours.
+        thread_name_prefix : Worker thread name prefix for the rollout commit pool.
+        summary_filename   : Filename of the markdown model summary written into the run directory.
+        summary_title      : Heading written at the top of the markdown model summary.
+    """
+
+    seconds_per_hour   : float = 3600.0
+    thread_name_prefix : str   = "rollout"
+    summary_filename   : str   = "model_summary.md"
+    summary_title      : str   = "Policy Summary"
 
 
 @dataclass
@@ -38,11 +58,11 @@ class EpisodeRollout:
 
     index          : int
     seed           : int
-    graphs         : List[HeteroData] = field(default_factory=list)
-    actions        : List[int]        = field(default_factory=list)
-    log_probs      : List[float]      = field(default_factory=list)
-    values         : List[float]      = field(default_factory=list)
-    rewards        : List[float]      = field(default_factory=list)
+    graphs         : list[HeteroData] = field(default_factory=list)
+    actions        : list[int]        = field(default_factory=list)
+    log_probs      : list[float]      = field(default_factory=list)
+    values         : list[float]      = field(default_factory=list)
+    rewards        : list[float]      = field(default_factory=list)
     episode_return : float            = 0.0
     route_hours    : float            = 0.0
     unassigned     : int              = 0
@@ -58,7 +78,7 @@ class EpisodeRollout:
     def finish(self, plan: RoutingState) -> None:
         """Record the outcome of the final plan."""
         self.episode_return = float(sum(self.rewards))
-        self.route_hours    = plan.cost / 3600.0
+        self.route_hours    = plan.cost / TrainingSpec().seconds_per_hour
         self.unassigned     = len(plan.unassigned_ids)
 
 
@@ -73,7 +93,7 @@ class RunningEpisode:
         step        : Step waiting for a vehicle, None once the episode is over.
     """
 
-    def __init__(self, environment: AssignmentEnvironment, index: int, seed: int):
+    def __init__(self, environment: AssignmentEnvironment, index: int, seed: int) -> None:
         """Sample the scenario of `seed` on the environment and observe its first job."""
         self.environment = environment
         self.generator   = torch.Generator().manual_seed(seed)
@@ -104,30 +124,30 @@ class RolloutCollector:
         pool          : Thread pool committing the picks of a lockstep.
     """
 
-    def __init__(self, config, policy: Policy, logger=None):
+    def __init__(self, config: Config, policy: Policy, logger: Logger | NullLogger | None = None, spec: TrainingSpec = TrainingSpec()) -> None:
         """Build one environment per lockstep slot on `config.service`."""
         self.policy        = policy
         self.scenario_seed = config.env.scenario_seed
         self.environments  = [AssignmentEnvironment(config, logger=logger) for _ in range(max(int(config.training.workers), 1))]
-        self.pool          = ThreadPoolExecutor(max_workers=len(self.environments), thread_name_prefix="rollout")
+        self.pool          = ThreadPoolExecutor(max_workers=len(self.environments), thread_name_prefix=spec.thread_name_prefix)
 
-    def _start(self, idle: List[AssignmentEnvironment], pending: Deque[int], running: List[RunningEpisode]) -> None:
+    def _start(self, idle: list[AssignmentEnvironment], pending: deque[int], running: list[RunningEpisode]) -> None:
         """Start pending episodes on the idle environments."""
         while idle and pending:
             index = pending.popleft()
             running.append(RunningEpisode(idle.pop(), index, self.scenario_seed + index))
 
-    def _advance(self, running: List[RunningEpisode]) -> List[bool]:
+    def _advance(self, running: Sequence[RunningEpisode]) -> list[bool]:
         """Pick a vehicle for every running episode in one forward pass, commit the picks concurrently and return which episodes go on."""
         decisions = self.policy.act_batch([episode.step.graph for episode in running], generators=[episode.generator for episode in running])
         return list(self.pool.map(RunningEpisode.advance, running, decisions))
 
-    def collect(self, episode_indices: List[int]) -> List[EpisodeRollout]:
+    def collect(self, episode_indices: Sequence[int]) -> list[EpisodeRollout]:
         """Play the episodes and return their records in the order of `episode_indices`."""
-        pending  = deque(episode_indices)
-        idle     = list(reversed(self.environments))
-        running  = []
-        finished = {}
+        pending  : deque[int]               = deque(episode_indices)
+        idle     : list[AssignmentEnvironment] = list(reversed(self.environments))
+        running  : list[RunningEpisode]     = []
+        finished : dict[int, EpisodeRollout] = {}
 
         while pending or running:
             self._start(idle, pending, running)
@@ -154,6 +174,7 @@ class Trainer:
         config           : Config driving the run.
         logger           : Logger writing the training log.
         tracker          : Tracker writing TensorBoard scalars.
+        spec             : TrainingSpec holding summary filename and title constants.
         policy           : Policy being trained.
         ppo              : PPO optimising the policy.
         memory           : RolloutMemory of the running update.
@@ -165,11 +186,12 @@ class Trainer:
         update_index     : Index of the next update to run.
     """
 
-    def __init__(self, config, logger, tracker):
+    def __init__(self, config: Config, logger: Logger | NullLogger, tracker: Tracker | NullTracker, spec: TrainingSpec = TrainingSpec()) -> None:
         """Seed the global generators with `env.scenario_seed`, build the policy, PPO and the collector, and restore the run named by `io.resume_from_run`."""
         self.config  = config
         self.logger  = logger
         self.tracker = tracker
+        self.spec    = spec
 
         torch.manual_seed(config.env.scenario_seed)
         np.random.seed(config.env.scenario_seed)
@@ -177,7 +199,7 @@ class Trainer:
         self.policy           = Policy(config.model).to(config.training.device).eval()
         self.ppo              = PPO(self.policy, config)
         self.memory           = RolloutMemory()
-        self.collector        = RolloutCollector(config, self.policy, logger)
+        self.collector        = RolloutCollector(config, self.policy, logger, spec=spec)
         self.telemetry        = PPOTelemetry(tracker)
         self.checkpoint       = PolicyCheckpoint()
         self.resource_monitor = ResourceMonitor(config.monitor, logger=logger, tracker=tracker, step_getter=lambda: self.update_index)
@@ -212,11 +234,11 @@ class Trainer:
         training = self.config.training
         summary  = ModelSummary(self.policy)
         summary.run()
-        summary.save_markdown(os.path.join(self.config.io.logdir, "model_summary.md"), title="Policy Summary")
+        summary.save_markdown(os.path.join(self.config.io.logdir, self.spec.summary_filename), title=self.spec.summary_title)
 
         self.logger.section("[Training]")
         self.logger.kv_table({
-            "Task"                : AssignmentEnvironment.TASK,
+            "Task"                : TaskSpec().task,
             "Run directory"       : self.config.io.logdir,
             "Device"              : str(self.policy.device),
             "Rollout workers"     : training.workers,
@@ -227,14 +249,14 @@ class Trainer:
             "Parameters"          : f"{summary.total_params:,}",
         })
 
-    def _collect(self) -> List[EpisodeRollout]:
+    def _collect(self) -> list[EpisodeRollout]:
         """Play the next `training.episodes_per_update` episodes with the current policy and advance the episode index."""
         indices             = list(range(self.episode_index, self.episode_index + self.config.training.episodes_per_update))
         episodes            = self.collector.collect(indices)
         self.episode_index += len(indices)
         return episodes
 
-    def _remember(self, episodes: List[EpisodeRollout]) -> None:
+    def _remember(self, episodes: Sequence[EpisodeRollout]) -> None:
         """Refill the memory with every decision of the episodes, closing each episode with a done flag."""
         self.memory.clear()
 
@@ -243,7 +265,7 @@ class Trainer:
             for step, graph in enumerate(episode.graphs):
                 self.memory.add(graph, episode.actions[step], episode.log_probs[step], episode.values[step], episode.rewards[step], step == last)
 
-    def _summarise(self, episodes: List[EpisodeRollout], seconds: float) -> Dict[str, float]:
+    def _summarise(self, episodes: Sequence[EpisodeRollout], seconds: float) -> dict[str, float]:
         """Return the update's rollout summary: mean return, route hours and unassigned jobs per episode, decision count and collection time."""
         return {
             "return"      : float(np.mean([episode.episode_return for episode in episodes])),
@@ -253,20 +275,20 @@ class Trainer:
             "seconds"     : seconds,
         }
 
-    def _report(self, episodes: List[EpisodeRollout], rollout: Dict[str, float], stats: Dict[str, float]) -> None:
+    def _report(self, episodes: Sequence[EpisodeRollout], rollout: Mapping[str, float], stats: Mapping[str, float]) -> None:
         """Write the update's telemetry and its line in the training log."""
         self.telemetry.episodes(episodes)
         self.telemetry.update(self.update_index, rollout, stats)
 
         self.logger.subsection(f"Update {self.update_index + 1}/{self.config.training.num_updates}: return {rollout['return']:.3f}, route hours {rollout['route_hours']:.3f}, unassigned {rollout['unassigned']:.2f}, entropy {stats['entropy']:.3f}, KL {stats['kl']:.4f}, value loss {stats['value_loss']:.4f}, explained variance {stats['explained_variance']:.3f}, epochs {stats['epochs']}, rollout {rollout['seconds']:.1f} s, update {stats['seconds']:.1f} s")
 
+    def state(self) -> dict[str, int]:
+        """Return the seed of episode 0 and the counters a resumed run continues from; the training seeds are [scenario_seed, scenario_seed + episode_index), and the checkpoint adds the task marker and the model widths."""
+        return {"scenario_seed": self.config.env.scenario_seed, "episode_index": self.episode_index, "update_index": self.update_index}
+
     def _save(self) -> None:
         """Write the policy, the optimizer and the training state to the run directory."""
         self.checkpoint.save(self.policy, self.config.model, self.config.io.checkpoint_filename, self.config.io.logdir, training_state=self.state(), optimizer=self.ppo.optimizer)
-
-    def state(self) -> dict:
-        """Return the seed of episode 0 and the counters a resumed run continues from; the training seeds are [scenario_seed, scenario_seed + episode_index), and the checkpoint adds the task marker and the model widths."""
-        return {"scenario_seed": self.config.env.scenario_seed, "episode_index": self.episode_index, "update_index": self.update_index}
 
     def _run_update(self) -> None:
         """Collect the update's episodes, optimise the policy on them, report and checkpoint."""

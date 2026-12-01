@@ -2,7 +2,7 @@ import pytest
 import torch
 from torch_geometric.data import Batch
 
-from core.shared import GraphBuilder, RoutingState
+from core.shared import GraphBuilder, GraphSpec, RoutingState
 from tests.conftest import FAKE_DEPOT, make_route, make_scenario
 
 
@@ -13,14 +13,15 @@ def assigned_plan(scenario):
 
 
 def test_shapes_follow_the_feature_names(cpu_config):
+    spec     = GraphSpec()
     scenario = make_scenario(num_jobs=5, num_vehicles=3)
     data     = GraphBuilder(cpu_config.env).build(scenario, RoutingState(), 0)
 
-    assert data["job"].x.shape == (5, GraphBuilder.JOB_DIM) == (5, len(GraphBuilder.JOB_FEATURES))
-    assert data["vehicle"].x.shape == (3, GraphBuilder.VEHICLE_DIM) == (3, len(GraphBuilder.VEHICLE_FEATURES))
-    assert data.context.shape == (1, GraphBuilder.CONTEXT_DIM)
-    assert set(data.edge_types) == set(GraphBuilder.RELATIONS)
-    assert all(data[relation].edge_attr.shape[1] == GraphBuilder.EDGE_DIM for relation in GraphBuilder.RELATIONS)
+    assert data["job"].x.shape == (5, spec.job_dim) == (5, len(spec.job_features))
+    assert data["vehicle"].x.shape == (3, spec.vehicle_dim) == (3, len(spec.vehicle_features))
+    assert data.context.shape == (1, spec.context_dim)
+    assert set(data.edge_types) == set(spec.relations)
+    assert all(data[relation].edge_attr.shape[1] == spec.edge_dim for relation in spec.relations)
 
 
 def test_relations_connect_every_job_pair_and_every_job_vehicle_pair(cpu_config):
@@ -36,14 +37,15 @@ def test_a_single_job_has_no_job_job_edges(cpu_config):
     data = GraphBuilder(cpu_config.env).build(make_scenario(num_jobs=1, num_vehicles=2), RoutingState(), 0)
 
     assert data[("job", "link", "job")].edge_index.shape == (2, 0)
-    assert data[("job", "link", "job")].edge_attr.shape == (0, GraphBuilder.EDGE_DIM)
+    assert data[("job", "link", "job")].edge_attr.shape == (0, GraphSpec().edge_dim)
 
 
 def test_status_one_hot_and_current_mask_follow_the_cursor_and_the_plan(cpu_config):
+    spec     = GraphSpec()
     scenario = make_scenario(num_jobs=5, num_vehicles=2)
     builder  = GraphBuilder(cpu_config.env)
     data     = builder.build(scenario, assigned_plan(scenario), 3)
-    columns  = [GraphBuilder.JOB_FEATURES.index(status) for status in GraphBuilder.STATUSES]
+    columns  = [spec.job_features.index(status) for status in spec.statuses]
     onehot   = data["job"].x[:, columns]
 
     assert builder.statuses(scenario, assigned_plan(scenario), 3) == ["assigned", "unassigned", "assigned", "current", "pending"]
@@ -52,7 +54,7 @@ def test_status_one_hot_and_current_mask_follow_the_cursor_and_the_plan(cpu_conf
 
 
 def test_positions_are_relative_to_the_depot_and_scaled_by_the_radius(cpu_config):
-    scenario = make_scenario(num_jobs=2, num_vehicles=1)
+    scenario                  = make_scenario(num_jobs=2, num_vehicles=1)
     scenario.jobs[0].location = FAKE_DEPOT
 
     data = GraphBuilder(cpu_config.env).build(scenario, RoutingState(), 0)
@@ -63,12 +65,13 @@ def test_positions_are_relative_to_the_depot_and_scaled_by_the_radius(cpu_config
 
 
 def test_vehicle_features_describe_capacity_load_and_shift_use(cpu_config):
+    spec     = GraphSpec()
     scenario = make_scenario(num_jobs=4, num_vehicles=2, capacity=4, shift_seconds=10_000)
     plan     = assigned_plan(scenario)
     route    = plan.route_of_vehicle(0)
     env      = cpu_config.env
     features = GraphBuilder(cpu_config.env).build(scenario, plan, 3)["vehicle"].x
-    column   = {name: GraphBuilder.VEHICLE_FEATURES.index(name) for name in GraphBuilder.VEHICLE_FEATURES}
+    column   = {name: spec.vehicle_features.index(name) for name in spec.vehicle_features}
 
     assert features[0, column["capacity"]].item() == pytest.approx(4 / env.capacity_max)
     assert features[0, column["assigned"]].item() == pytest.approx(2 / env.jobs_max)
@@ -80,7 +83,7 @@ def test_vehicle_features_describe_capacity_load_and_shift_use(cpu_config):
 def test_links_mark_the_serving_vehicle_and_jobs_sharing_a_route(cpu_config):
     scenario = make_scenario(num_jobs=4, num_vehicles=2)
     data     = GraphBuilder(cpu_config.env).build(scenario, assigned_plan(scenario), 3)
-    linked   = GraphBuilder.EDGE_FEATURES.index("linked")
+    linked   = GraphSpec().edge_features.index("linked")
 
     job_vehicle = data[("job", "link", "vehicle")]
     served      = {tuple(pair) for pair, attr in zip(job_vehicle.edge_index.T.tolist(), job_vehicle.edge_attr.tolist()) if attr[linked] == 1.0}
@@ -98,7 +101,7 @@ def test_links_mark_the_serving_vehicle_and_jobs_sharing_a_route(cpu_config):
 def test_job_vehicle_distance_measures_the_nearest_point_the_vehicle_visits(cpu_config):
     scenario = make_scenario(num_jobs=4, num_vehicles=2)
     builder  = GraphBuilder(cpu_config.env)
-    distance = GraphBuilder.EDGE_FEATURES.index("distance")
+    distance = GraphSpec().edge_features.index("distance")
 
     empty  = builder.build(scenario, RoutingState(), 3)[("job", "link", "vehicle")]
     routed = builder.build(scenario, assigned_plan(scenario), 3)[("job", "link", "vehicle")]
@@ -127,6 +130,6 @@ def test_batched_graphs_keep_one_current_job_per_graph(cpu_config):
     batch   = Batch.from_data_list([first, second])
 
     assert batch["job"].current.nonzero().flatten().tolist() == [1, 3 + 4]
-    assert batch.context.shape == (2, GraphBuilder.CONTEXT_DIM)
+    assert batch.context.shape == (2, GraphSpec().context_dim)
     assert batch["vehicle"].x.shape[0] == 6
     assert torch.equal(batch["vehicle"].batch, torch.tensor([0, 0, 1, 1, 1, 1]))

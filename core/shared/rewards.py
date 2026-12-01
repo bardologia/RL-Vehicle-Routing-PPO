@@ -1,6 +1,7 @@
 """Reward of the assignment-v1 task: route cost growth in scaled hours plus a fixed penalty per job that did not fit."""
 
-from .state import RoutingState
+from configuration.reward import RewardConfig
+from .state               import RoutingState
 
 
 class RewardCalculator:
@@ -11,7 +12,7 @@ class RewardCalculator:
         unassigned_penalty : Reward subtracted for every job that fits no route.
     """
 
-    def __init__(self, reward_config):
+    def __init__(self, reward_config: RewardConfig) -> None:
         """Keep the reward scale and the unassigned penalty."""
         self.cost_scale_seconds = float(reward_config.cost_scale_seconds)
         self.unassigned_penalty = float(reward_config.unassigned_penalty)

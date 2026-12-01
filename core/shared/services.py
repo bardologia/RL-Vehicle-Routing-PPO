@@ -2,12 +2,40 @@
 
 import json
 import time
-from typing import List, Optional
+from collections.abc import Mapping, Sequence
+from dataclasses     import dataclass
 
+from requests            import Response
 from requests.exceptions import RequestException
 
-from tools.logger import NullLogger
-from .state       import RoutingState, Scenario
+from configuration.service import ServiceConfig
+from tools.logger          import Logger, NullLogger
+from .state                import RoutingState, Scenario
+
+
+@dataclass(frozen=True)
+class VroomClientSpec:
+    """Retry, timeout and protocol status constants for VROOM HTTP requests.
+
+    Attributes:
+        max_attempts        : Maximum number of HTTP attempts per solve request.
+        backoff_factor      : Base delay in seconds before exponential retry backoff.
+        timeout_seconds     : Per-request HTTP timeout in seconds.
+        permanent_codes     : VROOM error codes that indicate a non-retryable client or internal error.
+        routing_code        : VROOM error code indicating an unroutable request.
+        ok_status           : HTTP status code for a successful response.
+        server_error_status : Lowest HTTP status code treated as a transient server error.
+        error_preview_chars : Maximum number of response characters included in error messages.
+    """
+
+    max_attempts        : int             = 3
+    backoff_factor      : float           = 0.5
+    timeout_seconds     : int             = 20
+    permanent_codes     : tuple[int, ...] = (1, 2)
+    routing_code        : int             = 3
+    ok_status           : int             = 200
+    server_error_status : int             = 500
+    error_preview_chars : int             = 160
 
 
 class VroomClient:
@@ -18,21 +46,17 @@ class VroomClient:
     Attributes:
         service : ServiceConfig holding the VROOM URL, the pooled HTTP session and the cache size.
         logger  : Logger receiving a warning for every request VROOM cannot route.
+        spec    : VroomClientSpec holding retry, timeout and protocol status constants.
     """
 
-    MAX_ATTEMPTS    = 3
-    BACKOFF_FACTOR  = 0.5
-    TIMEOUT_SECONDS = 20
-    PERMANENT_CODES = (1, 2)
-    ROUTING_CODE    = 3
-
-    def __init__(self, service_config, logger=None):
+    def __init__(self, service_config: ServiceConfig, logger: Logger | NullLogger | None = None, spec: VroomClientSpec = VroomClientSpec()) -> None:
         """Keep the service endpoints and start with an empty solve cache."""
-        self.service = service_config
-        self.logger  = logger or NullLogger()
-        self._cache  = {}
+        self.service                      = service_config
+        self.logger                       = logger or NullLogger()
+        self.spec                         = spec
+        self._cache : dict[str, RoutingState] = {}
 
-    def payload(self, scenario: Scenario, vehicle_ids: List[int], job_ids: List[int], geometry: bool) -> dict:
+    def payload(self, scenario: Scenario, vehicle_ids: Sequence[int], job_ids: Sequence[int], geometry: bool) -> dict[str, object]:
         """Return the VROOM request for the given vehicles and jobs of the scenario.
 
         Args:
@@ -50,7 +74,7 @@ class VroomClient:
             "options"   : {"g": bool(geometry)},
         }
 
-    def _error_code(self, response) -> Optional[int]:
+    def _error_code(self, response: Response) -> int | None:
         """Return the VROOM error code of a failed response, or None when its body is not a VROOM error."""
         try:
             body = response.json()
@@ -58,7 +82,7 @@ class VroomClient:
             return None
         return body.get("code") if isinstance(body, dict) else None
 
-    def _post(self, payload: dict) -> Optional[dict]:
+    def _post(self, payload: Mapping[str, object]) -> dict[str, object] | None:
         """Send one request, retrying transient failures with exponential backoff.
 
         Args:
@@ -72,35 +96,36 @@ class VroomClient:
         """
         transient = None
         routing   = None
+        preview   = self.spec.error_preview_chars
 
-        for attempt in range(self.MAX_ATTEMPTS):
+        for attempt in range(self.spec.max_attempts):
             if attempt > 0:
-                time.sleep(self.BACKOFF_FACTOR * (2 ** (attempt - 1)))
+                time.sleep(self.spec.backoff_factor * (2 ** (attempt - 1)))
 
             try:
-                response = self.service.http_session.post(self.service.vroom_url, json=payload, timeout=self.TIMEOUT_SECONDS)
+                response = self.service.http_session.post(self.service.vroom_url, json=payload, timeout=self.spec.timeout_seconds)
             except RequestException as error:
                 transient = str(error)
                 continue
 
-            if response.status_code == 200:
+            if response.status_code == self.spec.ok_status:
                 return response.json()
 
             code = self._error_code(response)
-            if code in self.PERMANENT_CODES or (code is None and response.status_code < 500):
-                raise RuntimeError(f"VROOM rejected the request (HTTP {response.status_code}, code {code}): {response.text[:160]}")
-            if code == self.ROUTING_CODE:
-                routing = response.text[:160]
+            if code in self.spec.permanent_codes or (code is None and response.status_code < self.spec.server_error_status):
+                raise RuntimeError(f"VROOM rejected the request (HTTP {response.status_code}, code {code}): {response.text[:preview]}")
+            if code == self.spec.routing_code:
+                routing = response.text[:preview]
             else:
-                transient = f"HTTP {response.status_code}: {response.text[:160]}"
+                transient = f"HTTP {response.status_code}: {response.text[:preview]}"
 
         if routing is not None:
-            self.logger.warning(f"VROOM could not route the request after {self.MAX_ATTEMPTS} attempts: {routing}")
+            self.logger.warning(f"VROOM could not route the request after {self.spec.max_attempts} attempts: {routing}")
             return None
 
-        raise RuntimeError(f"VROOM unavailable after {self.MAX_ATTEMPTS} attempts ({transient})")
+        raise RuntimeError(f"VROOM unavailable after {self.spec.max_attempts} attempts ({transient})")
 
-    def solve(self, scenario: Scenario, vehicle_ids: List[int], job_ids: List[int], geometry: bool = False) -> Optional[RoutingState]:
+    def solve(self, scenario: Scenario, vehicle_ids: Sequence[int], job_ids: Sequence[int], geometry: bool = False) -> RoutingState | None:
         """Solve the given vehicles over the given jobs in one VROOM call.
 
         Identical requests are answered from the cache; the cache is cleared once it holds `service.solve_cache_limit` solutions. Without jobs no request is sent and the plan is empty.
@@ -131,6 +156,6 @@ class VroomClient:
 
         return self._cache[key].copy()
 
-    def solve_joint(self, scenario: Scenario, geometry: bool = False) -> Optional[RoutingState]:
+    def solve_joint(self, scenario: Scenario, geometry: bool = False) -> RoutingState | None:
         """Solve the whole scenario, every vehicle over every job, in one VROOM call."""
         return self.solve(scenario, [vehicle.id for vehicle in scenario.vehicles], [job.id for job in scenario.jobs], geometry)

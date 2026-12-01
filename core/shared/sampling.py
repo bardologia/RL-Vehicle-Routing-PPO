@@ -2,8 +2,9 @@
 
 import numpy as np
 
-from tools.auxiliary import LocalProjection
-from .state          import Job, Scenario, Vehicle
+from configuration.environment import EnvironmentConfig
+from tools.auxiliary           import LocalProjection
+from .state                    import Job, Scenario, Vehicle
 
 
 class ScenarioSampler:
@@ -16,23 +17,16 @@ class ScenarioSampler:
         projection : Kilometre projection around the centre of the service area.
     """
 
-    def __init__(self, env_config):
+    def __init__(self, env_config: EnvironmentConfig) -> None:
         """Keep the scenario distribution and build the projection around its centre."""
         self.env_config = env_config
         self.projection = LocalProjection(env_config.center)
 
-    def _disc(self, rng, radius_km, count):
-        """Return `count` (longitude, latitude) points uniform in the disc of `radius_km` around the centre."""
-        theta   = rng.random(count) * 2.0 * np.pi
-        radius  = np.sqrt(rng.random(count)) * float(radius_km)
-        offsets = np.column_stack([radius * np.cos(theta), radius * np.sin(theta)])
-        return [(float(lon), float(lat)) for lon, lat in self.projection.to_degrees(offsets)]
-
-    def _depot(self, rng):
+    def _depot(self, rng: np.random.Generator) -> tuple[float, float]:
         """Return the depot location."""
         return self._disc(rng, self.env_config.depot_radius, 1)[0]
 
-    def _vehicles(self, rng):
+    def _vehicles(self, rng: np.random.Generator) -> list[Vehicle]:
         """Return the fleet with sampled starts and capacities."""
         env        = self.env_config
         count      = int(rng.integers(env.vehicles_min, env.vehicles_max + 1))
@@ -40,7 +34,7 @@ class ScenarioSampler:
         capacities = rng.integers(env.capacity_min, env.capacity_max + 1, size=count)
         return [Vehicle(id=index, start=starts[index], capacity=int(capacities[index])) for index in range(count)]
 
-    def _jobs(self, rng):
+    def _jobs(self, rng: np.random.Generator) -> list[Job]:
         """Return the retrieval jobs with sampled locations and service times, in presentation order."""
         env       = self.env_config
         count     = int(rng.integers(env.jobs_min, env.jobs_max + 1))
@@ -48,7 +42,14 @@ class ScenarioSampler:
         services  = rng.integers(env.service_min, env.service_max + 1, size=count)
         return [Job(id=index, location=locations[index], service=int(services[index])) for index in range(count)]
 
-    def sample(self, seed):
+    def _disc(self, rng: np.random.Generator, radius_km: float, count: int) -> list[tuple[float, float]]:
+        """Return `count` (longitude, latitude) points uniform in the disc of `radius_km` around the centre."""
+        theta   = rng.random(count) * 2.0 * np.pi
+        radius  = np.sqrt(rng.random(count)) * float(radius_km)
+        offsets = np.column_stack([radius * np.cos(theta), radius * np.sin(theta)])
+        return [(float(lon), float(lat)) for lon, lat in self.projection.to_degrees(offsets)]
+
+    def sample(self, seed: int) -> Scenario:
         """Draw the scenario of one seed; the same seed always yields the same scenario.
 
         Args:

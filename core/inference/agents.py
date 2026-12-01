@@ -1,15 +1,48 @@
 """Agents of the assignment-v1 task: the trained policy and four references, each playing a loaded scenario behind one interface."""
 
 import threading
-from dataclasses import dataclass, field
-from typing      import Dict, Iterable, List, Optional
+from collections.abc import Iterable, Sequence
+from dataclasses     import dataclass, field
 
 import numpy as np
 import torch
 from torch_geometric.data import HeteroData
 
-from core.shared     import AssignmentEnvironment, EpisodeDriver, RoutingState
-from tools.auxiliary import haversine_distance
+from core.shared        import AssignmentEnvironment, EpisodeDriver, RoutingState, Vehicle
+from model.policy_model import Policy
+from tools.auxiliary    import haversine_distance
+
+
+@dataclass(frozen=True)
+class AgentNames:
+    """Canonical agent identifiers in report order.
+
+    Attributes:
+        model            : Identifier of the trained policy agent.
+        random           : Identifier of the uniform random baseline.
+        nearest          : Identifier of the nearest-reach heuristic.
+        greedy_insertion : Identifier of the greedy single-step VROOM insertion baseline.
+        vroom_joint      : Identifier of the full-scenario joint VROOM reference.
+        all              : Tuple of all canonical agent names in report order.
+    """
+
+    model            : str             = "model"
+    random           : str             = "random"
+    nearest          : str             = "nearest"
+    greedy_insertion : str             = "greedy_insertion"
+    vroom_joint      : str             = "vroom_joint"
+    all              : tuple[str, ...] = ("model", "random", "nearest", "greedy_insertion", "vroom_joint")
+
+
+@dataclass(frozen=True)
+class OutcomeSpec:
+    """Unit conversion constants for episode outcomes.
+
+    Attributes:
+        seconds_per_hour : Conversion factor from travel seconds to hours.
+    """
+
+    seconds_per_hour : float = 3600.0
 
 
 @dataclass
@@ -23,8 +56,8 @@ class Choice:
     """
 
     vehicle       : int
-    probabilities : Optional[List[float]] = None
-    value         : Optional[float]       = None
+    probabilities : list[float] | None = None
+    value         : float | None       = None
 
 
 @dataclass
@@ -44,13 +77,13 @@ class EpisodeOutcome:
     seed           : int
     plan           : RoutingState
     episode_return : float
-    choices        : List[Choice] = field(default_factory=list)
-    rewards        : List[float]  = field(default_factory=list)
+    choices        : list[Choice] = field(default_factory=list)
+    rewards        : list[float]  = field(default_factory=list)
 
     @property
     def route_hours(self) -> float:
         """Return the total travel duration of the plan, in hours."""
-        return self.plan.cost / 3600.0
+        return self.plan.cost / OutcomeSpec().seconds_per_hour
 
     @property
     def unassigned(self) -> int:
@@ -64,8 +97,8 @@ class Agent:
     An agent keeps no episode state: `play` seeds a CPU generator with the episode seed and hands it to every `choose`, so one agent can play on several environments from several threads and every episode stays reproducible on its own.
     """
 
-    NAME       = ""
-    SEQUENTIAL = True
+    name       : str  = ""
+    sequential : bool = True
 
     @staticmethod
     def generator(seed: int) -> torch.Generator:
@@ -105,7 +138,7 @@ class Agent:
             choices.append(choice)
             rewards.append(reward)
 
-        return EpisodeOutcome(agent=self.NAME, seed=int(seed), plan=environment.plan.copy(), episode_return=float(sum(rewards)), choices=choices, rewards=rewards)
+        return EpisodeOutcome(agent=self.name, seed=int(seed), plan=environment.plan.copy(), episode_return=float(sum(rewards)), choices=choices, rewards=rewards)
 
 
 class ModelAgent(Agent):
@@ -117,9 +150,9 @@ class ModelAgent(Agent):
         lock   : Serialises forward passes when several threads share the agent; concurrent passes slow each other down under the interpreter lock.
     """
 
-    NAME = "model"
+    name : str = AgentNames().model
 
-    def __init__(self, policy, greedy: bool = True):
+    def __init__(self, policy: Policy, greedy: bool = True) -> None:
         """Keep the policy and the pick rule."""
         self.policy = policy
         self.greedy = bool(greedy)
@@ -135,7 +168,7 @@ class ModelAgent(Agent):
 class RandomAgent(Agent):
     """Picks a vehicle uniformly at random from the episode's generator."""
 
-    NAME = "random"
+    name : str = AgentNames().random
 
     def choose(self, environment: AssignmentEnvironment, graph: HeteroData, generator: torch.Generator) -> Choice:
         """Return a uniformly drawn vehicle."""
@@ -145,9 +178,9 @@ class RandomAgent(Agent):
 class NearestAgent(Agent):
     """Picks the vehicle that already visits the point closest to the current job: its start or the pickup of a job it serves, by haversine distance, lowest index on ties."""
 
-    NAME = "nearest"
+    name : str = AgentNames().nearest
 
-    def _reach(self, environment: AssignmentEnvironment, vehicle) -> float:
+    def _reach(self, environment: AssignmentEnvironment, vehicle: Vehicle) -> float:
         """Return the haversine distance in metres from the current job to the closest point the vehicle visits."""
         route  = environment.plan.route_of_vehicle(vehicle.id)
         points = [vehicle.start] + ([] if route is None else [environment.scenario.jobs[job_id].location for job_id in route.job_ids])
@@ -163,10 +196,10 @@ class NearestAgent(Agent):
 class GreedyInsertionAgent(Agent):
     """Re-solves every vehicle with the current job added and picks the smallest route cost growth among the vehicles that fit it, lowest index on ties; when none fits it picks vehicle 0 and the job goes unassigned."""
 
-    NAME = "greedy_insertion"
+    name : str = AgentNames().greedy_insertion
 
     @staticmethod
-    def pick(probes: List[Optional[int]]) -> Optional[int]:
+    def pick(probes: Sequence[int | None]) -> int | None:
         """Return the index of the smallest cost growth among the fitting vehicles, lowest index on ties, or None when no vehicle fits."""
         fitting = [(increase, index) for index, increase in enumerate(probes) if increase is not None]
         return min(fitting)[1] if fitting else None
@@ -180,8 +213,8 @@ class GreedyInsertionAgent(Agent):
 class JointAgent(Agent):
     """The reference plan: one VROOM call with every job and every vehicle of the scenario, not a sequence of picks."""
 
-    NAME       = "vroom_joint"
-    SEQUENTIAL = False
+    name       : str  = AgentNames().vroom_joint
+    sequential : bool = False
 
     def play(self, environment: AssignmentEnvironment, seed: int) -> EpisodeOutcome:
         """Solve the loaded scenario jointly and return the plan with the return it earns; the environment's episode is left untouched.
@@ -190,7 +223,7 @@ class JointAgent(Agent):
             RuntimeError : When VROOM refuses the joint request.
         """
         plan = environment.solve_joint()
-        return EpisodeOutcome(agent=self.NAME, seed=int(seed), plan=plan, episode_return=environment.reward.plan_return(plan))
+        return EpisodeOutcome(agent=self.name, seed=int(seed), plan=plan, episode_return=environment.reward.plan_return(plan))
 
 
 class AgentRoster:
@@ -199,15 +232,22 @@ class AgentRoster:
     Attributes:
         policy : Policy the model agent plays, None when no run is loaded.
         greedy : Pick rule of the model agent.
+        names  : AgentNames holding the canonical agent registry.
     """
 
-    NAMES   = ("model", "random", "nearest", "greedy_insertion", "vroom_joint")
-    CLASSES = {"random": RandomAgent, "nearest": NearestAgent, "greedy_insertion": GreedyInsertionAgent, "vroom_joint": JointAgent}
+    NAMES : tuple[str, ...] = AgentNames().all
 
-    def __init__(self, policy=None, greedy: bool = True):
+    def __init__(self, policy: Policy | None = None, greedy: bool = True, names: AgentNames = AgentNames()) -> None:
         """Keep the policy and the pick rule of the model agent."""
-        self.policy = policy
-        self.greedy = bool(greedy)
+        self.policy     = policy
+        self.greedy     = bool(greedy)
+        self.names      = names
+        self._factories : dict[str, type[Agent]] = {
+            names.random           : RandomAgent,
+            names.nearest          : NearestAgent,
+            names.greedy_insertion : GreedyInsertionAgent,
+            names.vroom_joint      : JointAgent,
+        }
 
     def build(self, name: str) -> Agent:
         """Return the agent of one name.
@@ -215,13 +255,13 @@ class AgentRoster:
         Raises:
             ValueError : When the name is unknown, or names the model while no policy is loaded.
         """
-        if name not in self.NAMES:
-            raise ValueError(f"Unknown agent {name!r}; choose from {', '.join(self.NAMES)}")
-        if name == "model" and self.policy is None:
+        if name not in self.names.all:
+            raise ValueError(f"Unknown agent {name!r}; choose from {', '.join(self.names.all)}")
+        if name == self.names.model and self.policy is None:
             raise ValueError("The model agent needs a policy restored from a run checkpoint")
 
-        return ModelAgent(self.policy, self.greedy) if name == "model" else self.CLASSES[name]()
+        return ModelAgent(self.policy, self.greedy) if name == self.names.model else self._factories[name]()
 
-    def build_all(self, names: Iterable[str]) -> Dict[str, Agent]:
+    def build_all(self, names: Iterable[str]) -> dict[str, Agent]:
         """Return the agents of the given names, keyed by name in the given order."""
         return {name: self.build(name) for name in names}
