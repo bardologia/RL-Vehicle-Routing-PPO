@@ -7,6 +7,9 @@ nuke, auto-nuke, keep-alive and shutdown controls.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses     import dataclass
+
 from politeness        import JobPoliteness
 from process_manager   import ProcessNuke, ServerDetacher
 from resource_watchdog import ResourceWatchdog
@@ -14,6 +17,27 @@ from routers.dispatch  import HttpExchange, RouteTable, SubRouter
 from system_monitor    import SystemMonitor
 from web_errors        import ApiError
 from web_logger        import WebLogger
+
+
+@dataclass(frozen=True)
+class SystemRouteConfig:
+    """Allowed telemetry spans, query defaults and HTTP status codes for system routes.
+
+    Attributes:
+        history_spans      : Valid `range` values for host telemetry history.
+        activity_spans     : Valid `range` values for GPU occupancy history.
+        default_span       : Default history range when omitted from the query string.
+        default_log_limit  : Default line limit for `/api/server-log`.
+        bad_request_status : HTTP status raised for an unsupported history span.
+        detach_fail_status : HTTP status returned when detaching the server fails.
+    """
+
+    history_spans      : tuple[str, ...] = ("hour", "day", "week", "month")
+    activity_spans     : tuple[str, ...] = ("day", "week", "month")
+    default_span       : str             = "day"
+    default_log_limit  : str             = "200"
+    bad_request_status : int             = 400
+    detach_fail_status : int             = 500
 
 
 class SystemRouter(SubRouter):
@@ -26,12 +50,19 @@ class SystemRouter(SubRouter):
         detacher   : Server detach and shutdown controller.
         nuke       : Process nuke that clears the queue and stops every job process.
         logger     : Console logger whose in-memory ring backs the server-log view.
+        config     : SystemRouteConfig holding allowed spans and default parameters.
     """
 
-    HISTORY_SPANS  = ("hour", "day", "week", "month")
-    ACTIVITY_SPANS = ("day", "week", "month")
-
-    def __init__(self, system: SystemMonitor, watchdog: ResourceWatchdog, politeness: JobPoliteness, detacher: ServerDetacher, nuke: ProcessNuke, logger: WebLogger) -> None:
+    def __init__(
+        self,
+        system     : SystemMonitor,
+        watchdog   : ResourceWatchdog,
+        politeness : JobPoliteness,
+        detacher   : ServerDetacher,
+        nuke       : ProcessNuke,
+        logger     : WebLogger,
+        config     : SystemRouteConfig | None = None,
+    ) -> None:
         """Stores the monitoring and lifecycle services, then declares the routes."""
         self.system     = system
         self.watchdog   = watchdog
@@ -39,6 +70,7 @@ class SystemRouter(SubRouter):
         self.detacher   = detacher
         self.nuke       = nuke
         self.logger     = logger
+        self.config     = config or SystemRouteConfig()
 
         super().__init__(("/api/system", "/api/gpu-activity", "/api/host-history", "/api/impact", "/api/server-log"))
 
@@ -65,27 +97,34 @@ class SystemRouter(SubRouter):
 
     def gpu_activity(self, exchange: HttpExchange) -> None:
         """Answers with the bucketed per-GPU occupancy over the requested day, week or month span."""
-        exchange.send_json(self.system.activity.state(self._span(exchange, self.ACTIVITY_SPANS, "day")))
+        exchange.send_json(self.system.activity.state(self._span(exchange, self.config.activity_spans, self.config.default_span)))
 
     def host_history(self, exchange: HttpExchange) -> None:
         """Answers with the host telemetry over the requested hour, day, week or month span."""
-        exchange.send_json(self.system.host_hist.state(self._span(exchange, self.HISTORY_SPANS, "day")))
+        exchange.send_json(self.system.host_hist.state(self._span(exchange, self.config.history_spans, self.config.default_span)))
 
-    @staticmethod
-    def _span(exchange: HttpExchange, spans: tuple, default: str) -> str:
+    def _span(self, exchange: HttpExchange, spans: Sequence[str], default: str) -> str:
         """Returns the requested range parameter.
+
+        Args:
+            exchange : Incoming HTTP exchange.
+            spans    : Allowed span identifiers.
+            default  : Default span returned when the query parameter is absent.
+
+        Returns:
+            Validated span name.
 
         Raises:
             ApiError : The range is not one of the spans the history offers (400).
         """
         span = exchange.text("range", default)
         if span not in spans:
-            raise ApiError(400, f"range must be one of {', '.join(spans)}")
+            raise ApiError(self.config.bad_request_status, f"range must be one of {', '.join(spans)}")
         return span
 
     def server_log(self, exchange: HttpExchange) -> None:
         """Answers with the newest lines of the server's own console log."""
-        exchange.send_json({"lines": self.logger.recent(exchange.integer("limit", "200"))})
+        exchange.send_json({"lines": self.logger.recent(exchange.integer("limit", self.config.default_log_limit))})
 
     def nuke_jobs(self, exchange: HttpExchange) -> None:
         """Clears the launch queue and stops every job process and project entry script, never anything else."""
@@ -93,7 +132,7 @@ class SystemRouter(SubRouter):
 
     def detach(self, exchange: HttpExchange) -> None:
         """Detaches the console server from the current terminal."""
-        exchange.send_result(self.detacher.detach(), 500)
+        exchange.send_result(self.detacher.detach(), self.config.detach_fail_status)
 
     def shutdown(self, exchange: HttpExchange) -> None:
         """Force-kills every other console on this root, answers with the server state, then shuts this console down."""

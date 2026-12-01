@@ -10,8 +10,38 @@ from __future__ import annotations
 import json
 import math
 import mimetypes
-from pathlib      import Path
-from urllib.parse import parse_qs, urlparse
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses     import dataclass
+from http.server     import BaseHTTPRequestHandler
+from pathlib         import Path
+from urllib.parse    import parse_qs, urlparse
+
+
+@dataclass(frozen=True)
+class HttpConfig:
+    """MIME types, header names, cache policies and default HTTP status codes.
+
+    Attributes:
+        binary_types        : Content-Type prefixes stored as raw bytes rather than decoded as JSON.
+        json_content_type   : MIME type for JSON responses.
+        png_content_type    : MIME type for PNG image responses.
+        binary_content_type : Fallback MIME type for binary downloads and unknown files.
+        no_cache            : Cache-Control value disabling client caching.
+        encoding            : Character encoding for JSON request and response bodies.
+        ok_status           : Default HTTP status for successful replies.
+        bad_request_status  : Default HTTP status for failed result replies.
+        not_found_status    : HTTP status for missing resources.
+    """
+
+    binary_types        : tuple[str, ...] = ("video/", "image/", "application/octet-stream")
+    json_content_type   : str             = "application/json"
+    png_content_type    : str             = "image/png"
+    binary_content_type : str             = "application/octet-stream"
+    no_cache            : str             = "no-cache"
+    encoding            : str             = "utf-8"
+    ok_status           : int             = 200
+    bad_request_status  : int             = 400
+    not_found_status    : int             = 404
 
 
 class HttpExchange:
@@ -23,34 +53,42 @@ class HttpExchange:
         raw_path : Request path exactly as received, query string included.
         path     : Normalised path with the trailing slash stripped, used for routing.
         query    : Parsed query string as name to list-of-values.
+        config   : HttpConfig holding MIME types, headers and default statuses.
         body     : Decoded JSON request body, empty until read_body runs.
         blob     : Raw bytes of a binary request body, empty for JSON requests.
         status   : HTTP status of the response once sent, 0 before that.
         error    : Error message carried by a JSON response, empty when there is none.
     """
 
-    BINARY_TYPES = ("video/", "image/", "application/octet-stream")
-
-    def __init__(self, handler, method: str, raw_path: str, path: str, query: dict) -> None:
+    def __init__(
+        self,
+        handler  : BaseHTTPRequestHandler,
+        method   : str,
+        raw_path : str,
+        path     : str,
+        query    : dict[str, list[str]],
+        config   : HttpConfig | None = None,
+    ) -> None:
         """Stores the handler and the parsed request line for the response helpers."""
         self.handler  = handler
         self.method   = method
         self.raw_path = raw_path
         self.path     = path
         self.query    = query
-        self.body     = {}
+        self.config   = config or HttpConfig()
+        self.body     : dict[str, object] = {}
         self.blob     = b""
         self.status   = 0
         self.error    = ""
 
     @classmethod
-    def of(cls, handler) -> HttpExchange:
+    def of(cls, handler: BaseHTTPRequestHandler) -> HttpExchange:
         """Builds an exchange from a request handler by parsing its path and query."""
         parsed = urlparse(handler.path)
         return cls(handler, handler.command, parsed.path, parsed.path.rstrip("/") or "/", parse_qs(parsed.query))
 
     @classmethod
-    def jsonsafe(cls, value):
+    def jsonsafe(cls, value: object) -> object:
         """Returns `value` with non-finite floats replaced by None, recursing into containers."""
         if isinstance(value, dict):
             return {key: cls.jsonsafe(child) for key, child in value.items()}
@@ -97,44 +135,46 @@ class HttpExchange:
 
         data = self.handler.rfile.read(length)
 
-        if self.header("Content-Type").startswith(self.BINARY_TYPES):
+        if self.header("Content-Type").startswith(self.config.binary_types):
             self.blob = data
             return
 
-        body = json.loads(data.decode("utf-8"))
+        body = json.loads(data.decode(self.config.encoding))
         if not isinstance(body, dict):
             raise ValueError("request body must be a JSON object")
 
         self.body = body
 
-    def send_json(self, payload: dict, status: int = 200) -> None:
+    def send_json(self, payload: Mapping[str, object], status: int | None = None) -> None:
         """Sends `payload` as a JSON response under `status`, recording status and error."""
-        data = json.dumps(self.jsonsafe(payload)).encode("utf-8")
+        code = self.config.ok_status if status is None else status
+        data = json.dumps(self.jsonsafe(dict(payload))).encode(self.config.encoding)
 
-        self.status = status
+        self.status = code
         self.error  = str(payload.get("error", ""))
 
-        self.handler.send_response(status)
-        self.handler.send_header("Content-Type", "application/json")
+        self.handler.send_response(code)
+        self.handler.send_header("Content-Type", self.config.json_content_type)
         self.handler.send_header("Content-Length", str(len(data)))
         self.handler.end_headers()
         self.handler.wfile.write(data)
 
-    def send_result(self, result: dict, error: int = 400) -> None:
+    def send_result(self, result: Mapping[str, object], error: int | None = None) -> None:
         """Sends a result payload as 200 when its `ok` flag is set, `error` otherwise."""
-        self.send_json(result, 200 if result.get("ok") else error)
+        failure_code = self.config.bad_request_status if error is None else error
+        self.send_json(result, self.config.ok_status if result.get("ok") else failure_code)
 
     def not_found(self) -> None:
         """Sends a 404 JSON response."""
-        self.send_json({"error": "not found"}, 404)
+        self.send_json({"error": "not found"}, self.config.not_found_status)
 
-    def send_png(self, png: bytes | None, headers: dict | None = None) -> None:
+    def send_png(self, png: bytes | None, headers: Mapping[str, str] | None = None) -> None:
         """Sends PNG bytes uncached with optional extra headers, or 404 when the renderer produced nothing."""
         if png is None:
             self.not_found()
             return
 
-        self.send_payload("image/png", png, "no-cache", headers)
+        self.send_payload(self.config.png_content_type, png, self.config.no_cache, headers)
 
     def send_bytes(self, blob: bytes | None) -> None:
         """Sends a binary blob uncached, or 404 when the producer returned nothing."""
@@ -142,18 +182,18 @@ class HttpExchange:
             self.not_found()
             return
 
-        self.send_payload("application/octet-stream", blob, "no-cache")
+        self.send_payload(self.config.binary_content_type, blob, self.config.no_cache)
 
     def send_file(self, target: Path, cache: str) -> None:
         """Sends the file at `target` with a guessed content type and `cache` header."""
         data = target.read_bytes()
-        self.send_payload(mimetypes.guess_type(str(target))[0] or "application/octet-stream", data, cache)
+        self.send_payload(mimetypes.guess_type(str(target))[0] or self.config.binary_content_type, data, cache)
 
-    def send_payload(self, content_type: str, data: bytes, cache: str, headers: dict | None = None) -> None:
+    def send_payload(self, content_type: str, data: bytes, cache: str, headers: Mapping[str, str] | None = None) -> None:
         """Writes a 200 response carrying `data` under the given content type, cache policy and any extra headers."""
-        self.status = 200
+        self.status = self.config.ok_status
 
-        self.handler.send_response(200)
+        self.handler.send_response(self.config.ok_status)
         self.handler.send_header("Content-Type", content_type)
         self.handler.send_header("Content-Length", str(len(data)))
         self.handler.send_header("Cache-Control", cache)
@@ -165,7 +205,6 @@ class HttpExchange:
 
 class RouteConflict(RuntimeError):
     """Raised when the same method and path are declared by two routes."""
-    pass
 
 
 class RouteTable:
@@ -178,10 +217,10 @@ class RouteTable:
 
     def __init__(self) -> None:
         """Creates an empty exact-route map and wildcard list."""
-        self.exact     = {}
-        self.wildcards = []
+        self.exact     : dict[tuple[str, str], Callable[[HttpExchange], None]] = {}
+        self.wildcards : list[tuple[str, str, str, Callable[[HttpExchange, str], None]]] = []
 
-    def add(self, method: str, path: str, action) -> None:
+    def add(self, method: str, path: str, action: Callable[[HttpExchange], None]) -> None:
         """Registers an exact route.
 
         Args:
@@ -197,7 +236,7 @@ class RouteTable:
 
         self.exact[(method, path)] = action
 
-    def wildcard(self, method: str, prefix: str, suffix: str, action) -> None:
+    def wildcard(self, method: str, prefix: str, suffix: str, action: Callable[[HttpExchange, str], None]) -> None:
         """Registers a route matching `prefix`<key>`suffix`, passing the key to the action.
 
         Args:
@@ -214,17 +253,17 @@ class RouteTable:
 
         self.wildcards.append((method, prefix, suffix, action))
 
-    def action_for(self, method: str, path: str) -> tuple:
+    def action_for(self, method: str, path: str) -> tuple[Callable[[HttpExchange], None] | Callable[[HttpExchange, str], None] | None, str | None]:
         """Returns the matching action and wildcard key, or (None, None) when nothing matches."""
         action = self.exact.get((method, path))
         if action is not None:
             return action, None
 
-        for candidate, prefix, suffix, action in self.wildcards:
+        for candidate, prefix, suffix, wildcard_action in self.wildcards:
             if candidate != method or not path.startswith(prefix) or not path.endswith(suffix):
                 continue
 
-            return action, path[len(prefix):len(path) - len(suffix)]
+            return wildcard_action, path[len(prefix):len(path) - len(suffix)]
 
         return None, None
 
@@ -261,16 +300,19 @@ class SubRouter:
         table        : Route table filled in by `declare`.
     """
 
-    def __init__(self, sections: tuple, raw_sections: tuple = ()) -> None:
+    def __init__(self, sections: Sequence[str], raw_sections: Sequence[str] = ()) -> None:
         """Records the claimed path prefixes and builds the route table via `declare`."""
-        self.sections     = sections
-        self.raw_sections = raw_sections
+        self.sections     = tuple(sections)
+        self.raw_sections = tuple(raw_sections)
         self.table        = RouteTable()
 
         self.declare(self.table)
 
     def declare(self, table: RouteTable) -> None:
         """Registers this router's routes on `table`.
+
+        Args:
+            table : Route table to populate.
 
         Raises:
             NotImplementedError : Always, unless a subclass overrides it.
@@ -283,6 +325,9 @@ class SubRouter:
 
     def handle_raw(self, exchange: HttpExchange) -> None:
         """Answers a raw-section request.
+
+        Args:
+            exchange : Incoming HTTP exchange matching a raw section.
 
         Raises:
             NotImplementedError : Always, unless a subclass declaring raw sections overrides it.
