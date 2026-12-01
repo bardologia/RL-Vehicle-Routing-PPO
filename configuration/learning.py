@@ -1,3 +1,5 @@
+"""Learning rate and entropy bonus schedule configurations."""
+
 from dataclasses import dataclass
 
 

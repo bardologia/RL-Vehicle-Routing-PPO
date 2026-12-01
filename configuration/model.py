@@ -1,3 +1,5 @@
+"""Policy and critic neural network architecture configuration."""
+
 from dataclasses import dataclass
 
 

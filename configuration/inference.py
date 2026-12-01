@@ -1,3 +1,5 @@
+"""Single-episode inference configuration."""
+
 from dataclasses import dataclass
 
 

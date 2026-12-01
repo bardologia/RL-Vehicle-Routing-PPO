@@ -1,3 +1,5 @@
+"""Proximal Policy Optimization objective and GAE hyperparameter configuration."""
+
 from dataclasses import dataclass
 
 

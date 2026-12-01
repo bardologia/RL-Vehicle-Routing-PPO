@@ -1,3 +1,5 @@
+"""PPO training loop and rollout worker configuration."""
+
 from dataclasses import dataclass
 
 

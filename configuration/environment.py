@@ -1,5 +1,6 @@
+"""Scenario distribution configuration for the assignment-v1 environment."""
+
 from dataclasses import dataclass
-from typing      import Tuple
 
 
 @dataclass
@@ -23,11 +24,11 @@ class EnvironmentConfig:
         scenario_seed : First episode seed of the training band.
     """
 
-    center        : Tuple[float, float] = (-46.63, -23.55)
-    radius        : float = 15.0
-    depot_radius  : float = 3.0
-    depot_service : int = 120
-    shift_seconds : int = 28_800
+    center        : tuple[float, float] = (-46.63, -23.55)
+    radius        : float               = 15.0
+    depot_radius  : float               = 3.0
+    depot_service : int                 = 120
+    shift_seconds : int                 = 28_800
 
     vehicles_min : int = 2
     vehicles_max : int = 4

@@ -1,3 +1,5 @@
+"""Per-step reward scaling and penalty configuration."""
+
 from dataclasses import dataclass
 
 
