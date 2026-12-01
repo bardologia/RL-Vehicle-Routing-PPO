@@ -3,7 +3,7 @@ import os
 import pytest
 import torch
 
-from core.shared import AssignmentEnvironment
+from core.shared import TaskSpec
 from core.training import RunDirectory, Trainer, TrainingPipeline
 from tools.logger import NullLogger
 from tools.tracker import NullTracker, Tracker
@@ -81,7 +81,7 @@ def test_training_writes_telemetry_summary_and_a_marked_checkpoint(cpu_config, s
     assert sorted(step for tag, _, step in writer.scalars if tag == "rollout/return") == [0, 1]
 
     checkpoint = torch.load(run_dir / cpu_config.io.checkpoint_filename, weights_only=False)
-    assert checkpoint["training_state"]["task"] == AssignmentEnvironment.TASK
+    assert checkpoint["training_state"]["task"] == TaskSpec().task
     assert checkpoint["training_state"]["scenario_seed"] == cpu_config.env.scenario_seed
     assert checkpoint["training_state"]["update_index"] == 2
     assert checkpoint["training_state"]["episode_index"] == 4
