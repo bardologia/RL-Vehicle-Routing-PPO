@@ -345,6 +345,10 @@ export class SequencesPage extends ConfigForm {
     try {
       if (active) entry = (await api.get(`/api/sequences/${active}`)).entry;
     } catch (error) {
+      if (error.status !== 404) {
+        this.app.toast.show(error.message || "Could not load active sequence", "error");
+        return;
+      }
       entry = null;
     }
 
@@ -559,7 +563,12 @@ export class SequencesPage extends ConfigForm {
     let res;
     try {
       res = await api.get(`/api/sequences/${this.current.sequence_id}`);
+      this.pollFailed = false;
     } catch (error) {
+      if (!this.pollFailed) {
+        this.pollFailed = true;
+        this.app.toast.show(error.message || "Sequence status poll failed", "error");
+      }
       return;
     }
 

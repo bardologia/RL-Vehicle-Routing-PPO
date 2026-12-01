@@ -316,6 +316,10 @@ export class RunsView {
     try {
       findings = await this.cached("findings", `/api/runs/${encodeURIComponent(detail.name)}/findings`);
     } catch (error) {
+      if (this.shell && this.detail === detail) {
+        const host = this.shell.controls.querySelector("[data-role=findings]");
+        if (host) host.innerHTML = errorBlock("Findings could not be loaded.", error.message);
+      }
       return;
     }
     if (!this.shell || this.detail !== detail) return;
@@ -641,6 +645,10 @@ export class RunsView {
       try {
         detail = await api.get(`/api/runs/${encodeURIComponent(run)}`);
       } catch (error) {
+        if (run === this.run && this.section === "logs") {
+          const count = this.body.querySelector("[data-role=log-count]");
+          if (count) count.textContent = "poll error";
+        }
         return;
       }
       if (run !== this.run || this.section !== "logs") return;

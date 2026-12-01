@@ -596,10 +596,17 @@ export class StatusBoard {
     FigureStates.write(this.node("svc-figure"), { osrm: Boolean(health.osrm), vroom: Boolean(health.vroom), reachable: !health.unreachable });
   }
 
+  setCardNote(selector, text) {
+    if (!this.built) return;
+    const note = this.host.querySelector(selector);
+    if (note) note.textContent = text;
+  }
+
   async pollJobs() {
     try {
       this.jobs = (await api.get("/api/jobs")).jobs;
     } catch (error) {
+      this.setCardNote(".sb-card--jobs .panel__note", "poll error");
       return;
     }
     if (this.built) this.renderJobs(this.jobs);
@@ -635,6 +642,7 @@ export class StatusBoard {
     try {
       lines = (await api.get(`/api/server-log?limit=${BOARD_CONFIG.logLimit}`)).lines;
     } catch (error) {
+      this.setCardNote(".sb-card--log .panel__note", "poll error");
       return;
     }
     const box = this.node("log");
@@ -651,6 +659,7 @@ export class StatusBoard {
     try {
       data = await api.get(`/api/gpu-activity?range=${range}`);
     } catch (error) {
+      this.setCardNote(".sb-card--act .panel__note", "poll error");
       return;
     }
     if (range !== this.ranges.activity) return;
@@ -674,6 +683,7 @@ export class StatusBoard {
     try {
       data = await api.get(`/api/host-history?range=${range}`);
     } catch (error) {
+      this.setCardNote(".sb-card--host .panel__note", "poll error");
       return;
     }
     if (range !== this.ranges.host) return;
@@ -685,8 +695,9 @@ export class StatusBoard {
   async pollHostHour() {
     try {
       this.keepHour(await api.get("/api/host-history?range=hour"));
+      this.hostHourError = null;
     } catch (error) {
-      return;
+      this.hostHourError = error.message;
     }
   }
 
@@ -714,6 +725,7 @@ export class StatusBoard {
     try {
       this.states.heat = await api.get("/api/gpu-activity?range=month");
     } catch (error) {
+      this.setCardNote(".sb-card--heat .panel__note", "poll error");
       return;
     }
     this.renderHeatmap();

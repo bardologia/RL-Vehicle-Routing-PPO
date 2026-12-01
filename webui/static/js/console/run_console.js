@@ -77,7 +77,7 @@ export class RunConsole {
     try {
       this.runNames = new Set((await api.get("/api/runs")).runs.map((run) => run.name));
     } catch (error) {
-      this.runNames = new Set();
+      this.app.toast.show(error.message || "Run list unavailable", "error");
     }
   }
 

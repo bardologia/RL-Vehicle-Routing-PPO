@@ -241,7 +241,8 @@ export class LabView {
     try {
       await recording.refresh();
     } catch (error) {
-      Store.remove("lab.recording");
+      if (error.status === 404) Store.remove("lab.recording");
+      else this.runError("The saved recording could not be restored.", error.message);
       return;
     }
     this.attach(recording);

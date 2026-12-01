@@ -88,7 +88,7 @@ export class StreamHub {
     if (key.subs.size) return;
 
     this.keys.delete(sub.key);
-    if (this.open) api.post(`/api/stream/${this.channel}/unsubscribe`, { job_id: key.jobId, unit: key.unit }).catch(() => {});
+    if (this.open) api.post(`/api/stream/${this.channel}/unsubscribe`, { job_id: key.jobId, unit: key.unit }).catch((error) => { this.lastUnsubscribeError = error; });
     if (!this.keys.size) this._disconnect();
   }
 
@@ -100,13 +100,18 @@ export class StreamHub {
     this.source.onerror = () => this._onError();
   }
 
-  _onMessage(ev) {
-    let data;
+  static parseFrame(raw) {
     try {
-      data = JSON.parse(ev.data);
-    } catch (e) {
-      return;
+      return JSON.parse(raw);
+    } catch (error) {
+      if (error instanceof SyntaxError) return null;
+      throw error;
     }
+  }
+
+  _onMessage(ev) {
+    const data = StreamHub.parseFrame(ev.data);
+    if (!data) return;
 
     if (data.type === "hello") {
       this._onHello(data);
