@@ -78,7 +78,7 @@ def test_a_field_claimed_twice_and_an_unknown_field_are_both_reported(leaves, mo
 
 
 def test_a_number_widget_without_bounds_is_refused(leaves, monkeypatch):
-    spec = copy.deepcopy(launch_layout_spec.layouts["infer"])
+    spec                  = copy.deepcopy(launch_layout_spec.layouts["infer"])
     spec["essentials"][1] = {"path": "inference.seed", "widget": {"kind": "number", "presets": [1, 2]}}
     monkeypatch.setitem(launch_layout_spec.layouts, "infer", spec)
 

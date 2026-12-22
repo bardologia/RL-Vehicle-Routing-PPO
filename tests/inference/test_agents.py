@@ -1,7 +1,7 @@
 import pytest
 
 from core.inference import AgentNames, AgentRoster, Choice, GreedyInsertionAgent, JointAgent, ModelAgent, NearestAgent, RandomAgent
-from core.shared import Job, Scenario, Vehicle
+from core.shared    import Job, Scenario, Vehicle
 from tests.conftest import FAKE_DEPOT, ScriptedPolicy, make_scenario
 
 
@@ -40,7 +40,7 @@ def test_nearest_agent_counts_the_pickups_a_vehicle_already_serves(environment):
 
 
 def test_nearest_agent_breaks_ties_on_the_lowest_index(environment):
-    scenario = make_scenario(num_jobs=2, num_vehicles=2)
+    scenario                   = make_scenario(num_jobs=2, num_vehicles=2)
     scenario.vehicles[1].start = scenario.vehicles[0].start
 
     assert play(environment, NearestAgent(), scenario).choices[0].vehicle == 0

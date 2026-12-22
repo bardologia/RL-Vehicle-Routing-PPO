@@ -23,7 +23,7 @@ class EpisodeStep:
         self.index                          = environment.cursor
         self.job                            = environment.current_job
         self.graph                          = environment.observe()
-        self.reward : float | None          = None
+        self.reward : float | None             = None
         self.info   : dict[str, object] | None = None
 
     def commit(self, vehicle_index: int) -> tuple[float, dict[str, object]]:

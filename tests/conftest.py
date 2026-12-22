@@ -46,7 +46,7 @@ class FakeVroom(VroomClient):
         trip["onboard"] = []
 
     def _route(self, vehicle, shipments, geometry):
-        trip = {"time": 0, "travel": 0, "distance": 0, "service": 0, "load": 0, "onboard": [], "position": vehicle["start"], "points": [vehicle["start"]]}
+        trip          = {"time": 0, "travel": 0, "distance": 0, "service": 0, "load": 0, "onboard": [], "position": vehicle["start"], "points": [vehicle["start"]]}
         trip["steps"] = [{"type": "start", "location": vehicle["start"], "arrival": 0, "service": 0, "load": [0]}]
 
         for shipment in shipments:
@@ -200,7 +200,7 @@ def make_route(vehicle, jobs, depot=FAKE_DEPOT, cost=1000):
 
 @pytest.fixture
 def cpu_config():
-    config = Config()
+    config                  = Config()
     config.training.device  = "cpu"
     config.training.workers = 1
     return config

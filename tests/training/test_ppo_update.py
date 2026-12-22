@@ -3,7 +3,7 @@ import math
 import pytest
 import torch
 
-from core.training import PPO, RolloutCollector, RolloutMemory
+from core.training      import PPO, RolloutCollector, RolloutMemory
 from model.policy_model import Policy
 
 

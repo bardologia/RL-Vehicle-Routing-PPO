@@ -5,9 +5,9 @@ import torch
 from torch_geometric.data import Batch
 
 from configuration.model import ModelConfig
-from core.shared import GraphBuilder, RoutingState, TaskSpec
-from model.policy_model import Decision, Policy, PolicyCheckpoint
-from tests.conftest import make_scenario
+from core.shared         import GraphBuilder, RoutingState, TaskSpec
+from model.policy_model  import Decision, Policy, PolicyCheckpoint
+from tests.conftest      import make_scenario
 
 
 def build_graph(cpu_config, num_jobs, num_vehicles, cursor=0):

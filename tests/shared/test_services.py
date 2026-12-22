@@ -1,9 +1,9 @@
 import pytest
 from requests.exceptions import ConnectionError as RequestsConnectionError
 
-from core.shared import RoutingState, Scenario
+from core.shared          import RoutingState, Scenario
 from core.shared.services import VroomClient, VroomClientSpec
-from tests.conftest import CapturingLogger, load_fixture, make_scenario
+from tests.conftest       import CapturingLogger, load_fixture, make_scenario
 
 
 class FakeResponse:

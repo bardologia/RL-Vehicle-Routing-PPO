@@ -172,17 +172,17 @@ class EvaluationPipeline:
         self.spec      = spec
         self.logger    = logger or Logger(name=spec.logger_name)
 
-        self.run_dir   : str | None                    = None
-        self.inference : ModelInference | None         = None
-        self.band      : range | None                  = None
-        self.agents    : dict[str, Agent] | None       = None
-        self.builder   : EvaluationReport | None       = None
-        self.local     : threading.local               = threading.local()
+        self.run_dir   : str | None                     = None
+        self.inference : ModelInference | None          = None
+        self.band      : range | None                   = None
+        self.agents    : dict[str, Agent] | None        = None
+        self.builder   : EvaluationReport | None        = None
+        self.local     : threading.local                = threading.local()
         self.rows      : list[dict[str, object]] | None = None
-        self.outcomes  : list[EpisodeOutcome] | None   = None
-        self.seconds   : float | None                  = None
-        self.report    : dict[str, object] | None      = None
-        self.path      : str | None                    = None
+        self.outcomes  : list[EpisodeOutcome] | None    = None
+        self.seconds   : float | None                   = None
+        self.report    : dict[str, object] | None       = None
+        self.path      : str | None                     = None
 
     def _resolve_run(self) -> None:
         """Resolve the run directory."""

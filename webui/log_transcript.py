@@ -53,7 +53,7 @@ class AnsiTranscript:
     def __init__(self, spec: AnsiPatternSpec = ansi_pattern_spec) -> None:
         """Creates an empty one-row screen with the cursor at the origin."""
         self.spec  = spec
-        self.lines: list[list[str]] = [[]]
+        self.lines : list[list[str]] = [[]]
         self.row   = 0
         self.col   = 0
 

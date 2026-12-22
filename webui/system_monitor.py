@@ -345,8 +345,8 @@ class SystemMonitor:
 
     def _cpu_percents(self) -> tuple[list[float], float]:
         """Returns the per-core busy percentages and the total, against the previous read."""
-        cores: list[float] = []
-        total              = 0.0
+        cores : list[float] = []
+        total = 0.0
 
         for key, (busy, whole) in CpuCounters.read().items():
             prev               = self.prev_cpu.get(key)
@@ -404,7 +404,7 @@ class SystemMonitor:
         now                        = time.monotonic()
         dt                         = now - self.prev_proc_t
         rows: list[dict[str, object]] = []
-        seen: set[int]             = set()
+        seen: set[int]                = set()
 
         for entry in os.listdir(self.settings.proc_root):
             if not entry.isdigit():
@@ -495,7 +495,7 @@ class SystemMonitor:
         mine               = False
         others             = False
         stale              = False
-        holders: list[str] = []
+        holders            : list[str] = []
 
         for proc in device["procs"]:
             owner = proc["owner"]

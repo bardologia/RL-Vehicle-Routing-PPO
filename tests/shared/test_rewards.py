@@ -1,6 +1,6 @@
 import pytest
 
-from core.shared import RewardCalculator, RoutingState
+from core.shared    import RewardCalculator, RoutingState
 from tests.conftest import make_jobs, make_route, make_vehicles
 
 

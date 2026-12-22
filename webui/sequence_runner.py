@@ -375,7 +375,7 @@ class SequenceRunner:
                 return {"ok": False, "error": "sequence is not running"}
 
             state["status"] = "stopped"
-            running: list[str] = []
+            running         : list[str] = []
             for block in state["blocks"].values():
                 if block["status"] in ("running", "launching"):
                     if block["job_id"]:

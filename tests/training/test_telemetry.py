@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 from tools.telemetry import PPOTelemetry
-from tests.conftest import RecordingTracker
+from tests.conftest  import RecordingTracker
 
 
 def test_episodes_are_written_at_their_global_index():

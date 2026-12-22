@@ -59,7 +59,7 @@ class GpuActivityLog(BucketedTelemetryLog):
 
     def _device_state(self, device: Mapping[str, object]) -> dict[str, object]:
         """Summarises one GPU device's occupancy into busy flags and holder names."""
-        holders: list[str] = []
+        holders            : list[str] = []
         mine               = False
         others             = False
 

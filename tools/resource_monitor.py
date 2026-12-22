@@ -147,7 +147,7 @@ class ResourceMonitor:
 
     def _sample_process_memory_metrics(self, metrics: dict[str, float]) -> None:
         """Records current process RSS and VMS in gigabytes."""
-        mi = self.process.memory_info()
+        mi                     = self.process.memory_info()
         metrics["proc_rss_gb"] = self._bytes_to_gb(mi.rss)
         metrics["proc_vms_gb"] = self._bytes_to_gb(mi.vms)
 

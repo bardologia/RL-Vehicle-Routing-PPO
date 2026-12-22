@@ -24,17 +24,17 @@ class ScriptCatalogSpec:
     """
 
     meta     : dict[str, dict[str, str]] = field(default_factory=lambda: {
-        "train": {
+        "train"    : {
             "title"    : "Train",
             "category" : "Training",
             "purpose"  : "PPO on the assignment task: each episode presents the jobs one at a time and the policy picks the vehicle whose route VROOM re-solves; the reward is minus the added route hours, minus a penalty per job that does not fit.",
         },
-        "evaluate": {
+        "evaluate" : {
             "title"    : "Evaluate",
             "category" : "Evaluation",
             "purpose"  : "Play the model, random, nearest, greedy insertion and the joint VROOM plan on the same held-out scenarios, and write the evaluation report with the paired intervals against greedy insertion and the findings.",
         },
-        "infer": {
+        "infer"    : {
             "title"    : "Infer",
             "category" : "Evaluation",
             "purpose"  : "Record the model on one sampled scenario, with the probe of every vehicle at every step, and write the episode trace into the run.",

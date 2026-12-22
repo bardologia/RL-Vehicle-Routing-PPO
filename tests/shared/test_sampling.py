@@ -1,4 +1,4 @@
-from core.shared import ScenarioSampler
+from core.shared     import ScenarioSampler
 from tools.auxiliary import haversine_distance
 
 

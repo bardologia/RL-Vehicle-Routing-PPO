@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from process_manager import ProcessManagerSettings, log_tailer_settings
+from process_manager      import ProcessManagerSettings, log_tailer_settings
 from tests.webui.conftest import job_record
 
 DETACHER = "import os, subprocess, sys\nchild = os.path.join(os.getcwd(), 'child.py')\nlog = os.path.join(os.getcwd(), 'detached.out')\nsink = open(log, 'ab')\nproc = subprocess.Popen([sys.executable, '-u', child], stdout=sink, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)\nprint(f'detached fake as pid {proc.pid}, immune to hangup')\nprint(f'output: {log}')\n"

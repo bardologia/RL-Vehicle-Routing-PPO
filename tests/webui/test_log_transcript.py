@@ -69,7 +69,7 @@ def test_repeated_live_frames_collapse_to_the_last_one():
 
 
 def test_the_colour_only_fast_path_matches_the_emulator():
-    raw       = "".join(f"\x1b[32mepoch {step}\x1b[0m loss \x1b[1m0.{step}\x1b[0m\n" for step in range(200))
+    raw  = "".join(f"\x1b[32mepoch {step}\x1b[0m loss \x1b[1m0.{step}\x1b[0m\n" for step in range(200))
     slow = AnsiTranscript(AnsiPatternSpec(move=re.compile(r"\x1b\[")))
 
     assert AnsiTranscript().flatten(raw) == slow.flatten(raw)

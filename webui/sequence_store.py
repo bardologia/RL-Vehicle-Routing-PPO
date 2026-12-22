@@ -118,7 +118,7 @@ class SequenceStore:
             blocks : Cleaned block list whose predecessor ids all exist.
         """
         remaining = {str(block["block_id"]): set(block["predecessors"]) for block in blocks}
-        ordered: list[str] = []
+        ordered   : list[str] = []
 
         while remaining:
             ready = sorted(block_id for block_id, preds in remaining.items() if not preds)

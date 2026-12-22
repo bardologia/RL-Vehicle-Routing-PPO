@@ -3,8 +3,8 @@ import socket
 import polyline
 import pytest
 
-from configuration import Config
-from core.shared import AssignmentEnvironment, RoutingState, VroomClient
+from configuration  import Config
+from core.shared    import AssignmentEnvironment, RoutingState, VroomClient
 from tests.conftest import make_scenario
 
 
@@ -51,7 +51,7 @@ def test_capacity_forces_a_depot_return_between_pickups():
 
 
 def test_a_job_beyond_the_shift_comes_back_unassigned():
-    scenario = make_scenario(num_jobs=3, num_vehicles=1, shift_seconds=900)
+    scenario                  = make_scenario(num_jobs=3, num_vehicles=1, shift_seconds=900)
     scenario.jobs[2].location = (-46.95, -23.85)
 
     state = VroomClient(Config().service).solve(scenario, [0], [0, 1, 2])

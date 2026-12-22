@@ -1,6 +1,6 @@
 import pytest
 
-from core.shared import AssignmentEnvironment, RoutingState, Scenario
+from core.shared    import AssignmentEnvironment, RoutingState, Scenario
 from tests.conftest import FAKE_DEPOT, make_jobs, make_scenario
 
 
@@ -27,7 +27,7 @@ def test_load_refuses_a_scenario_without_vehicles(environment):
 def test_a_fitting_step_extends_the_route_and_charges_its_cost_growth(environment, cpu_config):
     environment.load(make_scenario(num_jobs=3, num_vehicles=2))
 
-    first_reward, first  = environment.step(1)
+    first_reward, first   = environment.step(1)
     second_reward, second = environment.step(1)
     route                 = environment.plan.route_of_vehicle(1)
 

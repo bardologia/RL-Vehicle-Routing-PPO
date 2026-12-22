@@ -1,5 +1,5 @@
-from core.shared import GraphBuilder, RoutingState
-from core.training import RolloutMemory
+from core.shared    import GraphBuilder, RoutingState
+from core.training  import RolloutMemory
 from tests.conftest import make_scenario
 
 

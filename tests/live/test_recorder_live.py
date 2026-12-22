@@ -4,9 +4,9 @@ import numpy as np
 import polyline
 import pytest
 
-from configuration import Config
+from configuration  import Config
 from core.inference import EpisodeRecorder, GreedyInsertionAgent, JointAgent, NearestAgent
-from core.shared import AssignmentEnvironment
+from core.shared    import AssignmentEnvironment
 
 
 def _service_up(port):

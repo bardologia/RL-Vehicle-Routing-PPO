@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from core.inference import AgentNames, EvaluationPipeline, EvaluationReport
-from tools.logger import NullLogger
+from tools.logger   import NullLogger
 
 
 def evaluate(cpu_config, tmp_path):

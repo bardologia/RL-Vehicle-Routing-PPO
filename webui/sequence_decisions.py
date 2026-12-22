@@ -51,8 +51,8 @@ class SequenceDecisions:
             twice on the same block keeps its first declaration, and repeated
             candidate values collapse to one.
         """
-        cleaned: list[dict[str, object]] = []
-        seen:    set[str]                = set()
+        cleaned : list[dict[str, object]] = []
+        seen    :    set[str]             = set()
 
         for decision in list(block.get("decisions") or []):
             path = str(dict(decision).get("path", "")).strip()
@@ -82,8 +82,8 @@ class SequenceDecisions:
 
         reach: dict[str, set[str]] = {}
         for block in blocks:
-            seen: set[str] = set()
-            stack          = list(successors[str(block["block_id"])])
+            seen  : set[str] = set()
+            stack = list(successors[str(block["block_id"])])
             while stack:
                 block_id = stack.pop()
                 if block_id in seen:

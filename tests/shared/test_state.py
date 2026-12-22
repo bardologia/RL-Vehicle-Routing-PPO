@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from core.shared import Job, RoutingState, Scenario, StateSchemas, Vehicle
+from core.shared    import Job, RoutingState, Scenario, StateSchemas, Vehicle
 from tests.conftest import FAKE_DEPOT, load_fixture, make_jobs, make_route, make_scenario, make_vehicles
 
 
@@ -39,13 +39,13 @@ def test_scenario_refuses_another_schema():
 
 
 def test_scenario_refuses_ids_that_differ_from_positions():
-    jobs = make_jobs(3)
+    jobs       = make_jobs(3)
     jobs[1].id = 7
 
     with pytest.raises(ValueError, match="Job ids"):
         Scenario(depot=FAKE_DEPOT, vehicles=make_vehicles(1), jobs=jobs, shift_seconds=3600, depot_service=120)
 
-    vehicles = make_vehicles(2)
+    vehicles       = make_vehicles(2)
     vehicles[0].id = 1
 
     with pytest.raises(ValueError, match="Vehicle ids"):

@@ -90,8 +90,8 @@ def _build_field_groups(widgets: WidgetSpecs) -> dict[str, object]:
 def _build_train_layout(widgets: WidgetSpecs, g: Mapping[str, object]) -> dict[str, object]:
     """Builds the declared launch form layout for the train entry point."""
     return {
-        "essentials": ["io.run_name", {"path": "training.num_updates", "widget": widgets.num_updates}, {"path": "io.resume_from_run", "widget": widgets.pick_run}],
-        "sections": [
+        "essentials"      : ["io.run_name", {"path": "training.num_updates", "widget": widgets.num_updates}, {"path": "io.resume_from_run", "widget": widgets.pick_run}],
+        "sections"        : [
             {"key": "run", "title": "Run", "panels": [{"kind": "fields", "groups": [g["group_run"]]}]},
             {"key": "training", "title": "Training", "panels": [{"kind": "fields", "groups": [
                 {"title": "Loop", "fields": [{"path": "training.episodes_per_update", "widget": widgets.num_episodes}, {"path": "training.minibatch_size", "widget": widgets.num_batch}, {"path": "training.num_epochs", "widget": widgets.num_epochs}]},
@@ -104,7 +104,7 @@ def _build_train_layout(widgets: WidgetSpecs, g: Mapping[str, object]) -> dict[s
             {"key": "monitoring", "title": "Monitoring", "panels": [{"kind": "fields", "groups": [g["group_monitor"]]}]},
             g["services_section"],
         ],
-        "hidden_sections": ["evaluation", "inference"],
+        "hidden_sections" : ["evaluation", "inference"],
     }
 
 
@@ -113,10 +113,10 @@ def _build_layouts(widgets: WidgetSpecs) -> dict[str, dict[str, object]]:
     g = _build_field_groups(widgets)
 
     return {
-        "train": _build_train_layout(widgets, g),
-        "evaluate": {
-            "essentials": [{"path": "io.run_name", "widget": widgets.need_run}, {"path": "evaluation.episodes", "widget": widgets.num_eval}],
-            "sections": [
+        "train"    : _build_train_layout(widgets, g),
+        "evaluate" : {
+            "essentials"      : [{"path": "io.run_name", "widget": widgets.need_run}, {"path": "evaluation.episodes", "widget": widgets.num_eval}],
+            "sections"        : [
                 g["loaded_run"],
                 {"key": "evaluation", "title": "Evaluation", "panels": [{"kind": "fields", "groups": [
                     {"title": "Held-out set", "fields": [{"path": "evaluation.seed", "widget": widgets.num_seed}, "evaluation.greedy", {"path": "evaluation.workers", "widget": widgets.num_workers}]},
@@ -127,18 +127,18 @@ def _build_layouts(widgets: WidgetSpecs) -> dict[str, dict[str, object]]:
                 g["reward_section"],
                 g["services_section"],
             ],
-            "hidden_sections": ["lr", "entropy", "model", "inference", "monitor"],
+            "hidden_sections" : ["lr", "entropy", "model", "inference", "monitor"],
         },
-        "infer": {
-            "essentials": [{"path": "io.run_name", "widget": widgets.need_run}, {"path": "inference.seed", "widget": widgets.num_seed}],
-            "sections": [
+        "infer"    : {
+            "essentials"      : [{"path": "io.run_name", "widget": widgets.need_run}, {"path": "inference.seed", "widget": widgets.num_seed}],
+            "sections"        : [
                 g["loaded_run"],
                 {"key": "inference", "title": "Inference", "panels": [{"kind": "fields", "groups": [{"title": "Policy", "fields": ["inference.greedy"]}]}]},
                 {"key": "scenarios", "title": "Scenarios", "panels": [{"kind": "fields", "groups": [g["group_area"], g["group_fleet"], g["group_jobs"]]}, {"kind": "hidden", "fields": ["env.scenario_seed"]}]},
                 g["reward_section"],
                 g["services_section"],
             ],
-            "hidden_sections": ["lr", "entropy", "model", "training", "ppo", "evaluation", "monitor"],
+            "hidden_sections" : ["lr", "entropy", "model", "training", "ppo", "evaluation", "monitor"],
         },
     }
 
@@ -211,7 +211,7 @@ class LaunchLayout:
             Layout dict with `essentials`, `sections`, `hidden_sections` and `widgets`.
         """
         spec                            = self.spec.layouts[key]
-        widgets: dict[str, object]      = {}
+        widgets: dict[str, object]        = {}
         essentials                      = [self._field_entry(item, widgets) for item in spec.get("essentials", [])]
         sections: list[dict[str, object]] = []
 

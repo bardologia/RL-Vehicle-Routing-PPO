@@ -52,7 +52,7 @@ class ConfigCli:
             raise ValueError(f"Overrides must come as '--section.field value' pairs, got: {self.argv}")
 
         prefix = self.tokens.flag_prefix
-        pairs: list[tuple[str, str]] = []
+        pairs  : list[tuple[str, str]] = []
         for flag, raw in zip(self.argv[0::2], self.argv[1::2]):
             if not flag.startswith(prefix):
                 raise ValueError(f"Expected an override flag starting with '{prefix}', got: {flag!r}")

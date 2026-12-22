@@ -144,10 +144,10 @@ class RolloutCollector:
 
     def collect(self, episode_indices: Sequence[int]) -> list[EpisodeRollout]:
         """Play the episodes and return their records in the order of `episode_indices`."""
-        pending  : deque[int]               = deque(episode_indices)
+        pending  : deque[int]                  = deque(episode_indices)
         idle     : list[AssignmentEnvironment] = list(reversed(self.environments))
-        running  : list[RunningEpisode]     = []
-        finished : dict[int, EpisodeRollout] = {}
+        running  : list[RunningEpisode]        = []
+        finished : dict[int, EpisodeRollout]   = {}
 
         while pending or running:
             self._start(idle, pending, running)

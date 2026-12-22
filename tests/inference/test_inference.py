@@ -4,8 +4,8 @@ import pytest
 import torch
 
 from configuration.io import IOConfig
-from core.inference import InferencePipeline, ModelAgent, ModelInference, RunLocator, TraceFile
-from tools.logger import NullLogger
+from core.inference   import InferencePipeline, ModelAgent, ModelInference, RunLocator, TraceFile
+from tools.logger     import NullLogger
 
 
 def test_run_locator_resolves_a_relative_runs_directory_against_the_repository(tmp_path):

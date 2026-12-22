@@ -5,7 +5,7 @@ from dataclasses     import dataclass
 
 import numpy as np
 import torch
-import torch.nn as nn
+import torch.nn    as nn
 import torch.optim as optim
 from torch_geometric.data import Batch, HeteroData
 

@@ -3,7 +3,7 @@ import json
 import pytest
 
 from core.inference import AgentRoster, EpisodeRecorder, GreedyInsertionAgent, JointAgent, ModelAgent, RandomAgent, TraceFile
-from core.shared import AssignmentEnvironment, Scenario
+from core.shared    import AssignmentEnvironment, Scenario
 from tests.conftest import ScriptedPolicy, make_scenario
 
 

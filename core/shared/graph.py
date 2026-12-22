@@ -28,15 +28,15 @@ class GraphSpec:
         seconds_per_hour : Conversion factor from seconds to hours for service times.
     """
 
-    job_node         : str                             = "job"
-    vehicle_node     : str                             = "vehicle"
-    statuses         : tuple[str, ...]                 = ("pending", "current", "assigned", "unassigned")
-    job_features     : tuple[str, ...]                 = ("east", "north", "service", "pending", "current", "assigned", "unassigned")
-    vehicle_features : tuple[str, ...]                 = ("east", "north", "capacity", "assigned", "duration", "free")
-    edge_features    : tuple[str, ...]                 = ("distance", "linked")
-    context_features : tuple[str, ...]                 = ("pending", "vehicles")
+    job_node         : str                              = "job"
+    vehicle_node     : str                              = "vehicle"
+    statuses         : tuple[str, ...]                  = ("pending", "current", "assigned", "unassigned")
+    job_features     : tuple[str, ...]                  = ("east", "north", "service", "pending", "current", "assigned", "unassigned")
+    vehicle_features : tuple[str, ...]                  = ("east", "north", "capacity", "assigned", "duration", "free")
+    edge_features    : tuple[str, ...]                  = ("distance", "linked")
+    context_features : tuple[str, ...]                  = ("pending", "vehicles")
     relations        : tuple[tuple[str, str, str], ...] = (("job", "link", "job"), ("job", "link", "vehicle"), ("vehicle", "link", "job"))
-    seconds_per_hour : float                           = 3600.0
+    seconds_per_hour : float                            = 3600.0
 
     @property
     def job_dim(self) -> int:
@@ -132,9 +132,9 @@ class GraphBuilder:
         reach = np.zeros((len(scenario.jobs), len(scenario.vehicles)))
 
         for vehicle in scenario.vehicles:
-            route  = plan.route_of_vehicle(vehicle.id)
-            points = [vehicle_km[vehicle.id]] + ([] if route is None else [job_km[job_id] for job_id in route.job_ids])
-            gaps   = np.linalg.norm(job_km[:, None, :] - np.array(points)[None, :, :], axis=-1)
+            route                = plan.route_of_vehicle(vehicle.id)
+            points               = [vehicle_km[vehicle.id]] + ([] if route is None else [job_km[job_id] for job_id in route.job_ids])
+            gaps                 = np.linalg.norm(job_km[:, None, :] - np.array(points)[None, :, :], axis=-1)
             reach[:, vehicle.id] = gaps.min(axis=1)
 
         return reach
@@ -164,7 +164,7 @@ class GraphBuilder:
         vehicle_km = projection.to_km([vehicle.start for vehicle in scenario.vehicles])
         statuses   = self.statuses(scenario, plan, cursor)
 
-        data                            = HeteroData()
+        data                             = HeteroData()
         data[self.spec.job_node].x       = torch.tensor(self._job_features(scenario, job_km, statuses), dtype=torch.float32)
         data[self.spec.job_node].current = torch.tensor([status == "current" for status in statuses], dtype=torch.bool)
         data[self.spec.vehicle_node].x   = torch.tensor(self._vehicle_features(scenario, plan, vehicle_km), dtype=torch.float32)

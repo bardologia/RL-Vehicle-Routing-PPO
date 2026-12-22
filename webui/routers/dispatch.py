@@ -209,7 +209,7 @@ class RouteTable:
 
     def __init__(self) -> None:
         """Creates an empty exact-route map and wildcard list."""
-        self.exact     : dict[tuple[str, str], Callable[[HttpExchange], None]] = {}
+        self.exact     : dict[tuple[str, str], Callable[[HttpExchange], None]]           = {}
         self.wildcards : list[tuple[str, str, str, Callable[[HttpExchange, str], None]]] = []
 
     def add(self, method: str, path: str, action: Callable[[HttpExchange], None]) -> None:

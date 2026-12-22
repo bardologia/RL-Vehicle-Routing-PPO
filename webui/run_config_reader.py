@@ -32,7 +32,7 @@ class RunConfigMapping:
         encoding        : Text encoding used when reading evaluation reports.
     """
 
-    report_pattern  : re.Pattern[str]          = field(default_factory=lambda: re.compile(r"^evaluation_seed(\d+)\.json$"))
+    report_pattern  : re.Pattern[str]             = field(default_factory=lambda: re.compile(r"^evaluation_seed(\d+)\.json$"))
     sections        : tuple[tuple[str, str], ...] = (("env", "env"), ("reward", "reward"))
     scalars         : tuple[tuple[str, str], ...] = (
         ("run_name",            "io.run_name"),

@@ -73,7 +73,7 @@ class ConfigRegistry:
         self.paths        = paths
         self.spec         = spec
         self.descriptions = self._load_descriptions()
-        self.collected:   tuple[tuple[tuple[str, int], ...], list[dict[str, object]]] | None = None
+        self.collected    :   tuple[tuple[tuple[str, int], ...], list[dict[str, object]]] | None = None
 
     def _load_descriptions(self) -> dict[str, dict[str, object]]:
         """Returns the parsed config_descriptions.json shipped next to this module."""

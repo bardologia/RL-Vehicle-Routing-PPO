@@ -2,7 +2,7 @@ import pytest
 import torch
 from torch_geometric.data import Batch
 
-from core.shared import GraphBuilder, GraphSpec, RoutingState
+from core.shared    import GraphBuilder, GraphSpec, RoutingState
 from tests.conftest import FAKE_DEPOT, make_route, make_scenario
 
 

@@ -391,9 +391,9 @@ class ProcessManager:
         self.titles                                  = dict(titles)
         self.settings                                = settings
         self.jobs:         dict[str, dict[str, object]] = {}
-        self.streams:      dict[str, JobStream]      = {}
-        self.launch_queue: deque[str]                = deque()
-        self.queue_held:   str | None                = None
+        self.streams:      dict[str, JobStream]         = {}
+        self.launch_queue: deque[str]                   = deque()
+        self.queue_held:   str | None                   = None
         self.lock                                    = threading.Lock()
         self.uid                                     = os.getuid()
         self.clk                                     = os.sysconf("SC_CLK_TCK")
@@ -1025,8 +1025,8 @@ class ProcessManager:
                 args = list(tokens[index + 1 :])
                 break
 
-        overrides: dict[str, str] = {}
-        index                     = 0
+        overrides : dict[str, str] = {}
+        index     = 0
         while index < len(args):
             if not args[index].startswith("--"):
                 index += 1
@@ -1375,7 +1375,7 @@ class ProcessNuke:
         """Returns the pids the nuke and the throttle act on, never the server's own ancestor line."""
         spared                  = self._spared_pids()
         jobs                    = self.processes.running_pids()
-        parents: dict[int, int] = {}
+        parents                 : dict[int, int] = {}
 
         return sorted(pid for pid, tokens in self._user_processes().items() if pid not in spared and self._is_target(pid, tokens, jobs, parents))
 
@@ -1483,7 +1483,7 @@ class ServerDetacher:
         """Returns the pids of every other console server of this user serving the same root."""
         own        = os.getpid()
         uid        = os.getuid()
-        pids: list[int] = []
+        pids       : list[int] = []
 
         for entry in os.listdir(self.settings.proc_root):
             if not entry.isdigit() or int(entry) == own:

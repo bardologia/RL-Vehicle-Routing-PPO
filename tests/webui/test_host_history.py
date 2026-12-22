@@ -7,7 +7,7 @@ import pytest
 
 from host_history  import HostHistoryLog, host_history_spec
 from telemetry_log import telemetry_log_settings
-from web_logger   import WebLogger
+from web_logger    import WebLogger
 
 from tests.webui.conftest import StubPaths
 

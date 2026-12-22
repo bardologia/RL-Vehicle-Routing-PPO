@@ -76,7 +76,7 @@ class LoggingSettings:
 
 
 logging_settings = LoggingSettings()
-_console: Console | None = None
+_console         : Console | None = None
 
 
 def get_console() -> Console:
@@ -223,8 +223,8 @@ class Logger:
         rows: list[list[str]] = []
         for func, (_, nc, tt, ct, _) in ordered:
             filename, lineno, func_name = func
-            per_call_total = tt / nc if nc else 0.0
-            per_call_cum   = ct / nc if nc else 0.0
+            per_call_total              = tt / nc if nc else 0.0
+            per_call_cum                = ct / nc if nc else 0.0
             rows.append([func_name, str(nc), f"{tt:.6f}", f"{per_call_total:.6f}", f"{ct:.6f}", f"{per_call_cum:.6f}", f"{filename}:{lineno}"])
 
         widths = [max([len(col_names[index])] + [len(row[index]) for row in rows]) for index in range(len(col_names))]

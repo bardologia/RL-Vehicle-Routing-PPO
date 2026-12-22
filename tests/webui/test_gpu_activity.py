@@ -7,7 +7,7 @@ import pytest
 
 from gpu_activity  import GpuActivityLog
 from telemetry_log import telemetry_log_settings
-from web_logger   import WebLogger
+from web_logger    import WebLogger
 
 from tests.webui.conftest import StubPaths
 
@@ -40,7 +40,7 @@ def test_a_busy_sample_is_attributed_to_this_user(log):
     log.monitor.reading = occupancy(80.0, "me")
     log.sample()
 
-    gpus = {gpu["index"]: gpu for gpu in log.state()["gpus"]}
+    gpus   = {gpu["index"]: gpu for gpu in log.state()["gpus"]}
     bucket = gpus[0]["buckets"][-1]
 
     assert bucket["busy"]    == 1.0
@@ -54,7 +54,7 @@ def test_work_by_another_user_is_kept_apart(log):
     log.monitor.reading = occupancy(60.0, "neighbour")
     log.sample()
 
-    gpus = {gpu["index"]: gpu for gpu in log.state()["gpus"]}
+    gpus   = {gpu["index"]: gpu for gpu in log.state()["gpus"]}
     bucket = gpus[0]["buckets"][-1]
 
     assert bucket["mine"]    == 0.0
@@ -66,7 +66,7 @@ def test_an_idle_device_records_an_idle_bucket(log):
     log.monitor.reading = occupancy(80.0, "me", util_b=1.0)
     log.sample()
 
-    gpus = {gpu["index"]: gpu for gpu in log.state()["gpus"]}
+    gpus   = {gpu["index"]: gpu for gpu in log.state()["gpus"]}
     bucket = gpus[1]["buckets"][-1]
 
     assert bucket["busy"]    == 0.0
@@ -86,7 +86,7 @@ def test_samples_within_one_bucket_average(log):
 
 
 def test_buckets_older_than_the_retention_are_dropped(log):
-    stale = int((log.state()["now"] - 1.5 * telemetry_log_settings.retention_s) // telemetry_log_settings.bucket_s) * telemetry_log_settings.bucket_s
+    stale              = int((log.state()["now"] - 1.5 * telemetry_log_settings.retention_s) // telemetry_log_settings.bucket_s) * telemetry_log_settings.bucket_s
     log.buckets[stale] = {"gpus": {"0": {"name": "GPU A", "n": 1, "busy": 1, "mine": 1, "others": 0, "util": 90.0, "holders": ["me"]}}}
 
     log.monitor.reading = occupancy(80.0, "me")
@@ -96,11 +96,11 @@ def test_buckets_older_than_the_retention_are_dropped(log):
 
 
 def test_week_span_merges_raw_buckets_into_hour_slots(log):
-    now  = int(time.time())
-    slot = int(now // 3600) * 3600
+    now                     = int(time.time())
+    slot                    = int(now // 3600) * 3600
     log.buckets[slot]       = {"gpus": {"0": {"name": "GPU A", "n": 1, "busy": 1, "mine": 1, "others": 0, "util": 80.0, "holders": ["me"]}}}
     log.buckets[slot + 300] = {"gpus": {"0": {"name": "GPU A", "n": 1, "busy": 0, "mine": 0, "others": 0, "util": 0.0,  "holders": []}}}
-    log.names["0"] = "GPU A"
+    log.names["0"]          = "GPU A"
 
     state  = log.state("week")
     bucket = state["gpus"][0]["buckets"][-1]
@@ -114,9 +114,9 @@ def test_week_span_merges_raw_buckets_into_hour_slots(log):
 
 
 def test_day_span_hides_what_the_month_span_keeps(log):
-    old = int((time.time() - 3 * 86400) // telemetry_log_settings.bucket_s) * telemetry_log_settings.bucket_s
+    old              = int((time.time() - 3 * 86400) // telemetry_log_settings.bucket_s) * telemetry_log_settings.bucket_s
     log.buckets[old] = {"gpus": {"0": {"name": "GPU A", "n": 1, "busy": 1, "mine": 1, "others": 0, "util": 90.0, "holders": ["me"]}}}
-    log.names["0"] = "GPU A"
+    log.names["0"]   = "GPU A"
 
     assert log.state("day")["gpus"] == [] or all(b["t"] != old for b in log.state("day")["gpus"][0]["buckets"])
     assert any(b["t"] == int(old // (4 * 3600)) * (4 * 3600) for b in log.state("month")["gpus"][0]["buckets"])

@@ -37,18 +37,18 @@ class JobDescriberSpec:
     truthy_values : tuple[str, ...]                           = ("true", "1", "yes", "on")
     leads         : dict[str, str]                            = field(default_factory=lambda: {"train": "_lead_train"})
     specs         : dict[str, list[tuple[str, str, str]]]     = field(default_factory=lambda: {
-        "train": [
+        "train"    : [
             ("",                "io.run_name",                  "opt"),
             ("updates",         "training.num_updates",         "text"),
             ("episodes/update", "training.episodes_per_update", "text"),
         ],
-        "evaluate": [
+        "evaluate" : [
             ("run",      "io.run_name",         "opt"),
             ("episodes", "evaluation.episodes", "text"),
             ("seed",     "evaluation.seed",     "text"),
             ("sampled",  "evaluation.greedy",   "unflag"),
         ],
-        "infer": [
+        "infer"    : [
             ("run",     "io.run_name",      "opt"),
             ("seed",    "inference.seed",   "text"),
             ("sampled", "inference.greedy", "unflag"),
@@ -221,7 +221,7 @@ class JobDescriber:
         """
         cleaned = dict(overrides or {})
         values  = self._values(key, interpreter, cleaned)
-        used:   set[str] = set()
+        used    :   set[str] = set()
 
         parts  = self._lead(key, values, used)
         parts += self._details(key, values, used)

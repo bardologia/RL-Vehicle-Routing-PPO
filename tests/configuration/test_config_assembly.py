@@ -1,6 +1,6 @@
 import configuration
 
-from configuration import Config
+from configuration             import Config
 from configuration.environment import EnvironmentConfig
 from configuration.evaluation  import EvaluationConfig
 from configuration.io          import IOConfig

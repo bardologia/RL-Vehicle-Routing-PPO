@@ -244,7 +244,7 @@ def test_state_reports_the_limits_it_enforces(watchdog):
 
 def test_the_event_log_is_bounded(watchdog):
     for _ in range(60):
-        watchdog.last_kill = 0.0
+        watchdog.last_kill           = 0.0
         watchdog.streaks["ram_kill"] = watchdog_thresholds.sustain["ram_kill"] - 1
         watchdog._check_kill(watchdog_thresholds.ram_kill + 1.0)
 

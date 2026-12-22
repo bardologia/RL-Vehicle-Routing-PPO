@@ -1,9 +1,9 @@
 import torch
 from torch_geometric.data import Batch
 
-from core.shared import GraphBuilder, GraphSpec, RoutingState, Vehicle
+from core.shared     import GraphBuilder, GraphSpec, RoutingState, Vehicle
 from model.gnn_model import GNN
-from tests.conftest import make_route, make_scenario
+from tests.conftest  import make_route, make_scenario
 
 
 def build_graph(cpu_config, num_jobs, num_vehicles, cursor=0, plan=None):

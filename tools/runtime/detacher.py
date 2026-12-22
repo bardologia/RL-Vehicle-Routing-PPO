@@ -101,7 +101,7 @@ class Detacher:
 
     def _build_env(self) -> dict[str, str]:
         """Builds the environment dictionary passed to the detached runner process."""
-        env                                  = dict(os.environ)
+        env                                   = dict(os.environ)
         env[detacher_settings.env_flag]       = detacher_settings.enabled_value
         env[detacher_settings.unbuffered_env] = detacher_settings.enabled_value
         env.setdefault(detacher_settings.force_color_env, detacher_settings.enabled_value)
@@ -170,8 +170,8 @@ class DetachedRunner:
 
     def __init__(self, marker: str, argv: Sequence[str]) -> None:
         """Stores the marker path and the command line of the script."""
-        self.marker : Path                        = Path(marker)
-        self.argv   : list[str]                   = list(argv)
+        self.marker : Path                           = Path(marker)
+        self.argv   : list[str]                      = list(argv)
         self.child  : subprocess.Popen[bytes] | None = None
 
     def _forward(self, signum: int, frame: FrameType | None) -> None:

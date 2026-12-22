@@ -1,4 +1,4 @@
-from tools.tracker import NullTracker, Tracker
+from tools.tracker  import NullTracker, Tracker
 from tests.conftest import FakeWriter
 
 

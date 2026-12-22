@@ -1,6 +1,6 @@
 import pytest
 
-from core.training import RolloutCollector
+from core.training      import RolloutCollector
 from model.policy_model import Policy
 
 

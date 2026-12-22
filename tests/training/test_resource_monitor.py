@@ -1,8 +1,8 @@
-from configuration.monitor import MonitorConfig
-from tools.logger import NullLogger
+from configuration.monitor  import MonitorConfig
+from tools.logger           import NullLogger
 from tools.resource_monitor import ResourceMonitor
-from tools.tracker import NullTracker, Tracker
-from tests.conftest import CapturingLogger, FakeWriter
+from tools.tracker          import NullTracker, Tracker
+from tests.conftest         import CapturingLogger, FakeWriter
 
 
 def tags_of(writer):

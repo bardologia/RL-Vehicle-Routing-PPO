@@ -214,8 +214,8 @@ class HostHistoryLog(BucketedTelemetryLog):
 
     def _merge_span_buckets(self, cutoff: float, step_s: int) -> tuple[dict[int, dict[str, float]], dict[str, dict[int, dict[str, float]]]]:
         """Re-buckets persisted host and GPU accumulators newer than `cutoff` into slots of width `step_s`."""
-        host_slots: dict[int, dict[str, float]]            = {}
-        gpu_slots:  dict[str, dict[int, dict[str, float]]] = {}
+        host_slots : dict[int, dict[str, float]]             = {}
+        gpu_slots  :  dict[str, dict[int, dict[str, float]]] = {}
 
         for start, bucket in sorted(self.buckets.items()):
             if start + self.settings.bucket_s <= cutoff:

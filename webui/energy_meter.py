@@ -58,7 +58,7 @@ class JobEnergyMeter:
         self.processes            = processes
         self.logger               = logger
         self.settings             = settings
-        self.prev_t: float | None = None
+        self.prev_t               : float | None = None
 
     def _job_watts(self, occupancy: Sequence[Mapping[str, object]]) -> dict[str, float]:
         """Attributes each device's power draw to this user's console jobs.
