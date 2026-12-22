@@ -154,8 +154,7 @@ class JobPoliteness:
             payload : Request body with "level" and "auto_throttle"; a missing key keeps its current value.
 
         Returns:
-            The new state under an "ok" flag, or an "ok" of False with an
-            "error" when the level is unknown.
+            The new state under an "ok" flag, or an "ok" of False with an "error" when the level is unknown.
         """
         with self.lock:
             current = dict(self.settings)
@@ -196,8 +195,7 @@ class JobThrottle:
             argv : Command line of `renice` or `ionice`.
 
         Returns:
-            Tuple of the exit code (127 when the binary is missing or timed out)
-            and the last stderr line, empty on success.
+            Tuple of the exit code (127 when the binary is missing or timed out) and the last stderr line, empty on success.
         """
         try:
             done = subprocess.run(list(argv), capture_output=True, text=True, timeout=self.spec.timeout_s)
