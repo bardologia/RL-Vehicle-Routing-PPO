@@ -60,15 +60,7 @@ class HttpExchange:
         error    : Error message carried by a JSON response, empty when there is none.
     """
 
-    def __init__(
-        self,
-        handler  : BaseHTTPRequestHandler,
-        method   : str,
-        raw_path : str,
-        path     : str,
-        query    : dict[str, list[str]],
-        config   : HttpConfig | None = None,
-    ) -> None:
+    def __init__(self, handler: BaseHTTPRequestHandler, method: str, raw_path: str, path: str, query: dict[str, list[str]], config: HttpConfig | None = None) -> None:
         """Stores the handler and the parsed request line for the response helpers."""
         self.handler  = handler
         self.method   = method

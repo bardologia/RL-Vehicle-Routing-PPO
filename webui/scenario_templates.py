@@ -113,13 +113,7 @@ class ScenarioTemplates:
         """Return an empty scenario with its depot at the area centre, the console's shift and its depot service time."""
         return self._scenario([], [], depot=self.center)
 
-    def _scenario(
-        self,
-        vehicles      : Sequence[tuple[float, float, int]],
-        jobs          : Sequence[tuple[float, float, int]],
-        shift_seconds : int | None = None,
-        depot         : Sequence[float] | None = None,
-    ) -> dict[str, object]:
+    def _scenario(self, vehicles: Sequence[tuple[float, float, int]], jobs: Sequence[tuple[float, float, int]], shift_seconds: int | None = None, depot: Sequence[float] | None = None) -> dict[str, object]:
         """Return an assignment-scenario-v1 dict from (lon, lat, capacity) vehicles and (lon, lat, service) jobs, ids following list order."""
         return {
             "schema"        : self.config.schema,

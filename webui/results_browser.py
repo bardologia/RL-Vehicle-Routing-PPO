@@ -112,15 +112,7 @@ class RunBrowser:
         charts  : HealthChartCatalog holding the fixed training-health chart specs.
     """
 
-    def __init__(
-        self,
-        paths   : ProjectPaths,
-        layout  : RunLayout,
-        catalog : CheckpointCatalog,
-        logs    : RunLogConfig | None = None,
-        reports : RunReportConfig | None = None,
-        charts  : HealthChartCatalog | None = None,
-    ) -> None:
+    def __init__(self, paths: ProjectPaths, layout: RunLayout, catalog: CheckpointCatalog, logs: RunLogConfig | None = None, reports: RunReportConfig | None = None, charts: HealthChartCatalog | None = None) -> None:
         """Keep the path services and start with an empty curve cache."""
         self.paths         = paths
         self.layout        = layout

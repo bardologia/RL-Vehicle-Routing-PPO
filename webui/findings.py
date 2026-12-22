@@ -109,19 +109,7 @@ class RunFindings:
         width = max(len(values) // self.config.tenth_divisor, 1)
         return sum(values[:width]) / width, sum(values[-width:]) / width
 
-    def _finding(
-        self,
-        identifier : str,
-        status     : str,
-        title      : str,
-        text       : str,
-        metric     : str | None = None,
-        value      : float | None = None,
-        threshold  : float | None = None,
-        count      : int | None = None,
-        needs      : str | None = None,
-        evidence   : Sequence[Mapping[str, str]] | None = None,
-    ) -> dict[str, object]:
+    def _finding(self, identifier: str, status: str, title: str, text: str, metric: str | None = None, value: float | None = None, threshold: float | None = None, count: int | None = None, needs: str | None = None, evidence: Sequence[Mapping[str, str]] | None = None) -> dict[str, object]:
         """Return one finding as a JSON-ready dict."""
         return {"id": identifier, "status": status, "title": title, "text": text, "metric": metric, "value": value, "threshold": threshold, "n": count, "needs": needs, "evidence": list(evidence) if evidence else []}
 

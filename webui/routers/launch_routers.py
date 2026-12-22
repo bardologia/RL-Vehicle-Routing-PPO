@@ -94,17 +94,7 @@ class CatalogRouter(SubRouter):
         http     : LaunchHttpConfig holding HTTP error status codes.
     """
 
-    def __init__(
-        self,
-        paths    : ProjectPaths,
-        catalog  : ScriptCatalog,
-        resolver : ScriptConfigResolver,
-        layout   : LaunchLayout,
-        registry : ConfigRegistry,
-        launcher : RunLauncher,
-        metadata : ProjectMetadata | None = None,
-        http     : LaunchHttpConfig | None = None,
-    ) -> None:
+    def __init__(self, paths: ProjectPaths, catalog: ScriptCatalog, resolver: ScriptConfigResolver, layout: LaunchLayout, registry: ConfigRegistry, launcher: RunLauncher, metadata: ProjectMetadata | None = None, http: LaunchHttpConfig | None = None) -> None:
         """Stores the catalog collaborators and declares the routes."""
         self.paths    = paths
         self.catalog  = catalog
@@ -223,15 +213,7 @@ class JobRouter(SubRouter):
         http         : LaunchHttpConfig holding HTTP status codes.
     """
 
-    def __init__(
-        self,
-        paths      : ProjectPaths,
-        processes  : ProcessManager,
-        launcher   : RunLauncher,
-        hub        : StreamHub,
-        stream_cfg : StreamConfig | None = None,
-        http       : LaunchHttpConfig | None = None,
-    ) -> None:
+    def __init__(self, paths: ProjectPaths, processes: ProcessManager, launcher: RunLauncher, hub: StreamHub, stream_cfg: StreamConfig | None = None, http: LaunchHttpConfig | None = None) -> None:
         """Stores the process manager, launcher and stream hub, then declares the routes."""
         self.paths      = paths
         self.processes  = processes

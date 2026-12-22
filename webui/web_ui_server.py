@@ -122,14 +122,7 @@ class WebUIServer:
         router        : Request router holding the sub-routers.
     """
 
-    def __init__(
-        self,
-        host               : str = ServerConfig.default_host,
-        port               : int = ServerConfig.default_port,
-        root               : Path | None = None,
-        overpass_endpoints : Sequence[str] | None = None,
-        server_config      : ServerConfig | None = None,
-    ) -> None:
+    def __init__(self, host: str = ServerConfig.default_host, port: int = ServerConfig.default_port, root: Path | None = None, overpass_endpoints: Sequence[str] | None = None, server_config: ServerConfig | None = None) -> None:
         """Constructs every console component and assembles the request router.
 
         Args:

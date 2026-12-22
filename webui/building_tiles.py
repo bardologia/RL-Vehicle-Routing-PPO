@@ -96,16 +96,7 @@ class BuildingTiles:
     A block whose fetch failed answers 503 from memory for `overpass.retry_after_s` seconds before Overpass is asked again, so the tiles of one view do not queue up behind repeated timeouts.
     """
 
-    def __init__(
-        self,
-        directory : Path,
-        endpoints : Sequence[str] | None = None,
-        session   : object | None = None,
-        clock     : Callable[[], float] | None = None,
-        overpass  : OverpassConfig | None = None,
-        grid      : TileGridConfig | None = None,
-        geometry  : BuildingGeometryConfig | None = None,
-    ) -> None:
+    def __init__(self, directory: Path, endpoints: Sequence[str] | None = None, session: object | None = None, clock: Callable[[], float] | None = None, overpass: OverpassConfig | None = None, grid: TileGridConfig | None = None, geometry: BuildingGeometryConfig | None = None) -> None:
         """Initialises the tile cache directory, Overpass client and concurrency state."""
         self.overpass  = overpass or OverpassConfig()
         self.grid      = grid or TileGridConfig()

@@ -116,17 +116,7 @@ class EpisodeService:
         pool     : Thread pool recording the queued lanes.
     """
 
-    def __init__(
-        self,
-        paths    : ProjectPaths,
-        config   : Config,
-        catalog  : CheckpointCatalog,
-        runs     : RunBrowser,
-        logger   : WebLogger,
-        limits   : EpisodeLimitsConfig | None = None,
-        storage  : EpisodeStorageConfig | None = None,
-        statuses : EpisodeStatusConfig | None = None,
-    ) -> None:
+    def __init__(self, paths: ProjectPaths, config: Config, catalog: CheckpointCatalog, runs: RunBrowser, logger: WebLogger, limits: EpisodeLimitsConfig | None = None, storage: EpisodeStorageConfig | None = None, statuses: EpisodeStatusConfig | None = None) -> None:
         """Keep the services and start the lane pool."""
         self.paths    = paths
         self.config   = config

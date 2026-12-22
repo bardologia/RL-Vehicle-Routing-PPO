@@ -53,16 +53,7 @@ class SystemRouter(SubRouter):
         config     : SystemRouteConfig holding allowed spans and default parameters.
     """
 
-    def __init__(
-        self,
-        system     : SystemMonitor,
-        watchdog   : ResourceWatchdog,
-        politeness : JobPoliteness,
-        detacher   : ServerDetacher,
-        nuke       : ProcessNuke,
-        logger     : WebLogger,
-        config     : SystemRouteConfig | None = None,
-    ) -> None:
+    def __init__(self, system: SystemMonitor, watchdog: ResourceWatchdog, politeness: JobPoliteness, detacher: ServerDetacher, nuke: ProcessNuke, logger: WebLogger, config: SystemRouteConfig | None = None) -> None:
         """Stores the monitoring and lifecycle services, then declares the routes."""
         self.system     = system
         self.watchdog   = watchdog
