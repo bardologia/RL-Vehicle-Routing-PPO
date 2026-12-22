@@ -65,11 +65,11 @@ class BuildingGeometryConfig:
     """Height defaults and polygon ring thresholds for building features.
 
     Attributes:
-        level_height_m     : Assumed height in metres per building storey.
-        default_height_m   : Fallback height in metres when height and levels are absent.
-        min_open_points    : Minimum coordinate count before closing a polygon ring.
-        min_closed_points  : Minimum coordinate count required for a valid closed GeoJSON ring.
-        number_pattern     : Compiled regex extracting a leading numeric value from OSM tags.
+        level_height_m    : Assumed height in metres per building storey.
+        default_height_m  : Fallback height in metres when height and levels are absent.
+        min_open_points   : Minimum coordinate count before closing a polygon ring.
+        min_closed_points : Minimum coordinate count required for a valid closed GeoJSON ring.
+        number_pattern    : Compiled regex extracting a leading numeric value from OSM tags.
     """
 
     level_height_m    : float           = 3.2

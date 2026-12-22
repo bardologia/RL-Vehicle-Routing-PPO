@@ -27,14 +27,14 @@ class AnalysisRouteConfig:
     """HTTP statuses, segment counts and cache headers for analysis API routes.
 
     Attributes:
-        bad_request_status    : HTTP status for malformed query or body parameters.
-        not_found_status      : HTTP status for invalid wildcard segment shapes.
-        evaluation_segment    : Path segment selecting a run's evaluation report.
-        evaluation_parts      : Expected segment count for `<run>/evaluation/<seed>`.
-        trace_parts           : Expected segment count for `<episode>/<agent_key>`.
-        tile_parts            : Expected segment count for `<zoom>/<x>/<y>`.
-        json_content_type     : MIME type for building GeoJSON tile responses.
-        tile_cache_control    : Cache-Control header sent on building tile responses.
+        bad_request_status : HTTP status for malformed query or body parameters.
+        not_found_status   : HTTP status for invalid wildcard segment shapes.
+        evaluation_segment : Path segment selecting a run's evaluation report.
+        evaluation_parts   : Expected segment count for `<run>/evaluation/<seed>`.
+        trace_parts        : Expected segment count for `<episode>/<agent_key>`.
+        tile_parts         : Expected segment count for `<zoom>/<x>/<y>`.
+        json_content_type  : MIME type for building GeoJSON tile responses.
+        tile_cache_control : Cache-Control header sent on building tile responses.
     """
 
     bad_request_status : int = 400

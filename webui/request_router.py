@@ -24,15 +24,15 @@ class RouterConfig:
     """HTTP verbs, section parsing rules and status codes for top-level routing.
 
     Attributes:
-        body_methods           : HTTP methods whose request bodies are read before dispatch.
-        api_segment            : First path segment indicating a three-part `/api/<section>` prefix.
-        api_section_depth      : Split slice depth for `/api/...` paths.
-        default_section_depth  : Split slice depth for non-API paths.
-        bad_request_status     : HTTP status for unreadable request bodies.
-        forbidden_status       : HTTP status for cross-origin requests.
-        method_not_allowed     : HTTP status when a route exists under another verb.
-        internal_error_status  : HTTP status for unhandled exceptions.
-        warning_status_floor   : Minimum HTTP status code logged as a warning.
+        body_methods          : HTTP methods whose request bodies are read before dispatch.
+        api_segment           : First path segment indicating a three-part `/api/<section>` prefix.
+        api_section_depth     : Split slice depth for `/api/...` paths.
+        default_section_depth : Split slice depth for non-API paths.
+        bad_request_status    : HTTP status for unreadable request bodies.
+        forbidden_status      : HTTP status for cross-origin requests.
+        method_not_allowed    : HTTP status when a route exists under another verb.
+        internal_error_status : HTTP status for unhandled exceptions.
+        warning_status_floor  : Minimum HTTP status code logged as a warning.
     """
 
     body_methods          : tuple[str, ...] = ("POST", "PUT")

@@ -26,18 +26,18 @@ class DetacherSettings:
     """Environment variable names, CLI flags and file naming rules for `Detacher`.
 
     Attributes:
-        env_flag           : Environment variable marking an already-detached process.
-        flags              : Command-line flags requesting background detachment.
-        marker_suffix      : File extension for the exit-code marker beside a log file.
-        log_suffix         : File extension for redirected detached output logs.
-        stamp_format       : Timestamp format embedded in detached log filenames.
-        default_log_dir    : Default directory receiving detached logs and markers.
-        enabled_value      : Environment variable value indicating an enabled flag.
-        unbuffered_env     : Environment variable enabling unbuffered Python I/O.
-        force_color_env    : Environment variable preserving Rich colour output.
-        columns_env        : Environment variable controlling terminal width.
-        default_columns    : Default terminal column width when unset in the environment.
-        python_unbuf_flag  : Interpreter flag forcing unbuffered stdout/stderr.
+        env_flag          : Environment variable marking an already-detached process.
+        flags             : Command-line flags requesting background detachment.
+        marker_suffix     : File extension for the exit-code marker beside a log file.
+        log_suffix        : File extension for redirected detached output logs.
+        stamp_format      : Timestamp format embedded in detached log filenames.
+        default_log_dir   : Default directory receiving detached logs and markers.
+        enabled_value     : Environment variable value indicating an enabled flag.
+        unbuffered_env    : Environment variable enabling unbuffered Python I/O.
+        force_color_env   : Environment variable preserving Rich colour output.
+        columns_env       : Environment variable controlling terminal width.
+        default_columns   : Default terminal column width when unset in the environment.
+        python_unbuf_flag : Interpreter flag forcing unbuffered stdout/stderr.
     """
 
     env_flag          : str             = "ROUTING_DETACHED"

@@ -205,12 +205,12 @@ class JobRouter(SubRouter):
     subscribing and unsubscribing streams through the channel's POST routes.
 
     Attributes:
-        paths        : Project paths used to validate entry-point keys.
-        processes    : Process manager owning the jobs.
-        launcher     : Run launcher executing and queueing runs.
-        hub          : Stream hub multiplexing job streams onto page channels.
-        stream_cfg   : StreamConfig holding SSE keepalive and header settings.
-        http         : LaunchHttpConfig holding HTTP status codes.
+        paths      : Project paths used to validate entry-point keys.
+        processes  : Process manager owning the jobs.
+        launcher   : Run launcher executing and queueing runs.
+        hub        : Stream hub multiplexing job streams onto page channels.
+        stream_cfg : StreamConfig holding SSE keepalive and header settings.
+        http       : LaunchHttpConfig holding HTTP status codes.
     """
 
     def __init__(self, paths: ProjectPaths, processes: ProcessManager, launcher: RunLauncher, hub: StreamHub, stream_cfg: StreamConfig | None = None, http: LaunchHttpConfig | None = None) -> None:

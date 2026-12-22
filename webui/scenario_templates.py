@@ -11,10 +11,10 @@ class ScenarioTemplateConfig:
     """Schema, default depot and custom shift durations for built-in Lab templates.
 
     Attributes:
-        schema                       : Scenario schema marker.
-        default_depot                : Default depot coordinates [longitude, latitude] in Sao Paulo.
-        short_shift_seconds          : Shift duration in seconds for the short-shift template.
-        out_of_reach_shift_seconds   : Shift duration in seconds for the out-of-reach template.
+        schema                     : Scenario schema marker.
+        default_depot              : Default depot coordinates [longitude, latitude] in Sao Paulo.
+        short_shift_seconds        : Shift duration in seconds for the short-shift template.
+        out_of_reach_shift_seconds : Shift duration in seconds for the out-of-reach template.
     """
 
     schema                     : str                 = "assignment-scenario-v1"
